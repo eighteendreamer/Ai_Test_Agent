@@ -1,5 +1,20 @@
 # 后端测试分组与执行证据
 
+## v4 A2/C、§11：原暂停资产的部分投影恢复（§1022）
+
+`test_partial_pause_result_only_finalizes_original_material` 从真实v1/v2官方图原输出显式freeze，在asset后/原snapshot后失租，
+由原对账/approval_recover链签发scope5 `paused_application_finalization` 与stage44；图/模型/工具/语义分类/Verification执行入口禁止，
+唯一finalizer只消费原资产。原历史快照全部保留，原暂停快照全量不变，原manifest材料/待决审批/原生messages/账本/Job不变。
+`test_pause_finalizer_reuses_committed_result_without_finalizer_retry` 注入应用已提交但ACK丢失，重入必须只读证明/原件，不能再次调用finalizer；
+删除原签发proof时，即使stage还保留作者元组也须拒绝。完成proof不得接受pause JSON/Python对象，reader43在创建对账attempt前延后。
+`test_partial_pause_admission_rejects_unproven_original_facts` 检查原Task输入摘要漂移及没有分项回执的裸turn.paused事件不能获准入。
+`test_partial_pause_finalizer_rechecks_originals_before_write` 在claim/load核验原输入、冲突snapshot行及原签发变化；不得覆盖冲突行。
+`test_pause_finalizer_expiry_uses_only_the_remaining_application_port` 在真实写出分项后/提交后再次失租，分别只允许补finalizer/窄结算，
+原Task/attempt终态不重置、快照不改写。冷Worker原测试增加sealed-only路径，禁止native执行，允许原finalizer补唯一结果。
+`test_partial_pause_admission_and_publication_rollback_their_grants` 在准入写Outbox后/后继发布后失租，验证stage44/谱系/Task/Outbox/事件完整原子回滚。
+stage44/source/proof与归档离线schema同步；历史源码保持其原目录，不声明新格式可部署于旧Worker。
+本组仍基于显式freeze，不代替正常写者的§1013两个强杀窗口或后续继续时材料归档/新结果隔离，也不关闭整体系统门。
+
 ## v4 A2/C、§11：暂停应用提交后的独立恢复结算（§1019–1021）
 
 `test_original_pause_owner_settles_only_its_committed_paused_result` 与失租识别测试验证：只有freeze而无应用commit不能finish，

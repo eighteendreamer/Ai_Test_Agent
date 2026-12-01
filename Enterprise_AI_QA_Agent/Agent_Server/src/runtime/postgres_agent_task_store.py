@@ -2325,6 +2325,7 @@ class PostgresAgentTaskStore:
             if (task.runtime_binding is not None and row["operation"] in APPROVAL_EXECUTIONS
                 and status in {"paused", "completed"}):
                 from src.runtime.framework_approval_finalization import _stage as approval_stage, _require
+                from src.runtime.framework_approval_finalization import is_paused_finalization_task
                 from src.runtime.framework_approval_settlement import (
                     require_original_paused_approval_settlement, require_projected_approval_settlement, is_paused_settlement_task,
                 )
@@ -2333,7 +2334,7 @@ class PostgresAgentTaskStore:
                 if pause_stage is not None and "paused_runtime_result_asset" in (pause_stage.source_manifest or {}):
                     _require(status == result_status == "paused",
                         "Original paused result requires paused status and result")
-                    if is_paused_settlement_task(row):
+                    if is_paused_settlement_task(row) or is_paused_finalization_task(row):
                         settlement = require_projected_approval_settlement(cur, self._settings, session,
                             row, task.runtime_owner, pause_stage)
                         self._confirm_application_settlement(cur, row, settlement, status="paused")

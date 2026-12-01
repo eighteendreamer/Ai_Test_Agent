@@ -826,7 +826,7 @@ def test_nonobject_stage_is_not_confused_with_a_missing_stage(value):
         FrameworkWorkerCapabilities("a" * 64, True).require_message_stage_format(value)
 
 
-@pytest.mark.parametrize("key", ["recoveries", "approval_finalizations", "approval_settlements", "approval_paused_settlements"])
+@pytest.mark.parametrize("key", ["recoveries", "approval_finalizations", "approval_settlements", "approval_paused_settlements", "approval_paused_finalizations"])
 def test_unknown_stage_lineage_fields_defer_before_execution(key):
     from src.schemas.framework_message_stage import FrameworkMessageRecoveryLink
 
@@ -834,7 +834,8 @@ def test_unknown_stage_lineage_fields_defer_before_execution(key):
         predecessor_attempt_id="attempt-1", predecessor_owner_epoch=1, budget_sha256="budget",
         admitted_at=datetime.now(timezone.utc)).model_dump(mode="json")
     link["resume_phase"] = {"recoveries": "submitted", "approval_finalizations": "finalizing",
-        "approval_settlements": "settling", "approval_paused_settlements": "pause_settling"}[key]
+        "approval_settlements": "settling", "approval_paused_settlements": "pause_settling",
+        "approval_paused_finalizations": "pause_finalizing"}[key]
     link["future_field"] = "private-lineage-input"
     with pytest.raises(TaskDeferred, match="framework_message_stage_format_unavailable"):
         FrameworkWorkerCapabilities("a" * 64, True).require_message_stage_format(stage_record(**{key: [link]}))
@@ -919,23 +920,28 @@ def test_receipt_format_accepts_the_mapping_contract_of_database_rows():
 
 
 def recovery_proof_record(scope):
-    from src.schemas.framework_message_stage import FrameworkMessageRecoveryLink, FrameworkApprovalPausedSettlementIntent
+    from src.schemas.framework_message_stage import (
+        FrameworkMessageRecoveryLink, FrameworkApprovalPausedSettlementIntent, FrameworkApprovalPausedFinalizationIntent,
+    )
 
     if scope is None:
         return {"schema_version": 1, "origin_task_id": "origin", "origin_attempt_id": "attempt",
             "decision_id": "decision", "native_consumed": False}
-    field = "finalization" if scope == "application_finalization" else "settlement"
+    field = "finalization" if scope in ("application_finalization", "paused_application_finalization") else "settlement"
     paused = scope == "paused_application_settlement"
-    reader = FrameworkApprovalPausedSettlementIntent if paused else FrameworkMessageRecoveryLink
+    paused_finalization = scope == "paused_application_finalization"
+    reader = (FrameworkApprovalPausedFinalizationIntent if paused_finalization else
+        FrameworkApprovalPausedSettlementIntent if paused else FrameworkMessageRecoveryLink)
     link = reader(task_id="successor", predecessor_task_id="origin",
         predecessor_attempt_id="attempt", predecessor_owner_epoch=1, budget_sha256="budget",
-        admitted_at=datetime.now(timezone.utc), resume_phase="pause_settling" if paused else "finalizing" if field == "finalization" else "settling")
-    return {"schema_version": 4 if paused else 2 if field == "finalization" else 3, "scope": scope,
+        admitted_at=datetime.now(timezone.utc), resume_phase="pause_finalizing" if paused_finalization else
+            "pause_settling" if paused else "finalizing" if field == "finalization" else "settling")
+    return {"schema_version": 5 if paused_finalization else 4 if paused else 2 if field == "finalization" else 3, "scope": scope,
         "origin_task_id": "origin", "origin_attempt_id": "attempt", "decision_id": "decision",
         field: link.model_dump(mode="json")}
 
 
-@pytest.mark.parametrize("scope", [None, "application_finalization", "application_settlement", "paused_application_settlement"])
+@pytest.mark.parametrize("scope", [None, "application_finalization", "application_settlement", "paused_application_settlement", "paused_application_finalization"])
 @pytest.mark.parametrize("version", [True, "2", 2.0, 0, 99, None])
 def test_recovery_proof_requires_a_supported_explicit_integer_version(scope, version):
     value = recovery_proof_record(scope)
@@ -960,7 +966,7 @@ def test_settlement_scope_routing_rejects_unknown_values_without_granting_author
     assert not is_settlement_task(row) and not is_paused_settlement_work(row)
 
 
-@pytest.mark.parametrize("scope", [None, "application_finalization", "application_settlement", "paused_application_settlement"])
+@pytest.mark.parametrize("scope", [None, "application_finalization", "application_settlement", "paused_application_settlement", "paused_application_finalization"])
 def test_recovery_proof_reader_preserves_existing_version_defaults_and_input(scope):
     from copy import deepcopy
 
@@ -974,23 +980,23 @@ def test_recovery_proof_reader_preserves_existing_version_defaults_and_input(sco
     assert "schema_version" not in value  # Parsing is not an issued recovery proof.
 
 
-@pytest.mark.parametrize("scope", ["application_finalization", "application_settlement", "paused_application_settlement"])
+@pytest.mark.parametrize("scope", ["application_finalization", "application_settlement", "paused_application_settlement", "paused_application_finalization"])
 @pytest.mark.parametrize("nested", [False, True])
 def test_scoped_proofs_reuse_strict_readers_without_exposing_future_input(scope, nested):
     value = recovery_proof_record(scope)
-    field = "finalization" if scope == "application_finalization" else "settlement"
+    field = "finalization" if scope in ("application_finalization", "paused_application_finalization") else "settlement"
     (value[field] if nested else value)["future_field"] = "private-proof-input"
     with pytest.raises(TaskDeferred, match="framework_recovery_proof_format_unavailable") as caught:
         FrameworkWorkerCapabilities("a" * 64, True).require_recovery_proof_format(value)
     assert caught.value.__suppress_context__ and "private-proof-input" not in str(caught.value)
 
 
-@pytest.mark.parametrize("scope", ["application_finalization", "application_settlement", "paused_application_settlement"])
+@pytest.mark.parametrize("scope", ["application_finalization", "application_settlement", "paused_application_settlement", "paused_application_finalization"])
 def test_known_scoped_proof_validation_error_is_not_mislabeled_as_a_new_format(scope):
     from pydantic import ValidationError
 
     value = recovery_proof_record(scope)
-    field = "finalization" if scope == "application_finalization" else "settlement"
+    field = "finalization" if scope in ("application_finalization", "paused_application_finalization") else "settlement"
     value[field]["predecessor_owner_epoch"] = -1
     with pytest.raises(ValidationError):
         FrameworkWorkerCapabilities("a" * 64, True).require_recovery_proof_format(value)

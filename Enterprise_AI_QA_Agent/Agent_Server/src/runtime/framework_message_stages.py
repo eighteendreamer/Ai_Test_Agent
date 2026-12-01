@@ -171,15 +171,18 @@ def require_pause_resume_recovery_position(stage, task, *, message_predecessor_i
 
 def _validate_approval_settlement_lineage(stage, links, result, commit, *, paused=False):
     """One lineage algorithm; the caller has selected its original result scope."""
-    previous = stage.approval_finalizations[-1] if stage.approval_finalizations and not paused else None
+    finalizations = stage.approval_paused_finalizations if paused else stage.approval_finalizations
+    previous = finalizations[-1] if finalizations else None
     predecessor, attempt, epoch = ((previous.task_id, previous.owner_attempt_id, previous.owner_epoch)
         if previous else (result.task_id, result.attempt_id, result.owner_epoch))
-    identities = {result.task_id, *(link.task_id for link in stage.approval_finalizations)}
+    identities = {result.task_id, *(link.task_id for link in finalizations)}
     reference = commit.snapshot_id if paused else stage.result_reference
     if paused:
         identities.update({stage.task_id, *(link.task_id for link in stage.recoveries),
             *(link.task_id for link in stage.pause_resumes), *(link.task_id for link in stage.approval_settlements)})
-        if (commit.task_id, commit.attempt_id, commit.owner_epoch) != (result.task_id, result.attempt_id, result.owner_epoch):
+        owners = {(result.task_id, result.attempt_id, result.owner_epoch),
+            *((link.task_id, link.owner_attempt_id, link.owner_epoch) for link in finalizations)}
+        if (commit.task_id, commit.attempt_id, commit.owner_epoch) not in owners:
             raise FrameworkMessageStageRecoveryRequired("Paused approval settlement lost its original producer")
     for link in links:
         if (link.predecessor_task_id != predecessor or link.predecessor_attempt_id != attempt
@@ -192,6 +195,20 @@ def _validate_approval_settlement_lineage(stage, links, result, commit, *, pause
             or (link.owner_attempt_id is None) != (link.owner_epoch is None)):
             raise FrameworkMessageStageRecoveryRequired("Paused approval settlement lineage differs from its original commit"
                 if paused else "Approval settlement lineage differs from its projected commit")
+        predecessor, attempt, epoch = link.task_id, link.owner_attempt_id, link.owner_epoch
+        identities.add(link.task_id)
+
+
+def _validate_approval_finalization_lineage(stage, links, result, identities):
+    predecessor, attempt, epoch = result.task_id, result.attempt_id, result.owner_epoch
+    for link in links:
+        if (link.predecessor_task_id != predecessor or link.predecessor_attempt_id != attempt
+            or link.predecessor_owner_epoch != epoch or link.task_id in identities
+            or link.source_sha256 != result.source_sha256 or link.execution_sha256 != stage.execution_sha256
+            or link.model_calls_sha256 != result.model_calls_sha256 or link.result_sha256 != result.asset_sha256
+            or link.result_reference != result.runtime_result.snapshot.id
+            or (link.owner_attempt_id is None) != (link.owner_epoch is None)):
+            raise FrameworkMessageStageRecoveryRequired("Approval finalization lineage differs from its original result")
         predecessor, attempt, epoch = link.task_id, link.owner_attempt_id, link.owner_epoch
         identities.add(link.task_id)
 
@@ -490,17 +507,14 @@ def validate_message_stage(record):
         result = read_message_stage_material("runtime_result_asset", manifest["runtime_result_asset"])
         if result.task_id not in manifest.get("approval_graph_inputs", {}):
             raise FrameworkMessageStageRecoveryRequired("Approval finalization has no original approval result")
-        predecessor, attempt, epoch = result.task_id, result.attempt_id, result.owner_epoch
-        for link in stage.approval_finalizations:
-            if (link.predecessor_task_id != predecessor or link.predecessor_attempt_id != attempt
-                or link.predecessor_owner_epoch != epoch or link.task_id in identities
-                or link.source_sha256 != result.source_sha256 or link.execution_sha256 != stage.execution_sha256
-                or link.model_calls_sha256 != result.model_calls_sha256 or link.result_sha256 != result.asset_sha256
-                or link.result_reference != result.runtime_result.snapshot.id
-                or (link.owner_attempt_id is None) != (link.owner_epoch is None)):
-                raise FrameworkMessageStageRecoveryRequired("Approval finalization lineage differs from its original result")
-            predecessor, attempt, epoch = link.task_id, link.owner_attempt_id, link.owner_epoch
-            identities.add(link.task_id)
+        _validate_approval_finalization_lineage(stage, stage.approval_finalizations, result, identities)
+    if stage.approval_paused_finalizations:
+        if (stage.schema_version < 44 or stage.phase != "runtime_submitted"
+            or "paused_runtime_result_asset" not in manifest):
+            raise FrameworkMessageStageRecoveryRequired("Paused approval finalization requires original stage44 material")
+        result = read_message_stage_material("paused_runtime_result_asset", manifest["paused_runtime_result_asset"])
+        _validate_approval_finalization_lineage(stage, stage.approval_paused_finalizations, result,
+            identities | {link.task_id for link in stage.approval_paused_settlements})
     if "application_projection_commit" in manifest:
         if stage.schema_version < 6 or stage.phase not in {"runtime_submitted", "projected"}:
             raise FrameworkMessageStageRecoveryRequired("Application commit has no matching message stage format")

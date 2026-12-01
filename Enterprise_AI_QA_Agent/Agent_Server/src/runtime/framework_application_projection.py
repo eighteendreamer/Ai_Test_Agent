@@ -506,12 +506,27 @@ def require_paused_application_commit(cur, settings, session, binding, stage):
     asset = source.asset
     parts = FrameworkPausedApplicationParts.model_validate(stage.source_manifest.get("paused_projection_parts"))
     proof = parts.application_projection_commit
+    owners = {(asset.task_id, asset.attempt_id, asset.owner_epoch),
+        *((link.task_id, link.owner_attempt_id, link.owner_epoch) for link in stage.approval_paused_finalizations)}
     _require(proof.binding_fingerprint == binding.fingerprint and stage.binding_id == binding.binding_id
-        and (proof.task_id, proof.attempt_id, proof.owner_epoch) == (asset.task_id, asset.attempt_id, asset.owner_epoch)
+        and (proof.task_id, proof.attempt_id, proof.owner_epoch) in owners
         and proof.execution_sha256 == stage.execution_sha256
         and proof.source_sha256 == _hash(application_source_manifest(source.source_manifest))
         and proof.model_calls_sha256 == asset.model_calls_sha256 and proof.tool_jobs_sha256 == asset.tool_jobs_sha256,
         "Paused application commit original identity or execution facts changed")
+    if proof.task_id != asset.task_id:
+        from src.runtime.framework_approval_recovery import require_successor_lineage
+        from src.runtime.framework_approval_finalization import validate_finalization_link
+
+        cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (proof.task_id,))
+        producer = cur.fetchone()
+        _require(producer is not None and producer["attempt_id"] == proof.attempt_id,
+            "Paused application commit has no original finalizer attempt")
+        require_successor_lineage(cur, settings, producer)
+        _, _, _, link, _ = validate_finalization_link(cur, settings, producer)
+        _require((link.task_id, link.owner_attempt_id, link.owner_epoch)
+            == (proof.task_id, proof.attempt_id, proof.owner_epoch),
+            "Paused application commit differs from its original finalizer claim")
     snapshot = _snapshot(cur, settings, binding, proof.snapshot_id, expected_stage="paused")
     _require(_hash(snapshot) == proof.snapshot_sha256 and proof.snapshot_id == asset.runtime_result.snapshot.id,
         "Paused application snapshot differs from its original commit")
@@ -646,7 +661,9 @@ async def load_committed_projection(settings_or_tasks, owner, *, controlled_case
                     {"task_id": owner.task_id, "attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch})
             elif owner.binding.runtime_kind != "langgraph":
                 stage, task = lock_runtime_result_stage(cur, settings, owner, allow_projected=allow_projected)
-            proof = require_application_commit(cur, settings, session, owner.binding, stage)
+            proof = (require_paused_application_commit(cur, settings, session, owner.binding, stage)
+                if "paused_runtime_result_asset" in (stage.source_manifest or {}) else
+                require_application_commit(cur, settings, session, owner.binding, stage))
             cur.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE id=%s AND session_id=%s",
                 (proof.snapshot_id, owner.binding.session_id))
             snapshot = _snapshot_from_row(cur.fetchone())

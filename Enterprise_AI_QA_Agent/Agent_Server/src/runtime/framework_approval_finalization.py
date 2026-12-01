@@ -8,29 +8,125 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 
 from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
 from src.runtime.framework_message_stages import (
     FrameworkMessageStageRecoveryRequired, message_stage_table, validate_message_stage,
 )
 from src.schemas.framework_approval import approval_value_hash
-from src.schemas.framework_message_stage import FrameworkApprovalFinalizationProof
+from src.schemas.framework_message_stage import (
+    FrameworkApprovalFinalizationProof, FrameworkApprovalFinalizationLink,
+    FrameworkApprovalPausedFinalizationProof, FrameworkApprovalPausedFinalizationLink,
+)
 from src.schemas.runtime_binding import RuntimeBinding
 
 
 logger = logging.getLogger(__name__)
 SCOPE = "application_finalization"
+PAUSED_SCOPE = "paused_application_finalization"
 OWNER_FIELDS = {"owner_attempt_id", "owner_epoch"}
 
 
 def is_finalization_task(row):
     proof = (row["input_payload"] or {}).get("recovery_proof") or {}
-    return isinstance(proof, dict) and proof.get("scope") == SCOPE
+    return isinstance(proof, dict) and proof.get("scope") in (SCOPE, PAUSED_SCOPE)
+
+
+def is_paused_finalization_task(row):
+    proof = (row["input_payload"] or {}).get("recovery_proof") or {}
+    return isinstance(proof, dict) and proof.get("scope") == PAUSED_SCOPE
+
+
+def finalization_links_field(stage):
+    return ("approval_paused_finalizations" if "paused_runtime_result_asset" in (stage.source_manifest or {})
+        else "approval_finalizations")
+
+
+@dataclass(frozen=True)
+class ApprovalFinalizationSource:
+    """Original inputs for the SAME finalizer admission and claim algorithm."""
+    stage: object
+    asset: object
+    producer: dict
+    paused: bool
+
+    @property
+    def links_field(self):
+        return finalization_links_field(self.stage)
+
+    @property
+    def links(self):
+        return getattr(self.stage, self.links_field)
+
+    @property
+    def latest(self):
+        if self.links:
+            link = self.links[-1]
+            return link.task_id, link.owner_attempt_id, link.owner_epoch
+        return self.asset.task_id, self.asset.attempt_id, self.asset.owner_epoch
+
+    @property
+    def link_type(self):
+        return FrameworkApprovalPausedFinalizationLink if self.paused else FrameworkApprovalFinalizationLink
+
+    @property
+    def proof_type(self):
+        return FrameworkApprovalPausedFinalizationProof if self.paused else FrameworkApprovalFinalizationProof
+
+    @property
+    def minimum_version(self):
+        return 44 if self.paused else 18
+
+    @property
+    def projection_source(self):
+        from src.runtime.framework_projection_source import PausedProjectionSource
+
+        return PausedProjectionSource(self.stage, None, self.asset) if self.paused else self.stage
+
+
+@dataclass(frozen=True)
+class ApprovalFinalizationPreparation:
+    source: ApprovalFinalizationSource
+    budget: object
+    predecessor_epoch: int
+
+
+def _source(cur, settings, binding, stage):
+    _require(stage is not None, "Approval finalization has no original stage")
+    paused = "paused_runtime_result_asset" in (stage.source_manifest or {})
+    if paused:
+        from src.runtime.framework_projection_source import read_paused_projection_source
+
+        raw = stage.source_manifest["paused_runtime_result_asset"]
+        source = read_paused_projection_source(cur, settings, binding, stage, raw.get("task_id"))
+        asset = source.asset
+        cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (asset.task_id,))
+        producer = cur.fetchone()
+        _require_input(cur, settings, producer, binding)
+    else:
+        asset, producer = _material(cur, settings, binding, stage)
+    return ApprovalFinalizationSource(stage, asset, producer, paused)
 
 
 def _require(condition, message):
     if not condition:
         raise FrameworkApprovalRecoveryRequired(message)
+
+
+def _require_input(cur, settings, row, binding):
+    """Shared original approval intent check, also used by settlement."""
+    from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
+
+    expected = (PostgresAgentTaskStore._input_hash("approval_resume_v2", {
+        "decision": (row["input_payload"].get("approval") or {}).get("status"),
+        "runtime_binding_fingerprint": binding.fingerprint}, reference_id=row["reference_id"])
+        if row["operation"] == "approval_resume" else approval_value_hash(row["input_payload"]))
+    _require(row["input_hash"] == expected, "Approval settlement predecessor input changed")
+    if row["operation"] == "approval_recover":
+        from src.runtime.framework_approval_recovery import require_successor_lineage
+
+        require_successor_lineage(cur, settings, row)
 
 
 def _stage(cur, settings, binding):
@@ -77,6 +173,7 @@ def _context(cur, settings, session, binding, stage, asset, origin, *, current=T
         and origin["runtime_binding"] == binding.model_dump(mode="json")
         and origin["session_id"] == binding.session_id and origin["turn_id"] == binding.turn_id,
         "Approval finalization origin no longer belongs to its recoverable Turn")
+    _require_input(cur, settings, origin, binding)
     if current:
         _require((not pending or (pending.get("turn_id") == binding.turn_id
             and (pending.get("context_bundle") or {}).get("runtime_binding") == binding.model_dump(mode="json")))
@@ -105,40 +202,47 @@ def _context(cur, settings, session, binding, stage, asset, origin, *, current=T
     return budget
 
 
-def _parts(cur, settings, session, binding, stage, asset):
+def _parts(cur, settings, session, binding, source):
     from src.runtime.framework_application_projection import COMMIT_KEY, require_application_commit
     from src.runtime.framework_finalization_projection import require_partial_finalization
 
-    if COMMIT_KEY in (stage.source_manifest or {}):
-        require_application_commit(cur, settings, session, binding, stage)
+    stage, asset = source.stage, source.asset
+    if COMMIT_KEY in source.projection_source.source_manifest:
+        if source.paused:
+            from src.runtime.framework_application_projection import require_paused_application_commit
+
+            require_paused_application_commit(cur, settings, session, binding, stage)
+        else:
+            require_application_commit(cur, settings, session, binding, stage)
     else:
-        require_partial_finalization(cur, settings, session["metadata"] or {}, stage, asset)
+        require_partial_finalization(cur, settings, session["metadata"] or {}, source.projection_source, asset)
 
 
 def prepare_approval_finalization(cur, settings, session, binding, origin):
     stage = _stage(cur, settings, binding)
-    if stage is None or "runtime_result_asset" not in (stage.source_manifest or {}):
+    if stage is None or not {"runtime_result_asset", "paused_runtime_result_asset"}.intersection(stage.source_manifest or {}):
         return None
-    asset, producer = _material(cur, settings, binding, stage)
-    previous = stage.approval_finalizations[-1] if stage.approval_finalizations else None
-    expected = (previous.task_id, previous.owner_attempt_id, previous.owner_epoch) if previous else (
-        producer["id"], asset.attempt_id, asset.owner_epoch)
+    source = _source(cur, settings, binding, stage)
+    asset, producer = source.asset, source.producer
+    expected = source.latest
     _require((origin["id"], origin["attempt_id"]) == expected[:2] and expected[2] is not None,
         "Approval finalization origin is not the latest projection predecessor")
     _require(stage.phase == "runtime_submitted", "Projected approval result requires settlement-only recovery")
     budget = _context(cur, settings, session, binding, stage, asset, origin)
-    _parts(cur, settings, session, binding, stage, asset)
-    return stage, asset, budget, expected[2]
+    _parts(cur, settings, session, binding, source)
+    return ApprovalFinalizationPreparation(source, budget, expected[2])
 
 
 def validate_finalization_link(cur, settings, row, *, current=False, adopting=False):
     binding = RuntimeBinding.model_validate(row["runtime_binding"])
     stage = _stage(cur, settings, binding)
-    asset, producer = _material(cur, settings, binding, stage)
+    source = _source(cur, settings, binding, stage)
+    asset, producer = source.asset, source.producer
     proof = (row["input_payload"] or {}).get("recovery_proof") or {}
-    FrameworkApprovalFinalizationProof.model_validate(proof)
-    links = [link for link in stage.approval_finalizations if link.task_id == row["id"]]
-    _require(proof.get("schema_version") == 2 and proof.get("scope") == SCOPE and len(links) == 1,
+    source.proof_type.model_validate(proof)
+    links = [link for link in source.links if link.task_id == row["id"]]
+    _require(proof.get("schema_version") == source.proof_type.model_fields["schema_version"].default
+        and proof.get("scope") == source.proof_type.model_fields["scope"].default and len(links) == 1,
         "Approval finalization successor has no scoped admission")
     envelope = ("session_id", "turn_id", "project_id", "request_id", "trace_id", "run_id", "run_item_id", "root_trace_id")
     _require(all(row[field] == producer[field] for field in envelope)
@@ -169,14 +273,15 @@ def validate_finalization_link(cur, settings, row, *, current=False, adopting=Fa
 
 def require_finalization_claim(cur, settings, row, owner):
     stage, asset, producer, link, session = validate_finalization_link(cur, settings, row, current=True)
-    _require(stage.phase == "runtime_submitted" and stage.approval_finalizations[-1].task_id == row["id"]
+    _require(stage.phase == "runtime_submitted" and getattr(stage, finalization_links_field(stage))[-1].task_id == row["id"]
         and owner["task_id"] in {row["parent_task_id"], row["id"]},
         "Approval finalization is not the current projection successor")
     if link.owner_attempt_id is not None:
         _require(row["status"] in {"claimed", "waiting_resource"} and link.owner_attempt_id == row["attempt_id"]
             and owner["task_id"] == row["id"] and owner["attempt_id"] == row["attempt_id"]
             and owner["owner_epoch"] == link.owner_epoch, "Approval finalization captured claim changed")
-    _parts(cur, settings, session, asset.binding, stage, asset)
+    _parts(cur, settings, session, asset.binding, ApprovalFinalizationSource(stage, asset, producer,
+        "paused_runtime_result_asset" in (stage.source_manifest or {})))
 
 
 def _save(cur, settings, stage):
@@ -191,29 +296,36 @@ def adopt_finalization_owner(cur, settings, row, owner):
 
     assert_runtime_owner(cur, settings, owner, states=("claimed",))
     stage, asset, producer, link, session = validate_finalization_link(cur, settings, row, current=True, adopting=True)
-    _require(stage.approval_finalizations[-1].task_id == row["id"],
+    links_field = finalization_links_field(stage)
+    links = getattr(stage, links_field)
+    _require(links[-1].task_id == row["id"],
         "Approval finalization is no longer the current claim")
     adopted = link.model_copy(update={"owner_attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch})
     return _save(cur, settings, stage.model_copy(update={
-        "approval_finalizations": [*stage.approval_finalizations[:-1], adopted]}))
+        links_field: [*links[:-1], adopted]}))
 
 
 def acknowledge_finalization(settings, owner, reference):
     from src.infrastructure.postgres_runtime import postgres_connect
-    from src.runtime.framework_application_projection import require_application_commit
+    from src.runtime.framework_application_projection import require_application_commit, require_paused_application_commit
     from src.runtime.framework_runtime_results import lock_runtime_result_stage
 
     with postgres_connect(settings) as connection, connection.cursor() as cur:
         stage, task = lock_runtime_result_stage(cur, settings, owner)
         cur.execute(f"SELECT * FROM {settings.database.postgres_session_table} WHERE id=%s", (owner.binding.session_id,))
         session = cur.fetchone()
-        proof = require_application_commit(cur, settings, session, owner.binding, stage)
+        paused = "paused_runtime_result_asset" in (stage.source_manifest or {})
+        proof = (require_paused_application_commit(cur, settings, session, owner.binding, stage) if paused else
+            require_application_commit(cur, settings, session, owner.binding, stage))
         _require(reference == (proof.output_message_id or proof.snapshot_id), "Approval finalization ACK reference changed")
-        saved = _save(cur, settings, stage.model_copy(update={"phase": "projected", "result_reference": reference}))
-        cur.execute(f"UPDATE {settings.database.postgres_session_table} SET status='completed', "
+        from src.runtime.postgres_runtime_owner import assert_runtime_owner
+
+        assert_runtime_owner(cur, settings, owner)
+        saved = stage if paused else _save(cur, settings, stage.model_copy(update={"phase": "projected", "result_reference": reference}))
+        cur.execute(f"UPDATE {settings.database.postgres_session_table} SET status=%s, "
             "metadata=jsonb_set(metadata,'{control}',COALESCE(metadata->'control','{}'::jsonb) || %s::jsonb), "
             "state_revision=state_revision+1,updated_at=clock_timestamp() WHERE id=%s",
-            (json.dumps(proof.control), owner.binding.session_id))
+            ("paused" if paused else "completed", json.dumps(proof.control), owner.binding.session_id))
     logger.info("framework_approval_finalization_projected", extra={"task_id": owner.task_id,
         "binding_id": owner.binding.binding_id, "result_reference": reference})
     return saved

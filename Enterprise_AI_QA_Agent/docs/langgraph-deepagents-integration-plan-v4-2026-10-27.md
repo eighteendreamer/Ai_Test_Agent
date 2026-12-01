@@ -444,6 +444,8 @@ A2-3 的结算协议补充如下，避免“只补 finish”在原任务已终�
 
 已提交暂停的恢复沿既有framework_reconcile/approval_recover结算链消费独立 `paused_application_settlement` scope4与stage43谱系，不复用completed证明或重跑图/唯一finalizer。对账签发、领取、结算均复核原材料/原决定/原输入与当前Turn，发布及finish前复核活租约；旧stage42读者在创建attempt前延后。结算Worker及对账Worker再次失租须保留原Task/attempt历史，按精确原暂停证明恢复Session暂停控制；原messages、快照、pending/待决审批与业务效果不变。显式已封存/已提交材料的验收见§1021；部分投影后恢复、继续时材料保留/后继隔离、正常写者及§1013两完整强杀仍另验。
 
+原暂停结果已封存而应用未提交时，通过同一finalization来源/谱系/claim/owner adopt链签发独立 `paused_application_finalization` scope5与stage44（§1022）。后继只加载原pause资产，经唯一Session finalizer补缺项，原快照/事件分项不得改写；新应用commit记录实际finalizer作者并核对其原签发/物理attempt。已有pause commit的重入只读ACK，不再调用finalizer；后继再次失租时按应用是否已提交选择补收尾或窄结算，保留原失败Task/attempt。旧stage43读者在对账任务创建attempt前延后，离线目录按归档源码导出新proof；正常freeze写者、继续材料归档和§1013两个完整强杀仍须后续验收。
+
 资源续租由既有 Dispatcher 异步监控统一调用资源管理器的原客户端；不得另按备用 URL 建立一套续租/失租判定来源。客户端注入、连接凭据与资源 namespace 的选择在同一端口生效。历史事件循环/时钟失败仍须用实际关联证据定位，不通过增加续租线程、放宽TTL或吞掉真实失租处理。
 
 实时输出按 token／工具／审批／子分支事件关联到原 Turn、模型调用与稳定业务消息；终态 usage 单独结算。临时 Token 展示可按声明策略降采样，正式审计事件不可静默丢失。子代理事件流不等于实时 Token 流，结束后整段回调也不能标成流式完成。

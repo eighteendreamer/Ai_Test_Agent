@@ -38962,3 +38962,56 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_graph_input.py::tes
 最后跨层 **4 passed、1 warning／63.65s**，无skip/deselect；warning来自现有Starlette testclient引用deprecated `anyio.abc.BlockingPortal`别名，未屏蔽告警或升级依赖。JUnit已实际解析4项且failure/error/skip=0。asset/snapshot/application_commit原完成finalization与本机API未知写入/个人裁决恢复原链均通过；不把它外推浏览器与真实外部目标验收。最后8生产/4测试compileall和diff检查再次运行，最终提交前核对status/暂存，仅本节15个相关文件，原v3草稿/私有日志不纳入；实际commit随Git历史。
 
 本步形成可提交的显式已提交pause恢复结算能力，正常freeze入口仍未启用；§1013原始两强杀参数保留，未声称修复完成。下一出口优先部分投影后原结果恢复，再处理继续时原pause材料归档与新结果隔离，最后启用同一正常写者并回到两真实强杀样本。全系统goal保持active，完整v4范围不缩减；无新增授权/环境阻塞，不以本子步结算作为整体完成。
+
+## 1022. v4 A2/C、§11：原暂停资产的部分投影恢复与同一finalizer（2026-12-01）
+
+续接 `bc8a9c55c`，先核对Git/v4§11/§1013、1021与原 `framework_approval_finalization` 准入/claim/adopt/ACK、原pause来源适配、load_paused/唯一Session finalizer、分项回执/commit/settlement链；原v3草稿与私有日志保留。依据位置→问题→采用方式：completed finalization已有唯一收尾链、paused材料已有独立来源与分项→原恢复仅识别completed资产→扩展原finalization source选择，复用同一签发/校验/owner/Session事务；独立pause scope不放宽完成proof或Job终态，不复制finalizer/另建调度。课程轨迹原文与原事件/恢复不变量→真实官方图原输出、原native/messages全量保持、明确禁止图/模型/工具重执。
+
+真实TDD与证据均保存于 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/`，不覆盖原失败：
+
+- `pause-partial-finalization-red-step1022.xml` **1 failed／16.25s**：原真实暂停显式freeze、原Task失租后ensure返回None。根因是settlement遇到任何pause资产就要求应用commit，finalization又只识别completed资产，未能按原应用边界选择端口。
+- 来源适配接线后 `pause-partial-finalization-target-step1022.xml` **1 failed、2 passed／56.21s**：v2的asset/snapshot格通过；v1此前已完成B，有历史快照，测试误把latest历史快照当本次暂停快照。改为所有历史原快照保留＋本次已保存pause快照全量不变，未删字段/放宽原行不可改写；`pause-partial-finalization-green-step1022.xml` **4 passed／67.43s**。
+- `pause-partial-ack-scope-red-step1022.xml` **1 failed／21.97s**：真实pause commit已写、ACK丢失，同一后继重入仍进finalizer。根因是Session只查completed全局commit键；现在显式从pause parts选原commit，复用同一load_committed_projection/ACK算法，不跑finalizer/Memory。`pause-partial-ack-and-formats-step1022.xml` **555 passed／32.49s**（ACK与完整Worker契约），早于下述原作者谱系强化。
+- `pause-partial-admission-facts-red-step1022.xml` **2 failed／25.46s**：原Task输入摘要漂移、无回执的裸turn.paused事件均仍获准入。原settlement已有的输入校验上提至同一approval上下文内核，finalization/settlement共用，暂停原producer也核验；分项finalization把turn.paused纳入原生成事件回执规则，不能靠裸行证明成功。`pause-partial-original-facts-green-step1022.xml` **7 passed／100.84s**（两负例＋四格恢复＋ACK）。
+- `pause-partial-finalizer-expiry-red-step1022.xml` 名称为计划红测，实际 **2 passed／52.33s**：源适配已支持新finalizer失租后的再finalization/已提交窄settlement，无需再加分支。后续增强为finalizer真实写出snapshot分项后再失租，保持原行比较；实际结果另追加，不把早期简化场代替最终增强场。
+- `pause-partial-commit-author-lineage-red-step1022.xml` **1 failed／27.70s**：原对账result_payload中的proof被移除，但stage留作者元组仍被只读pause commit接受。实际修复在非原producer作者时读取原finalizer Task/attempt，验证持久签发谱系与原finalization link，不依赖元组/自摘要即授信；`pause-partial-commit-lineage-and-expiry-step1022.xml` **3 passed／69.20s**，含ACK/谱系负例与前后失租。
+- `pause-partial-claim-and-load-step1022.xml` **10 passed／125.16s**：原输入、冲突snapshot行、签发proof在claim/load改变均拒绝；reader43零新对账attempt；四格原资产/原快照恢复通过。原完成proof拒绝pause JSON和Python对象。
+- `pause-partial-cold-workers-step1022.xml` **2 passed／93.16s**：两个独立spawn Worker分别对账及消费结果，已提交pause为settle-only，sealed-only为原finalizer补收尾；复用原helper禁止native graph/model/tool/Verification/orchestration，完整原快照/Job/预算/效果保持，资源释放。没有依赖同进程内存结果或测试重造图输出。
+- `pause-partial-release-inventory-red-step1022.xml` **1 failed／91.10s**：离线格式目录缺 `FrameworkApprovalPausedFinalizationProof`。沿既有按归档源码类型存在性导出规则同步新schema，历史没有该类型的源码保持原目录；最后制品archive/restore/probe/冷绑定检查待实际结果，不冒称独立安装/跨主机发布。
+
+实施契约：独立schema5 `paused_application_finalization`、stage44及 `approval_paused_finalizations`；新对账准入保存原scope和stage44同事务，旧43读者在attempt前延后。原finalization来源适配提供原asset/producer/links/proof/投影来源，同一prepare/validate/adopt/Session finalizer/ACK/settlement复用；源manifest不混completed资产，谱系保存在stage外层不改变原封存材料。加载时核对当前活owner和原签发，但读取的是原producer的真实pause材料，不把新owner冒充原作者。快照/事件使用既有精确分项写入器；新应用commit记录实际finalizer作者，读取时追溯其真实签发/claim。已提交后重入只读原commit，返回稳定snapshot身份而不造新assistant正文；再次失租按现有应用边界选择补收尾或窄结算，所有旧Task/attempt保持原终态。正常freeze入口仍未启用。
+
+最终两场完整回归正在运行，固定Python `E:/MiniConda3/envs/Agent/python.exe`，Agent_Server工作目录；RUN_LIVE_POSTGRES_TESTS/RUN_LIVE_REDIS_TESTS=1，既有bigdata-major `127.0.0.1:5432/QA_Agent`、`redis://127.0.0.1:6379/15`，只用UUID表/schema/namespace，无新容器/镜像/共享配置/依赖/时钟/付费调用：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_approval_settlement.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-partial-lifecycle-consumers-step1022.xml
+python -B -X utf8 -u -m pytest tests/test_framework_application_projection.py tests/test_framework_finalization_projection.py tests/test_agent_v2_worker_contract.py tests/test_framework_release_binding.py::test_current_source_release_archives_the_actual_stage_material_schemas tests/test_framework_release_binding.py::test_previous_source_without_material_inventory_keeps_its_original_release_definitions tests/test_framework_release_binding.py::test_current_source_snapshot_resolves_a_pinned_binding_in_a_fresh_process tests/test_framework_approval_graph_input.py::test_approval_asset_successor_only_finalizes_the_original_result -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-partial-projection-release-consumers-step1022.xml
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_pause_finalizer_expiry_uses_only_the_remaining_application_port -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-partial-refinalizer-written-parts-step1022.xml
+```
+
+第三场是在前两场已加载测试后增强的真实分项写入后再失租测试；生产源码相同，不用前两场结果代表最后增强断言。结果在结束后追加，不预写绿色。证据为本机真实PG/Redis/官方图/Dispatcher/独立Worker，模型/工具受控；没有真实供应商或产品浏览器/全领域Runner验收。§1013两原始正常写者强杀、继续时原材料归档/新结果隔离、H07及完整A1/A2/A3/B/C/D/E/F余项与部署窗口仍开放，goal继续active，不把部分投影子步作为整体完成。下一依赖为继续材料保留与身份隔离，再启用同一正常写者并回到两原失败。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1022 | 同一finalization source/独立scope5、stage44；原件/输入/claim/作者谱系/唯一finalizer/ACK；冲突/再失租/冷Worker/制品 | 真实红测和中间失败如上；完整消费者及最后增强场待实际结果 | 继续材料归档/新结果隔离、正常写者和§1013两红；全系统/发布门 | 本节随实现独立提交，见Git历史 |
+
+最后增强场 `pause-partial-refinalizer-written-parts-step1022.xml` **2 passed／65.02s**；原finalizer在第二次失租前确实已写出snapshot分项或完整应用commit，不再只测试claim后未做应用工作的简化路径。所有原snapshot仍全量相等，分别新finalizer一次/零次，原Task与attempt终态保留。
+
+共享finalization模块实际改动涉及原completed资产的完整claim/adopt/权限链，补跑整个原模块与控制模块，未仅依赖选中三格：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_graph_input.py tests/test_framework_task_control.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-partial-full-finalization-and-control-step1022.xml
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_partial_pause_admission_and_publication_rollback_their_grants -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-partial-grant-atomic-step1022.xml
+```
+
+前者运行中，结果后追加。后者 **1 passed／22.23s**，属于继承原原子内核的验证，无新生产修复：在原对账准入已写Outbox后抛错，stage40→44/Task/Outbox/事件一起回滚；随后恢复后继写后注入owner过期，发布/谱系与对账终态一起回滚。回滚后同一原Task仍可合法发布，未复活旧owner。此场晚于完整生命周期组开始，仅增加断言，无新生产修改；单独如实列出，不冒充被早先整组包含。
+
+最后补充的非原producer禁止重新freeze用例实际 **1 passed／29.77s**（`pause-partial-finalizer-no-refreeze-step1022.xml`）：原scoped finalizer调用freeze_paused被拒绝，stage全量不变；随后原commit丢ACK/篡改原签发拒绝/ACK-only重入和paused结算仍通过。本场晚于完整生命周期组载入测试，单独列明。
+
+投影、完整Worker契约与新旧源码制品/冷绑定消费者实际 **644 passed／420.99s，无skip/deselect/warning**（`pause-partial-projection-release-consumers-step1022.xml`），JUnit已实际解析且failure/error/skip=0。包含当前源码新增scope5的archive/restore/installed校验、历史源码无新目录保持、fresh-process固定binding解析，以及原completed三种部分投影finalizer场。此处证明源码制品与本机进程范围，不代表候选制品独立安装或跨主机部署。
+
+整个原审批GraphInput/finalization与Task control模块实际 **79 passed／576.64s，无skip/deselect/warning**（`pause-partial-full-finalization-and-control-step1022.xml`），JUnit已实际解析failure/error/skip=0。该组覆盖共享finalization上下文、输入/claim/adopt/ACK变化的原完成链消费方；未用局部三格代替完整模块。本节生产源码自完整组启动后未再改变，最后新增测试断言由各自单独命令验证。
+
+完整暂停生命周期/完成settlement/原P0最终组实际 **120 passed／1319.37s，无skip/deselect/warning**（`pause-partial-lifecycle-consumers-step1022.xml`）。JUnit实际解析failure/error/skip=0，原精确P0 denied-after_applied-reconcile_after_commit节点单独确认无失败/跳过，原messages严格比较保留。最后追加的真实写分项再失租2格、原子授权1格和禁止refreeze/ACK1格已分别单独绿色，不冒称它们都被较早载入的120项包含；生产源码相同。完整投影/格式/制品644项与完成finalization/控制79项亦分别绿色，不累计为无重叠总数。
+
+最终16个相关Python文件compileall及git diff --check实际通过；ruff/mypy未安装，未声称独立lint/typecheck通过。提交前检查status/diff/暂存，仅本节19个相关代码/测试/契约/记录文件；原v3草稿与私有日志未纳入。该实现关闭显式pause资产的部分投影后继/再失租/ACK出口；仍未启用正常freeze入口。下一步继续同一v4 A2/C §11，补继续时原暂停材料保留与生产者隔离，然后回到§1013正常写者两强杀样本；全系统goal保持active，未关闭H07、E3/F、供应商/产品/当前候选安装/跨主机/发布验收。

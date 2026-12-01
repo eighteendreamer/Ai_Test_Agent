@@ -98,7 +98,7 @@ def require_partial_finalization(cur, settings, metadata, stage, asset):
         if row is not None:
             _require_event_intent(row, event)
     for name in ("snapshot.saved", "verification.completed", "observations.persisted",
-        "assistant.stream.completed", "assistant.response_generated", "turn.completed"):
+        "assistant.stream.completed", "assistant.response_generated", "turn.completed", "turn.paused"):
         row = _event_row(cur, settings, asset.event_id(name))
         _require(row is None or (receipt is not None and row["id"] in receipt.event_hashes),
             "Existing finalization event has no atomic projection receipt")

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.runtime.framework_approval_finalization import _context, _material, _require, _save, _stage, OWNER_FIELDS
+from src.runtime.framework_approval_finalization import _context, _material, _require, _require_input, _save, _stage, OWNER_FIELDS
 from src.runtime.framework_application_projection import require_application_commit
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_message_stage import (
@@ -66,7 +66,7 @@ class ApprovalSettlementSource:
 
     @property
     def latest(self):
-        links = self.links or ([] if self.paused else self.stage.approval_finalizations)
+        links = self.links or (self.stage.approval_paused_finalizations if self.paused else self.stage.approval_finalizations)
         if links:
             return links[-1].task_id, links[-1].owner_attempt_id, links[-1].owner_epoch
         return self.asset.task_id, self.asset.attempt_id, self.asset.owner_epoch
@@ -127,31 +127,18 @@ def _committed(cur, settings, session, binding, stage):
     return commit
 
 
-def _require_input(cur, settings, row, binding):
-    from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
-
-    expected = (PostgresAgentTaskStore._input_hash("approval_resume_v2", {
-        "decision": (row["input_payload"].get("approval") or {}).get("status"),
-        "runtime_binding_fingerprint": binding.fingerprint}, reference_id=row["reference_id"])
-        if row["operation"] == "approval_resume" else approval_value_hash(row["input_payload"]))
-    _require(row["input_hash"] == expected, "Approval settlement predecessor input changed")
-    if row["operation"] == "approval_recover":
-        from src.runtime.framework_approval_recovery import require_successor_lineage
-
-        require_successor_lineage(cur, settings, row)
-
-
 def prepare_approval_settlement(cur, settings, session, binding, origin):
     stage = _stage(cur, settings, binding)
     paused_material = stage is not None and "paused_runtime_result_asset" in (stage.source_manifest or {})
     if stage is None or (stage.phase != "projected" and not paused_material):
+        return None
+    if paused_material and "application_projection_commit" not in ((stage.source_manifest or {}).get("paused_projection_parts") or {}):
         return None
     source = _source(cur, settings, session, binding, stage)
     expected = source.latest
     _require((origin["id"], origin["attempt_id"]) == expected[:2] and expected[2] is not None,
         "Approval settlement origin is not the latest predecessor")
     budget = _context(cur, settings, session, binding, stage, source.asset, origin)
-    _require_input(cur, settings, origin, binding)
     return ApprovalSettlementPreparation(source, budget, expected[2])
 
 
@@ -183,7 +170,6 @@ def validate_settlement_link(cur, settings, row, *, current=False, adopting=Fals
     origin = cur.fetchone()
     _require(origin is not None and origin["attempt_id"] == link.predecessor_attempt_id,
         "Approval settlement predecessor attempt changed")
-    _require_input(cur, settings, origin, binding)
     budget = _context(cur, settings, session, binding, stage, asset, origin, current=current)
     _require(link.budget_sha256 == approval_value_hash(budget.model_dump(mode="json"))
         and link.source_sha256 == stage.source_sha256 and link.execution_sha256 == stage.execution_sha256
@@ -238,11 +224,13 @@ def require_projected_approval_settlement(cur, settings, session, row, owner, st
             _require(row["id"] == asset.task_id and proof.get("schema_version") == 1
                 and proof.get("scope") is None, "Projected producer has no original native recovery lineage")
     _context(cur, settings, session, owner.binding, stage, asset, row, recovering=False)
-    _require_input(cur, settings, row, owner.binding)
     if source.paused:
         from src.runtime.postgres_runtime_owner import assert_runtime_owner
 
-        _require(is_paused_settlement_task(row), "Paused successor settlement requires its distinct scope")
+        from src.runtime.framework_approval_finalization import is_paused_finalization_task
+
+        _require(is_paused_settlement_task(row) or is_paused_finalization_task(row),
+            "Paused successor settlement requires its distinct scope")
         assert_runtime_owner(cur, settings, owner)
     return commit
 
@@ -286,7 +274,6 @@ def _original_paused_commit(cur, settings, session, row, binding, owner_epoch, s
     _require(session["status"] == "paused" and control == commit.control,
         "Paused approval settlement differs from its committed Session control")
     _context(cur, settings, session, binding, stage, asset, row, recovering=False)
-    _require_input(cur, settings, row, binding)
     return commit
 
 

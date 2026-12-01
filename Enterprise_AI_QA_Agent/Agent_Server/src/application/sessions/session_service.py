@@ -406,12 +406,17 @@ class SessionService:
 
         approval_finalization = task.operation == "approval_recover"
         acknowledge = stages.projected_approval if approval_finalization else stages.projected
-        if COMMIT_KEY not in (stage.source_manifest or {}):
+        paused_material = "paused_runtime_result_asset" in (stage.source_manifest or {})
+        application_parts = ((stage.source_manifest or {}).get("paused_projection_parts") or {}
+            if paused_material else stage.source_manifest or {})
+        if COMMIT_KEY not in application_parts:
             from src.runtime.framework_runtime_results import FrameworkRuntimeResults
 
             if not approval_finalization:
                 await stages.resume_finalizing(task.runtime_owner)
-            asset = await FrameworkRuntimeResults(self._agent_task_store).load(task.runtime_owner)
+            results = FrameworkRuntimeResults(self._agent_task_store)
+            asset = (await results.load_paused(task.runtime_owner, continuation=self._runtime_service._framework_approval_continuation)
+                if paused_material else await results.load(task.runtime_owner))
             logger.info("framework_message_finalization_resuming", extra={"session_id": session.id,
                 "binding_id": task.runtime_binding.binding_id, "task_id": task.id,
                 "origin_result_task_id": asset.task_id, "runtime_result_asset_sha256": asset.asset_sha256})
@@ -419,7 +424,7 @@ class SessionService:
                 runtime_result=asset.runtime_result.restore(), assistant_message_id=asset.assistant_message_id,
                 user_message_override=asset.user_message, turn_lease_token=task.lease_token,
                 projection_owner=task.runtime_owner, projection_asset=asset)
-            await acknowledge(task.runtime_owner, response.output.id)
+            await acknowledge(task.runtime_owner, asset.runtime_result.snapshot.id if paused_material else response.output.id)
             return response
 
         commit, snapshot, assistant = await load_committed_projection(self._agent_task_store, task.runtime_owner)

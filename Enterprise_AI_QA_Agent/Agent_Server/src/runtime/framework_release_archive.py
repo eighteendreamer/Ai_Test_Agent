@@ -204,9 +204,10 @@ formats = {model.__name__: model.model_json_schema() for model in models}
 from src.schemas import framework_message_stage
 # Read only models actually defined by the archived source. Historical
 # releases keep their original inventory; no current schema is injected.
-paused_settlement = getattr(framework_message_stage, "FrameworkApprovalPausedSettlementProof", None)
-if paused_settlement is not None:
-    formats[paused_settlement.__name__] = paused_settlement.model_json_schema()
+for name in ("FrameworkApprovalPausedSettlementProof", "FrameworkApprovalPausedFinalizationProof"):
+    model = getattr(framework_message_stage, name, None)
+    if model is not None:
+        formats[name] = model.model_json_schema()
 from src.schemas import framework_approval
 for name in ("FrameworkApprovalEffectObservation", "FrameworkApprovalEffectAdjudication"):
     model = getattr(framework_approval, name, None)

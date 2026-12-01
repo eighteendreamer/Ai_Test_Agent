@@ -117,14 +117,14 @@ def lock_runtime_result_stage(cur, settings, owner, *, allow_projected=False):
         and (pause_link.task_id, pause_link.owner_attempt_id, pause_link.owner_epoch)
             == (owner.task_id, owner.attempt_id, owner.owner_epoch)
         and stage.owner_attempt_id == owner.attempt_id and stage.owner_epoch == owner.owner_epoch)
-    if task["operation"] == "approval_recover" and stage.approval_finalizations:
-        from src.runtime.framework_approval_finalization import is_finalization_task, validate_finalization_link
+    if task["operation"] == "approval_recover" and (stage.approval_finalizations or stage.approval_paused_finalizations):
+        from src.runtime.framework_approval_finalization import is_finalization_task, validate_finalization_link, finalization_links_field
         from src.runtime.framework_approval_recovery import require_successor_proof
 
         if is_finalization_task(task):
             require_successor_proof(cur, settings, task)
             validate_finalization_link(cur, settings, task, current=True)
-            link = stage.approval_finalizations[-1]
+            link = getattr(stage, finalization_links_field(stage))[-1]
             approval_owner = ((link.task_id, link.owner_attempt_id, link.owner_epoch)
                 == (owner.task_id, owner.attempt_id, owner.owner_epoch))
     _require(message_owner or approval_owner or pause_resume_owner,
@@ -486,7 +486,7 @@ class FrameworkRuntimeResults:
                 stage, task = lock_runtime_result_stage(cur, self._settings, owner)
                 raw = (stage.source_manifest or {}).get(PAUSED_RESULT_KEY)
                 _require(raw is not None, "Original paused material is missing")
-                asset = require_paused_original_in_transaction(cur, self._tasks, owner.binding, owner.task_id, raw,
+                asset = require_paused_original_in_transaction(cur, self._tasks, owner.binding, raw.get("task_id"), raw,
                     continuation=continuation)
                 require_partial_finalization(cur, self._settings, session["metadata"] or {},
                     PausedProjectionSource(stage, owner, asset), asset)

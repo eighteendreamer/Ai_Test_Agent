@@ -38,7 +38,7 @@ class FrameworkWorkerCapabilities:
     dependency_lock_sha256: str
     deepagents_available: bool
     runtime_version: str = FRAMEWORK_RUNTIME_VERSION
-    message_stage_max_version: int = 43
+    message_stage_max_version: int = 44
     context_transcript_enabled: bool = True
     turn_context_assembly_enabled: bool = True
     native_summary_coverage_enabled: bool = True
@@ -376,6 +376,7 @@ class FrameworkWorkerCapabilities:
         """
         from src.schemas.framework_message_stage import (
             FrameworkApprovalFinalizationProof, FrameworkApprovalSettlementProof, FrameworkApprovalPausedSettlementProof,
+            FrameworkApprovalPausedFinalizationProof,
         )
 
         reason = "framework_recovery_proof_format_unavailable"
@@ -390,7 +391,8 @@ class FrameworkWorkerCapabilities:
             return
         model = {"application_finalization": FrameworkApprovalFinalizationProof,
             "application_settlement": FrameworkApprovalSettlementProof,
-            "paused_application_settlement": FrameworkApprovalPausedSettlementProof}.get(scope) if isinstance(scope, str) else None
+            "paused_application_settlement": FrameworkApprovalPausedSettlementProof,
+            "paused_application_finalization": FrameworkApprovalPausedFinalizationProof}.get(scope) if isinstance(scope, str) else None
         if model is None:
             raise TaskDeferred(reason)
         version = value.get("schema_version", model.model_fields["schema_version"].default)

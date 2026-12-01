@@ -97,7 +97,8 @@ def lock_result_source(cur, settings, owner, *, controlled_case_native=None, con
         stage, task = lock_runtime_result_stage(cur, settings, owner, allow_projected=allow_projected)
         if "paused_runtime_result_asset" not in (stage.source_manifest or {}):
             return stage, task
-        source = read_paused_projection_source(cur, settings, owner.binding, stage, owner.task_id, owner=owner)
+        source = read_paused_projection_source(cur, settings, owner.binding, stage,
+            stage.source_manifest["paused_runtime_result_asset"].get("task_id"), owner=owner)
         _require(source.asset.binding == owner.binding, "Paused projection original binding changed")
         return source, task
     from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
