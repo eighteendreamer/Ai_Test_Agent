@@ -40,6 +40,9 @@ async def wait_gate(redis, key, timeout, *, process=None):
 
 
 def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *, tool_key="inspect_value"):
+    request_pause_inflight = pause_at.startswith("pause_")
+    if request_pause_inflight:
+        pause_at = pause_at.removeprefix("pause_")
     from redis.asyncio import Redis
     from redis import Redis as SyncRedis
     from time import monotonic
@@ -97,6 +100,9 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *,
             if tool_key == "api-test-runner" else None)
 
         async def counted_tool(arguments, context):
+            if request_pause_inflight:
+                await redis.rpush(f"{prefix}:pause-inflight:entered", "tool-running")
+                await wait_gate(redis, f"{prefix}:pause-inflight:release", 25)
             if api_runner_handler is not None:
                 result = await api_runner_handler(arguments, context)
                 await redis.incr(f"{prefix}:framework-effects")
@@ -140,6 +146,10 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *,
         async def counted_adapter(*args, **kwargs):
             await redis.incr(f"{prefix}:framework-adapter-calls")
             result = await execute_adapter(*args, **kwargs)
+            if request_pause_inflight:
+                import json
+
+                await redis.set(f"{prefix}:pause-native-oracle", json.dumps(result.framework_messages))
             if pause_at == "after_applied" and not result.interrupts:
                 import json
                 from dataclasses import asdict

@@ -199,20 +199,26 @@ class FrameworkApprovalRecovery:
             trace_id=origin["trace_id"], run_id=origin["run_id"], run_item_id=origin["run_item_id"],
             reference_id=reference_id, parent_task_id=parent_id, root_trace_id=origin["root_trace_id"],
             runtime_binding=RuntimeBinding.model_validate(origin["runtime_binding"]))
+        # Pause is execution intent. Carry it with the same work, never with
+        # the reconciliation task that only publishes its continuation.
         cur.execute(f"""INSERT INTO {tasks._tasks}
             (id,session_id,operation,turn_id,project_id,request_id,trace_id,run_id,run_item_id,
-             idempotency_key,input_hash,input_payload,reference_id,parent_task_id,root_trace_id,runtime_binding)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s::jsonb) RETURNING *""",
+             idempotency_key,input_hash,input_payload,reference_id,parent_task_id,root_trace_id,runtime_binding,
+             pause_requested,pause_reason)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s::jsonb,%s,%s) RETURNING *""",
             (task_id, command.session_id, operation, command.turn_id, command.project_id, command.request_id,
                 command.trace_id, command.run_id, command.run_item_id, tasks._idempotency_key(operation, task_id),
                 approval_value_hash(input_payload), json.dumps(input_payload, ensure_ascii=False), reference_id,
-                parent_id, command.root_trace_id, command.runtime_binding.model_dump_json()))
+                parent_id, command.root_trace_id, command.runtime_binding.model_dump_json(),
+                operation == "approval_recover" and origin["pause_requested"],
+                origin["pause_reason"] if operation == "approval_recover" else ""))
         row = cur.fetchone()
         cur.execute(f"INSERT INTO {self._settings.database.postgres_task_outbox_table} (event_key,stream,payload) "
             "VALUES (%s,%s,%s::jsonb)", (f"agent_turn:{task_id}", self._settings.orchestration.agent_task_v2_stream,
                 command.model_dump_json()))
         tasks._event(cur, row, f"framework.{operation}_queued", {"origin_task_id": origin["id"],
-            "origin_attempt_id": origin["attempt_id"], "binding_id": command.runtime_binding.binding_id})
+            "origin_attempt_id": origin["attempt_id"], "binding_id": command.runtime_binding.binding_id,
+            "pause_request_inherited": row["pause_requested"]})
         return tasks._record(row)
 
     def ensure(self, task_id):
@@ -437,7 +443,8 @@ class FrameworkApprovalRecovery:
             for key in ("turn_lease_turn_id", "turn_lease_owner", "turn_lease_token", "turn_lease_expires_at"):
                 metadata.pop(key, None)
             next_state = "completed" if settling else "waiting_approval"
-            metadata["control"] = {**(metadata.get("control") or {}), "control_state": next_state,
+            metadata["control"] = {**(metadata.get("control") or {}),
+                "control_state": "pause_requested" if origin["pause_requested"] and not settling else next_state,
                 "is_interrupted": False, "is_resumable": False}
             cur.execute(f"UPDATE {tasks._session_table} SET status=%s,metadata=%s::jsonb, "
                 "state_revision=state_revision+1,updated_at=clock_timestamp() WHERE id=%s",

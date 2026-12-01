@@ -1,5 +1,14 @@
 # 后端测试分组与执行证据
 
+## v4 A2/C、§11：审批强杀后的暂停意图与继续资格（§1012）
+
+`test_framework_approval_pause_lifecycle.py::test_approval_checkpoint_pause_survives_original_worker_kill`
+经真实HTTP控制路由在A工具in-flight时持久请求暂停，在原生返回且A已applied、应用投影尚未保存时强杀Worker。
+原对账事务发布审批执行后继时须继承原暂停意图/原因，对账任务自己不能成为暂停执行者；中间UI控制仍为pause_requested。
+后继必须paused，同批B仍待定且不能在暂停期间裁决。原A回执、B Job、模型账本和原生framework_messages保持不变，A外部效果仅一次，资源已释放。
+真正的继续任务经新的冷Worker只读恢复waiting_approval，模型调用为零；领取前篡改持久对账签发记录必须拒绝，事务回滚后合法路径可继续。
+该项不证明暂停投影保存后强杀、所有多次接管窗口或H07长期压力已通过。
+
 ## v4 C/H07：资源客户端与续租权一致（§1011）
 
 `test_resource_lease_injected_client` 使用实际Redis15客户端和既有Dispatcher/PG任务链，

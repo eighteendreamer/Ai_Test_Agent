@@ -38622,3 +38622,38 @@ python -X utf8 -m compileall -q src/runtime/resource_lease_manager.py src/applic
 | C；H07、§11、§13.3 | §1011 | Dispatcher单一续租端口；删除同步watchdog；真实注入客户端回归与现有失租消费者 | 实际红测→28绿→最终58绿；自然强杀/P0严格比较及编译通过 | H07长期/并发压力，pause新类型强杀窗口，当前候选制品恢复/产品浏览器、E3供应商/生产完整门仍开放 | 本节随独立修复提交，见Git历史 |
 
 本节纠正§997的机制和根因结论，保留其全部历史测试/失败记录，不把修复一个误判出口当作整体完成。
+
+## 1012. v4 A2/C、§11：审批Worker强杀后保留暂停意图并继续原检查点（2026-12-01）
+
+承接§1007/1011。修改前检查实际HEAD `9f8da8f42`、工作区及v4依赖；仅有既存v3草稿与私有日志，均未覆盖或纳入提交。P0原生messages排序根因仍为§54记录的Delta写入顺序，本节回归保持原完整消息断言。依据：现有 `FrameworkApprovalRecovery._publish/_apply` → 后继/Outbox同事务传递原任务控制事实；`PostgresAgentTaskStore`已有暂停路由、提交和领取校验 → 继续使用同一准备资产/owner/谱系；固定官方图与既有强杀Worker/Redis门闩 → 只加入测试故障点，不复制生产恢复规则。未引入依赖或新的图/调度层。
+
+先补真实样本：B保持待审批，批准A；A工具in-flight时调用Session HTTP pause，完成原生调用及applied回执后，在应用暂停投影前终止独立spawn Worker。原Task过期后经既有对账与执行后继恢复；必须仍paused、B未裁决，之后公开resume经冷进程只读回到waiting_approval。
+
+失败证据保留：
+
+- 初跑未进入fixture业务：Redis6379拒绝连接，1 error／11.99s（`approval-pause-kill-red-step1012.xml`），不计目标红测。只读核实bigdata-major退出255/OOMKilled=false；两次宿主启动时间分别10:00:11、10:04:34，Memgraph也随之重启，旧命令句柄失效。不能据此断言服务自行崩溃或时钟根因。仅启动既有bigdata-major及其原PG19/Redis启动入口，最终pg_lsclusters=online、Redis PONG；不改共享监听/HBA/时钟、不拉镜像/新建容器。G盘已由用户释放，本节无删除/迁移缓存。
+- 服务恢复后真实红测 **1 failed／50.91s**（`approval-pause-kill-red-step1012b.xml`）：执行后继completed而非paused。根因是后继发布未继承 `pause_requested/pause_reason`，Dispatcher的原probe只读当前Task，所以原持久意图丢失。
+- 最小传递修复后 **1 failed／67.24s**（`approval-pause-kill-inherit-step1012.xml`）：暂停/原生消息/B Job/账本/单次效果断言通过，但公开resume返回409。原路由/提交/领取只接纳approval_resume，遗漏合法approval_recover暂停前驱。
+- 后续两场 **1 failed／51.53s** 与诊断 **1 failed／53.10s**（`approval-pause-kill-green-step1012.xml`名字为计划命名，实际失败；`approval-pause-kill-diagnostic-step1012.xml`）：继续任务仍queued。诊断证明测试使用另一consumer group从旧stream首条读到已过期的原任务，不是继续任务。按既有同类测试为继续阶段使用本轮独有新stream；未改业务队列策略或削弱终态断言。
+- 修正夹具后 **1 passed／75.33s**（`approval-pause-kill-queue-corrected-step1012.xml`）。这一场尚未包含随后新增的签发谱系篡改/暂停期间B裁决负例，最终源码以追加完整回归为准。
+
+实现：原对账事务的任务/Outbox写入同时继承原执行任务的暂停意图和原因，只有approval_recover继承，对账本身不持有暂停执行权；Session在等待后继时保留pause_requested控制。暂停继续的路由、入队和领取沿用既有 `APPROVAL_EXECUTIONS` 类别；读取恢复任务的原准备资产，并在提交/领取时核对其持久签发谱系。无新字段、迁移或恢复权限扩张；原ToolJob/决定权、owner/fence、快照身份、批次摘要等校验继续有效。新增 `pause_request_inherited` 审计字段不含凭据。
+
+测试增加两段故障门闩：仅测试Worker在A in-flight等待公开请求，再于既有after_applied门闩等待强杀；原生messages oracle只用于比较，不作为恢复输入。新增负例验证暂停不能裁决B，篡改恢复签发记录不能领取继续任务；回滚后走真实冷Worker。原A Task/回执、B Job/消息、模型账本不变，A效果一次，模型新增调用零，资源释放。
+
+实际命令（工作目录Agent_Server，固定Python `E:/MiniConda3/envs/Agent/python.exe`；既有bigdata-major PG19/Redis15，本轮UUID表/schema/namespace）：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_approval_recovery.py tests/test_framework_pause_requests.py tests/test_framework_task_control.py tests/test_framework_message_stages.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/approval-pause-kill-consumers-step1012.xml
+# 最终完整回归已启动，结果在本节后追加；这里不预写绿色。
+```
+
+本节使用真实PG/Redis/HTTP路由和官方图、独立Worker，模型与工具为受控fixture。没有真实供应商请求、生产路由或跨主机验收。投影后的强杀窗口、H07长期/并发压力、真实浏览器个人裁决、当前候选制品发布影响回归与E3/F其余出口保持开放；整体目标未完成。当前本地缺口的粗估仍为3–5个工作日、低可信，环境停机与真实供应商/跨主机/生产验收窗口另计，不承诺当天或据单项测试宣布结束。
+
+最终源码追加结果：上述完整命令 **84 passed／469.63s，无skip/deselect/warning**；包含新增谱系篡改/暂停期间裁决负例、完整五模块及原P0严格messages六格。JUnit已实际读取确认84项、errors/failures/skipped均0。`python -X utf8 -m compileall -q src/runtime/framework_approval_recovery.py src/runtime/postgres_agent_task_store.py tests/test_framework_task_control.py tests/test_framework_approval_pause_lifecycle.py` 与 `git diff --check` 均通过。没有安装lint工具或依赖；不把本节当成前端、真实Runner或当前发布制品验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§13.3、§15 | §1012 | 既有审批后继原子继承暂停；暂停继续类别/持久签发校验；真实强杀和负例 | 真实红测→入口红测→夹具修正→最终84绿；编译/diff通过 | 暂停投影保存后的强杀/多次接管，H07压力/产品/发布与E3/F完整出口 | 本节随实现独立提交，见Git历史 |

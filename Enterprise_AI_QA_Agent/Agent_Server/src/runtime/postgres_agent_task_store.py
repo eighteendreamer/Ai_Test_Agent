@@ -41,6 +41,7 @@ from src.runtime.postgres_runtime_owner import (
     verify_runtime_bindings,
 )
 from src.runtime.framework_approval_journal import initialize_framework_approvals
+from src.runtime.framework_approval_recovery import APPROVAL_EXECUTIONS, require_successor_lineage
 from src.schemas.framework_model_call import FrameworkModelBudget
 from src.schemas.session import (
     ApprovalDecisionRequest,
@@ -307,7 +308,7 @@ class PostgresAgentTaskStore:
                         (owner["task_id"], session_id))
                     predecessor = cur.fetchone()
                     if (predecessor is None or predecessor["status"] != "paused"
-                        or predecessor["operation"] not in {"message", "manual_resume", "approval_resume"}
+                        or predecessor["operation"] not in {"message", "manual_resume"} | APPROVAL_EXECUTIONS
                         or predecessor["runtime_binding"] != binding.model_dump(mode="json")):
                         raise ValueError("Pause has no matching predecessor task")
                 except (TypeError, ValueError) as exc:
@@ -1093,7 +1094,7 @@ class PostgresAgentTaskStore:
                 (command.parent_task_id, command.session_id),
             )
             predecessor = cur.fetchone()
-            if (predecessor is None or predecessor["operation"] not in {"message", "manual_resume", "approval_resume"}
+            if (predecessor is None or predecessor["operation"] not in {"message", "manual_resume"} | APPROVAL_EXECUTIONS
                 or predecessor["status"] != "paused" or predecessor["turn_id"] != binding.turn_id
                 or predecessor["runtime_binding"] != binding.model_dump(mode="json")
                 or owner["task_id"] != predecessor["id"] or owner["attempt_id"] != predecessor["attempt_id"]
@@ -1111,7 +1112,7 @@ class PostgresAgentTaskStore:
                         raise ValueError("previous pause resume lineage changed")
                 except (ValidationError, ValueError) as exc:
                     raise AgentSubmissionConflict("Framework pause predecessor lineage requires reconciliation") from exc
-            elif predecessor["operation"] == "approval_resume":
+            elif predecessor["operation"] in APPROVAL_EXECUTIONS:
                 origin_task_id = None
             else:
                 origin_task_id = predecessor["id"]
@@ -1124,7 +1125,9 @@ class PostgresAgentTaskStore:
                 raise AgentSubmissionConflict("Framework pause has no original message stage")
             try:
                 stage = validate_message_stage(stage_row["record"])
-                if predecessor["operation"] == "approval_resume":
+                if predecessor["operation"] in APPROVAL_EXECUTIONS:
+                    if predecessor["operation"] == "approval_recover":
+                        require_successor_lineage(cur, self._settings, predecessor)
                     origin_task_id = stage.task_id
                 prepared = parse_graph_input_asset((stage.source_manifest or {}).get("graph_input_asset"))
                 snapshot = self._latest_snapshot(cur, command.session_id)
@@ -1527,7 +1530,7 @@ class PostgresAgentTaskStore:
             cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR UPDATE",
                 (row["parent_task_id"], row["session_id"]))
             predecessor = cur.fetchone()
-            if (predecessor is None or predecessor["operation"] not in {"message", "manual_resume", "approval_resume"}
+            if (predecessor is None or predecessor["operation"] not in {"message", "manual_resume"} | APPROVAL_EXECUTIONS
                 or predecessor["status"] != "paused" or predecessor["turn_id"] != binding.turn_id
                 or predecessor["runtime_binding"] != binding_json
                 or owner["task_id"] != predecessor["id"]
@@ -1561,19 +1564,21 @@ class PostgresAgentTaskStore:
                 or stage.input_sha256 != origin["input_hash"] or stage.user_message_id != origin["user_message_id"]):
                 raise ValueError("original paused message task changed")
             source_id = (stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else
-                predecessor["id"] if predecessor["operation"] == "approval_resume" else stage.task_id)
+                predecessor["id"] if predecessor["operation"] in APPROVAL_EXECUTIONS else stage.task_id)
             cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR SHARE",
                 (source_id, row["session_id"]))
             source = cur.fetchone()
             if (source is None or source["status"] != "paused"
-                or source["operation"] not in {"message", "approval_resume"}
+                or source["operation"] not in {"message"} | APPROVAL_EXECUTIONS
                 or source["runtime_binding"] != binding_json or source["turn_id"] != binding.turn_id
                 or source["trace_id"] != predecessor["trace_id"] or source["project_id"] != predecessor["project_id"]):
                 raise ValueError("original pause invocation task changed")
             prepared = pause_resume_origin_input(stage, predecessor_task_id=source_id)
-            if source["operation"] == "approval_resume":
+            if source["operation"] in APPROVAL_EXECUTIONS:
                 from src.runtime.framework_runtime_results import _approval_preparation
 
+                if source["operation"] == "approval_recover":
+                    require_successor_lineage(cur, self._settings, source)
                 preparation = _approval_preparation(stage, source)
                 if preparation is None or preparation.graph_input_asset != prepared:
                     raise ValueError("original pause approval preparation changed")
@@ -1600,7 +1605,7 @@ class PostgresAgentTaskStore:
                 or prepared.session_id != binding.session_id or prepared.turn_id != binding.turn_id
                 or prepared.runtime_preparation.identity.binding != binding
                 or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
-                or (source["operation"] == "approval_resume"
+                or (source["operation"] in APPROVAL_EXECUTIONS
                     and prepared.feature_flags.get(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY) != FRAMEWORK_APPROVAL_PAUSE_VERSION)
                 or prepared.runtime_preparation.initial_state.get("context_bundle", {}).get(FRAMEWORK_PAUSE_VERSION_KEY)
                     != FRAMEWORK_PAUSE_VERSION
