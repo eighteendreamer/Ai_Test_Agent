@@ -38708,3 +38708,34 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py:
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C；§11、§15 | §1014 | 独立暂停材料scope3；并列读者与共用内部校验；真实v1/v2输出/重签篡改/Python对象边界 | 实际红测→对象边界红测→最终546绿，编译/diff通过 | 原DB/原生检查点权威核验、版本能力与写者、唯一投影/部分投影/结算，§1013两红及完整系统验收 | 本节随格式子步独立提交，见Git历史 |
+
+## 1015. v4 A2/C、§11：只读核验暂停材料的原准备、图位置与业务事实（2026-12-01）
+
+§1014已提交 `afdaca83f`；§1013原失败参数已按保存草稿恢复，原v3草稿未改。继续实现写者前必需的原件核验，未开启新格式写入或新恢复授权。修改前读取 `framework_runtime_results`、`FrameworkApprovalContinuation` applied reader、`FrameworkApprovalJournal.pending_task_in_transaction`、`BoundPostgresReader`、`native_terminal.read_native_terminal_original`、原 `build_pending_turn/project_runtime_snapshot` 及Verification准备。采用方式：原终态核验在调用者同一事务/SDK schema重读的机制→同样只读物化暂停checkpoint；原审批pending身份kernel→核对整批待决身份，不消费决定；原applied材料→核对已完成工具及展示消息；既有纯投影器→比较原快照与嵌套pending，不另造投影分支。
+
+先补真实v1/v2读者与漂移测试：实际 **3 failed／19.13s**（`pause-original-reader-red-step1015.xml`），均缺少新读者。实现首场漏导入原模型账本，**3 failed／13.33s**（`pause-original-reader-green-step1015.xml`名称是计划命名，实际失败）；修正后 **3 passed／13.55s**。随后增补三类边界：显示工具消息/快照工具记录/原用户行；原Verification规则/用户输入/预算；嵌套pending图状态。实际分别 **1 failed／9.39s、1 failed／10.08s、1 failed／10.88s**，证明仅外层格式/消息核验不足；每次都保留重签摘要、原JSON和原DB比较，不吞错误或放宽断言。
+
+根因落点为材料职责：原生messages不包含全部应用快照/显示/规则与内部pending。使用原applied材料比较工具显示；用原root输入与用户行、冻结Verification规则和模型预算核对语义；复用 `project_runtime_snapshot` 与 `build_pending_turn` 校验两个应用投影。最后三项目标 **3 passed／16.38s**（`pause-original-nested-green-step1015.xml`），前两个逐次目标分别3绿／13.88s、3绿／16.85s。新增原native读者不执行模型、工具或图，原Task/Job/事件/stage/账本双读严格不变；不把摘要本身当权威。
+
+`FrameworkRuntimeResults.read_paused_original` 仅核验原审批执行准备；`require_paused_original_in_transaction` 供后续持有真实事务/授权的调用者复用。材料须匹配原请求暂停的Task/attempt、owner epoch、GraphInput准备、绑定/root输入预算、原用户行、Job及原applied回执、未决审批/无receipt、完整原事件和Verification。`native_pause.require_native_pause_original` 使用同连接savepoint、原schema/官方Delta saver物化原checkpoint；v2使用既有pending kernel，v1核对原pause task身份，保持完整原生messages比较。它们都无Task发布/资产封存/快照写权限。
+
+实际受影响命令（环境同§1012、固定Python、Agent_Server）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_original_pause_result_has_its_own_strict_material_scope tests/test_framework_approval_pause_lifecycle.py::test_rehashed_pause_material_rejects_internal_scope_and_projection_drift tests/test_framework_approval_pause_lifecycle.py::test_paused_result_reader_authenticates_originals_without_writes tests/test_framework_approval_pause_lifecycle.py::test_paused_result_original_reader_rejects_database_and_native_drift tests/test_framework_runtime_result_asset.py tests/test_framework_pause_adapter.py tests/test_framework_approval_recovery.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-original-reader-consumers-step1015.xml
+# 结果后续追加。该场开始后补了更强的目标边界，不把其早期导入源码当最终新读者验证；最终目标已另行通过。
+```
+
+剩余：新格式读者/版本能力登记、暂停材料写入与部分投影、原paused已提交的窄结算权、§1013两红、H07压力及产品/制品/真实供应商/跨主机/生产完整验收均开放。没有拉镜像、重启服务、升级依赖或调用外部业务/供应商。
+
+受影响命令实际 **80 passed／351.03s，无skip/deselect/warning**。强化新读者后再次执行当前目标三项＋完整 `test_framework_runtime_result_asset.py` ＋原P0精确样本：**43 passed／165.11s**（`pause-original-reader-final-step1015.xml`）。最后仅为对齐原完成读者的锁顺序/Session项目归属，增加Session→Task→stage锁序；新读者三项再验 **3 passed／21.07s**（`pause-original-reader-lock-order-final-step1015.xml`）。两份JUnit均实际读取，failure/error/skip=0；编译和diff检查通过。原模块的无关方法未改，不把先前80绿冒充全部最终源码测试。
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_paused_result_reader_authenticates_originals_without_writes tests/test_framework_approval_pause_lifecycle.py::test_paused_result_original_reader_rejects_database_and_native_drift tests/test_framework_runtime_result_asset.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-original-reader-final-step1015.xml
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_paused_result_reader_authenticates_originals_without_writes tests/test_framework_approval_pause_lifecycle.py::test_paused_result_original_reader_rejects_database_and_native_drift -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-original-reader-lock-order-final-step1015.xml
+python -X utf8 -m compileall -q src/application/deep_agents/native_pause.py src/runtime/framework_runtime_results.py tests/test_framework_approval_pause_lifecycle.py
+```
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1015 | 原事务官方pause读取；FrameworkRuntimeResults显式原件核验；v1/v2及数据库/原生/重签漂移负例 | fail-first→80绿；强化后43绿；最终锁序3绿，编译/diff通过 | 新格式能力/写者、原暂停分项投影与结算；§1013两红及完整系统验收 | 本节随原件核验子步独立提交，见Git历史 |

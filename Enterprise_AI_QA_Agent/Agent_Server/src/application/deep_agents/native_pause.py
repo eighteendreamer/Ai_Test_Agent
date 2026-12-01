@@ -167,3 +167,62 @@ def _is_framework_pause(value, turn_id: str) -> bool:
         and value.get("boundary") in {"before_model", "after_model"}
         and isinstance(value.get("reason"), str)
     )
+
+
+def require_native_pause_original(cur, settings, source, preparation, pause, framework_messages):
+    """Materialize the current original on the caller's transaction, read only.
+
+    Same official schema/Delta saver as terminal-original reads. A native
+    approval batch is inspected with the existing identity kernel; no Command,
+    interrupt consumption or alternate state reducer is introduced here.
+    """
+    from psycopg import sql
+    from psycopg.rows import dict_row
+    from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
+    from src.application.deep_agents.fenced_postgres_saver import BoundPostgresReader
+    from src.application.deep_agents.framework_transcript import serialize_messages
+    from src.application.deep_agents.native_interrupts import collect_pending_tool_interrupts_from_snapshot
+    from src.application.runtime.framework_native_schema import native_graph_schema
+    from src.runtime.framework_approval_journal import FrameworkApprovalJournal
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+    binding = source.binding
+    with cur.postgres_driver_connection() as connection, connection.cursor(row_factory=dict_row) as native_cur:
+        native_cur.execute("SELECT current_setting('search_path') AS path")
+        path = native_cur.fetchone()["path"]
+        native_cur.execute("SELECT set_config('search_path', %s, true)",
+            (sql.Identifier(settings.deep_agents.checkpoint_schema).as_string(connection),))
+        reader = BoundPostgresReader(connection, source=source, serde=checkpoint_serializer())
+        config = {"configurable": {"thread_id": binding.thread_id}}
+        graph = native_graph_schema(preparation, source=source, saver=reader)
+        snapshot = graph.get_state(config, subgraphs=True)
+        native_cur.execute("SELECT set_config('search_path', %s, true)", (path,))
+    if (snapshot.config is None or snapshot.config["configurable"].get("checkpoint_id") != pause.checkpoint_id
+        or not snapshot.next or serialize_messages(snapshot.values.get("messages")) != framework_messages):
+        raise FrameworkMessageStageRecoveryRequired("Paused result differs from its original native checkpoint or messages")
+    stack, native_tasks = [snapshot], []
+    while stack:
+        for task in stack.pop().tasks:
+            native_tasks.append(task)
+            if task.error is not None:
+                raise FrameworkMessageStageRecoveryRequired("Paused native task has an unresolved error")
+            if task.state is not None and hasattr(task.state, "tasks"):
+                stack.append(task.state)
+    if pause.schema_version == 2:
+        journal = FrameworkApprovalJournal(settings)
+        pending = collect_pending_tool_interrupts_from_snapshot(snapshot, read_task=lambda config, task_id:
+            journal.pending_task_in_transaction(cur, binding, reader._storage_config(config), task_id))
+        observed = approval_checkpoint_pause(snapshot, pending, turn_id=binding.turn_id, reason=pause.reason)
+        if observed != pause.model_dump(mode="json"):
+            raise FrameworkMessageStageRecoveryRequired("Paused result differs from its original native approval batch")
+        return pending
+    matches = [(task, item) for task in native_tasks for item in task.interrupts
+        if _is_framework_pause(item.value, binding.turn_id)]
+    if len(matches) != 1:
+        raise FrameworkMessageStageRecoveryRequired("Paused result has no unique original native pause")
+    task, item = matches[0]
+    if (task.id != pause.task_id or task.name != pause.task_name or list(task.path) != pause.task_path
+        or item.id != pause.interrupt_id or item.value.get("boundary") != pause.boundary
+        or item.value.get("reason") != pause.reason):
+        raise FrameworkMessageStageRecoveryRequired("Paused result differs from its original native pause task")
+    return []

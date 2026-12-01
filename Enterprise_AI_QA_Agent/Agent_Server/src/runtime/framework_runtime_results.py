@@ -304,9 +304,190 @@ def _freeze_runtime_result(cur, settings, binding, stage, task, *, owner_epoch, 
     return asset
 
 
+def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *, continuation):
+    """Authenticate original approval-pause material on the caller's cursor.
+
+    No upstream counterpart (checked: completed original reader, applied tool
+    reader, native pause identity kernel and v4 §11): pause keeps undecided
+    work and cannot use completion-only evidence. This grants no writes or
+    recovery admission, even when the producer is still a live owner.
+    """
+    from src.application.deep_agents.native_pause import require_native_pause_original
+    from src.application.runtime.tool_messages import waiting_tool_record
+    from src.application.runtime.turn_projection import project_runtime_snapshot
+    from src.application.testing.verification_service import VerificationService
+    from src.runtime.framework_application_projection import _require_event_intent
+    from src.runtime.framework_approval_journal import FrameworkApprovalJournal
+    from src.runtime.framework_event_completion import original_checkpoint_source
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+    from src.runtime.postgres_tool_job_store import _job_from_row
+    from src.schemas.framework_graph_input import FrameworkNativePause
+    from src.schemas.framework_runtime_result import FrameworkPausedRuntimeResultAsset
+    from src.schemas.session import ToolApprovalRequest
+    from src.schemas.tool_runtime import ToolExecutionRecord
+
+    settings = tasks._settings
+    _require(continuation._settings == settings, "Paused result requires its shared original material store")
+    asset = FrameworkPausedRuntimeResultAsset.model_validate(raw)
+    cur.execute(f"SELECT id,project_id::text AS project_id FROM {settings.database.postgres_session_table} "
+        "WHERE id=%s FOR SHARE", (binding.session_id,))
+    session = cur.fetchone()
+    cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (task_id,))
+    task = cur.fetchone()
+    _require(session is not None and task is not None and task["operation"] in APPROVAL_TASK_OPERATIONS
+        and session["project_id"] == task["project_id"]
+        and task["runtime_binding"] == binding.model_dump(mode="json")
+        and task["session_id"] == binding.session_id and task["turn_id"] == binding.turn_id
+        and asset.binding == binding and asset.task_id == task_id and asset.attempt_id == task["attempt_id"]
+        and task["pause_requested"] and not task["interrupt_requested"],
+        "Paused result has no matching original requested approval task")
+    cur.execute(f"SELECT record FROM {message_stage_table(settings)} WHERE binding_id=%s FOR UPDATE", (binding.binding_id,))
+    row = cur.fetchone()
+    _require(row is not None, "Paused result original stage is missing")
+    stage = validate_message_stage(row["record"])
+    preparation = _approval_preparation(stage, task)
+    _require(stage.phase == "runtime_submitted" and preparation is not None
+        and preparation.owner_epoch == asset.owner_epoch
+        and asset.input_sha256 == stage.input_sha256 and asset.execution_sha256 == stage.execution_sha256
+        and asset.source_sha256 == approval_value_hash(runtime_result_source(stage)),
+        "Paused result original preparation or source changed")
+    initial = preparation.graph_input_asset.runtime_preparation
+    identity = initial.identity
+    _require(identity.binding == binding and asset.assistant_message_id == identity.assistant_message_id
+        and asset.runtime_result.snapshot.id == identity.snapshot_id
+        and asset.runtime_result.snapshot.version == identity.snapshot_version
+        and asset.runtime_result.snapshot.created_at == identity.snapshot_created_at
+        and asset.user_message == initial.initial_state["user_message"],
+        "Paused result differs from its original projection identity")
+    if task["operation"] == "approval_recover":
+        from src.runtime.framework_approval_recovery import require_successor_lineage
+
+        require_successor_lineage(cur, settings, task)
+    source = original_checkpoint_source(cur, settings, binding, task, preparation.owner_epoch)
+    _require(source.worker_id == task["worker_id"], "Paused result original producer attempt changed")
+    ledger = PostgresFrameworkModelCalls(settings)
+    budget = ledger._snapshot(cur, binding)
+    _require(all(call.phase == "completed" for call in budget.calls)
+        and asset.model_calls_sha256 == approval_value_hash(budget.model_dump(mode="json")),
+        "Paused result original model facts changed")
+    cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s", (stage.task_id,))
+    root = cur.fetchone()
+    _require(root is not None and root["operation"] == "message" and root["runtime_binding"] == task["runtime_binding"]
+        and root["project_id"] == task["project_id"] and root["input_hash"] == stage.input_sha256
+        and tasks._v2_input_hash(root["input_payload"], binding, budget.policy) == stage.input_sha256,
+        "Paused result original admitted root input changed")
+    cur.execute(f"SELECT role,content,metadata,session_id FROM {settings.database.postgres_message_table} WHERE id=%s",
+        (root["user_message_id"],))
+    user = cur.fetchone()
+    _require(user is not None and root["user_message_id"] == stage.user_message_id
+        and user["session_id"] == binding.session_id and user["role"] == "user"
+        and user["content"] == root["input_payload"].get("content", "").strip()
+        and user["metadata"].get("turn_id") == binding.turn_id, "Paused result original user message changed")
+    cur.execute(f"SELECT * FROM {settings.database.postgres_tool_job_table} WHERE session_id=%s AND turn_id=%s ORDER BY id FOR SHARE",
+        (binding.session_id, binding.turn_id))
+    jobs = [_job_from_row(item) for item in cur.fetchall()]
+    _require(asset.tool_jobs_sha256 == approval_value_hash([job.model_dump(mode="json") for job in jobs]),
+        "Paused result original ToolJobs changed")
+    result = asset.runtime_result
+    from src.schemas.framework_verification_projection import VERIFICATION_PREPARATION_KEY
+    from src.application.models.framework_model_budget_projection import read_model_budget_material
+
+    original_state = initial.initial_state
+    _require(all(result.state.get(name) == original_state.get(name)
+        for name in ("user_message", "normalized_input", "trace_id", "selected_model_key"))
+        and result.state["context_bundle"].get(VERIFICATION_PREPARATION_KEY)
+            == original_state["context_bundle"].get(VERIFICATION_PREPARATION_KEY),
+        "Paused result changed its original request or Verification rules")
+    captured_budget = result.state["model_response_summary"].get("root_model_budget")
+    _require((read_model_budget_material(binding, captured_budget) == budget) if captured_budget is not None
+        else not budget.calls, "Paused result original root model budget changed")
+    projected_snapshot = project_runtime_snapshot(session_id=binding.session_id, state=result.state,
+        snapshot_id=identity.snapshot_id, version=identity.snapshot_version, created_at=identity.snapshot_created_at)
+    _require(projected_snapshot.model_dump(mode="json") == result.snapshot.model_dump(mode="json"),
+        "Paused result snapshot differs from the original state projection")
+    pause = FrameworkNativePause.model_validate(result.pending_turn["native_pause"])
+    _require(pause.reason == task["pause_reason"], "Paused result differs from its durable pause request")
+    from src.application.runtime.state_persistence import build_pending_turn
+
+    expected_pending = build_pending_turn(result.state, "paused")
+    expected_pending.update(native_pause=pause.model_dump(mode="json"), pause_reason=pause.reason,
+        resume_at="native_checkpoint")
+    _require(approval_value_hash(expected_pending) == approval_value_hash(result.pending_turn),
+        "Paused result nested continuation differs from its original state projection")
+    pending_native = require_native_pause_original(cur, settings, source, preparation.graph_input_asset,
+        pause, result.state["framework_messages"])
+    native_by_id = {item.interrupt_id: item for item in pending_native}
+    journal = FrameworkApprovalJournal(settings)
+    records = {item.get("job_id"): item for item in result.state.get("tool_results", [])}
+    _require(len(records) == len(jobs) and set(records) == {job.id for job in jobs},
+        "Paused result has missing or foreign original tool records")
+    approvals = {item["id"]: item for item in result.approvals}
+    matched_pending, original_messages = set(), {}
+    for job in jobs:
+        record = ToolExecutionRecord.model_validate(records[job.id])
+        if job.status.value == "waiting_approval":
+            cur.execute(f"SELECT * FROM {settings.database.postgres_approval_table} WHERE id=%s FOR SHARE", (record.approval_id,))
+            approved_row = cur.fetchone()
+            _require(approved_row is not None and approved_row["status"] == "pending"
+                and job.started_at is None and job.completed_at is None,
+                "Paused original pending approval was decided or executed")
+            approval = ToolApprovalRequest.model_validate(approved_row)
+            link = journal.require_link_in_transaction(cur, binding, approval.id, approved_row)
+            native = native_by_id.get(link.interrupt_id)
+            _require(native is not None and all(getattr(link, name) == getattr(native, name)
+                for name in type(native).model_fields)
+                and journal.get_receipt_in_transaction(cur, approval.id) is None
+                and approval_value_hash(approval.model_dump(mode="json")) == approval_value_hash(approvals.get(approval.id))
+                and waiting_tool_record(approval, job).model_dump(mode="json") == record.model_dump(mode="json"),
+                "Paused original pending approval identity or waiting projection changed")
+            matched_pending.add(link.interrupt_id)
+        else:
+            candidates = [value["task_id"] for value in stage.source_manifest.get("approval_graph_inputs", {}).values()
+                if value["approval_id"] == record.approval_id]
+            _require(bool(candidates), "Paused settled tool has no original applied preparation")
+            for candidate in candidates:
+                material = continuation.read_applied_tool_projection_in_transaction(cur, binding, candidate)
+                _require(material.record.model_dump(mode="json") == record.model_dump(mode="json"),
+                    "Paused settled tool differs from its original applied projection")
+                _require(material.message.id not in original_messages
+                    or original_messages[material.message.id] == material.message.model_dump(mode="json"),
+                    "Paused original tool display materials conflict")
+                original_messages[material.message.id] = material.message.model_dump(mode="json")
+    _require(matched_pending == set(native_by_id), "Paused native approval batch differs from original business waiting state")
+    _require(len(result.tool_messages) == len(original_messages)
+        and {item.id: item.model_dump(mode="json") for item in result.tool_messages} == original_messages,
+        "Paused result tool messages differ from their original applied materials")
+    for item in result.state["event_log"]:
+        event = ExecutionEvent(session_id=binding.session_id, **item)
+        cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE id=%s", (event.id,))
+        _require_event_intent(cur.fetchone(), event)
+    expected = VerificationService().build_results(session_id=binding.session_id, turn_id=binding.turn_id,
+        trace_id=result.state["trace_id"], tool_results=result.state["tool_results"], context_bundle=result.state["context_bundle"])
+    _require([item.model_dump(mode="json") for item in asset.verification_results]
+        == [item.model_dump(mode="json") for item in expected], "Paused result original Verification changed")
+    return asset
+
+
 class FrameworkRuntimeResults:
     def __init__(self, tasks):
         self._tasks, self._settings = tasks, tasks._settings
+
+    async def read_paused_original(self, binding, task_id, raw, *, continuation):
+        """Read and authenticate original pause material; never seal or dispatch."""
+        def read():
+            with postgres_connect(self._settings) as connection, connection.cursor() as cur:
+                configure_runtime_owner_transaction(cur, self._settings)
+                return require_paused_original_in_transaction(cur, self._tasks, binding, task_id, raw,
+                    continuation=continuation)
+        try:
+            result = await asyncio.to_thread(read)
+        except Exception as exc:
+            logger.warning("framework_pause_original_read_rejected", extra={"task_id": task_id,
+                "binding_id": binding.binding_id, "error_type": type(exc).__name__})
+            raise
+        logger.info("framework_pause_original_read", extra={"task_id": task_id,
+            "binding_id": binding.binding_id, "asset_sha256": result.asset_sha256})
+        return result
 
     async def freeze_controlled_case(self, owner, *, runtime_result, native, approval_continuations=None, capabilities=None):
         """Shared asset family, original formal attempt; not a message-stage."""

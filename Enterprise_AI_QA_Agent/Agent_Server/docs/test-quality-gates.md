@@ -1,5 +1,14 @@
 # 后端测试分组与执行证据
 
+## v4 A2/C、§11：暂停材料的原始存储核验（§1015）
+
+`test_paused_result_reader_authenticates_originals_without_writes` 用真实v1/v2暂停输出，禁止图ainvoke/astream；
+两次读取后原Task、stage、事件、Job和模型账本均不变。
+`test_paused_result_original_reader_rejects_database_and_native_drift` 在同一回滚事务内分别篡改原root输入/用户消息、
+producer attempt、暂停原因、Job/决定回执/待决审批、事件、准备摘要和原生checkpoint；材料重签仍拒绝。
+另外篡改显示工具消息、快照工具记录、原Verification规则/预算/用户输入、嵌套pending图状态，均须对照原准备/材料/既有纯投影器拒绝。
+此读者限原审批暂停材料；不写入资产、不发布恢复任务、不授权已暂停Session结算，§1013两个恢复窗口仍未关闭。
+
 ## v4 A2/C、§11：暂停原始材料的独立读者（§1014）
 
 `test_original_pause_result_has_its_own_strict_material_scope` 从真实官方图/PG/Redis/Session暂停输出取得完整JSON，

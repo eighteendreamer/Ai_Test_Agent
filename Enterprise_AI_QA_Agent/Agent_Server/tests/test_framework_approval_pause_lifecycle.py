@@ -61,6 +61,7 @@ async def paused_application_material(prepared_approval_runtime, monkeypatch, re
         assert [value for value, _ in h.effects] == (["B", "A"] if final_tool else ["A"])
         h.expected_pause_ids = [] if final_tool else [h.proposals["B"].approval.id]
         result = captured["result"]
+        h.pause_producer = task
         stage = h.stages.get(h.initial_task_id, h.session_id)
         prepared = stage.source_manifest["approval_graph_inputs"][task.id]["graph_input_asset"]["runtime_preparation"]
         h.pause_asset_values = dict(schema_version=3, scope="paused_turn_finalization_input",
@@ -68,8 +69,9 @@ async def paused_application_material(prepared_approval_runtime, monkeypatch, re
             owner_epoch=task.runtime_owner.owner_epoch, input_sha256=stage.input_sha256,
             source_sha256=stage.source_sha256, execution_sha256=stage.execution_sha256,
             model_calls_sha256=approval_value_hash((await h.calls.snapshot(h.binding)).model_dump(mode="json")),
-            tool_jobs_sha256=approval_value_hash([job.model_dump(mode="json") for job in
-                await h.jobs.list_jobs(session_id=h.session_id)]), runtime_result=result.model_dump(mode="json"),
+            tool_jobs_sha256=approval_value_hash([job.model_dump(mode="json") for job in sorted(
+                (job for job in await h.jobs.list_jobs(session_id=h.session_id) if job.turn_id == h.binding.turn_id),
+                key=lambda job: job.id)]), runtime_result=result.model_dump(mode="json"),
             assistant_message_id=prepared["identity"]["assistant_message_id"],
             user_message=prepared["initial_state"]["user_message"], verification_results=[],
             projection_at=result.events[-1].model_dump(mode="json")["timestamp"])
@@ -149,6 +151,130 @@ async def test_rehashed_pause_material_rejects_internal_scope_and_projection_dri
         elif drift == "missing_event_log": state["event_log"] = None
         with pytest.raises(ValidationError):
             FrameworkPausedRuntimeResultAsset.model_validate({**values, "asset_sha256": approval_value_hash(values)})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("paused_application_material", [False, True], indirect=True)
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_paused_result_reader_authenticates_originals_without_writes(paused_application_material, monkeypatch):
+    from src.schemas.framework_approval import approval_value_hash
+    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+    from langgraph.pregel.main import Pregel
+
+    h = paused_application_material
+    events = await h.store.list_events(h.session_id, limit=None)
+    stage = h.stages.get(h.initial_task_id, h.session_id)
+    jobs = await h.jobs.list_jobs(session_id=h.session_id)
+    budget = await h.calls.snapshot(h.binding)
+    original = await h.tasks.get(h.pause_producer.id)
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("Original pause reader must never execute the graph")
+
+    monkeypatch.setattr(Pregel, "ainvoke", forbidden)
+    monkeypatch.setattr(Pregel, "astream", forbidden)
+    raw = {**h.pause_asset_values, "asset_sha256": approval_value_hash(h.pause_asset_values)}
+    results = FrameworkRuntimeResults(h.tasks)
+    asset = await results.read_paused_original(h.binding, original.id, raw,
+        continuation=h.runtime._framework_approval_continuation)
+    assert asset.model_dump(mode="json") == raw
+    assert await results.read_paused_original(h.binding, original.id, raw,
+        continuation=h.runtime._framework_approval_continuation) == asset
+    assert await h.store.list_events(h.session_id, limit=None) == events
+    assert h.stages.get(h.initial_task_id, h.session_id) == stage
+    assert await h.jobs.list_jobs(session_id=h.session_id) == jobs
+    assert await h.calls.snapshot(h.binding) == budget
+    assert await h.tasks.get(original.id) == original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_paused_result_original_reader_rejects_database_and_native_drift(paused_application_material):
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired, message_stage_table
+    from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired, framework_approval_tables
+    from src.runtime.framework_runtime_results import require_paused_original_in_transaction
+    from src.schemas.framework_approval import approval_value_hash
+    from copy import deepcopy
+
+    h = paused_application_material
+    raw = {**h.pause_asset_values, "asset_sha256": approval_value_hash(h.pause_asset_values)}
+    for drift in ("root_input", "producer", "pause_reason", "job", "decision", "approval", "event", "preparation", "native",
+        "raw_messages", "raw_pending", "raw_verification", "raw_tool_message", "snapshot_tool_records", "root_user",
+        "raw_rules", "raw_user", "raw_budget", "raw_nested_pending"):
+        value = deepcopy(raw)
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            try:
+                if drift == "root_input":
+                    cur.execute(f"UPDATE {h.tasks._tasks} SET input_hash=%s WHERE id=%s", ("0" * 64, h.initial_task_id))
+                elif drift == "producer":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_agent_attempt_table} SET worker_id='foreign' WHERE id=%s",
+                        (h.pause_producer.attempt_id,))
+                elif drift == "pause_reason":
+                    cur.execute(f"UPDATE {h.tasks._tasks} SET pause_reason='foreign' WHERE id=%s", (h.pause_producer.id,))
+                elif drift == "job":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_tool_job_table} SET summary='foreign' WHERE id=%s",
+                        (h.proposals["B"].job.id,))
+                elif drift == "decision":
+                    _, table = framework_approval_tables(h.settings)
+                    cur.execute(f"UPDATE {table} SET proof='{{}}'::jsonb WHERE approval_id=%s", (h.proposals["A"].approval.id,))
+                elif drift == "approval":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_approval_table} SET status='approved' WHERE id=%s",
+                        (h.proposals["B"].approval.id,))
+                elif drift == "event":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_event_table} SET payload=payload || '{{\"foreign\":true}}'::jsonb WHERE id=%s",
+                        (h.pause_original_result.events[-1].id,))
+                elif drift == "preparation":
+                    cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=jsonb_set(record,'{{source_sha256}}',%s::jsonb) WHERE binding_id=%s",
+                        (json.dumps("0" * 64), h.binding.binding_id))
+                elif drift == "native":
+                    from psycopg import sql
+                    cur.execute(sql.SQL("DELETE FROM {} WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s").format(
+                        sql.Identifier(h.settings.deep_agents.checkpoint_schema, "checkpoints")),
+                        (h.binding.thread_id, h.binding.checkpoint_namespace,
+                            raw["runtime_result"]["pending_turn"]["native_pause"]["checkpoint_id"]))
+                elif drift == "raw_messages":
+                    for state in (value["runtime_result"]["state"], value["runtime_result"]["snapshot"]["graph_state"]):
+                        state["framework_messages"][0]["data"]["content"] = "foreign"
+                elif drift == "raw_pending":
+                    value["runtime_result"]["approvals"][0]["reason"] = "foreign"
+                    for state in (value["runtime_result"]["state"], value["runtime_result"]["snapshot"]["graph_state"]):
+                        state["pending_approvals"][0]["reason"] = "foreign"
+                elif drift == "raw_verification":
+                    value["verification_results"] = [{"invalid": "foreign"}]
+                elif drift == "raw_tool_message": value["runtime_result"]["tool_messages"][0]["content"] = "foreign"
+                elif drift == "snapshot_tool_records":
+                    value["runtime_result"]["snapshot"]["graph_state"]["tool_results"][0]["summary"] = "foreign"
+                elif drift == "root_user":
+                    root = await h.tasks.get(h.initial_task_id)
+                    cur.execute(f"UPDATE {h.settings.database.postgres_message_table} SET content='foreign' WHERE id=%s",
+                        (root.user_message_id,))
+                elif drift in {"raw_rules", "raw_user", "raw_budget"}:
+                    from src.application.runtime.turn_projection import project_runtime_snapshot
+                    from src.schemas.session import SessionSnapshot
+
+                    state = value["runtime_result"]["state"]
+                    if drift == "raw_rules": state["context_bundle"].pop("framework_verification_preparation")
+                    elif drift == "raw_user": state["user_message"] = "foreign user message"
+                    else: state["model_response_summary"]["root_model_budget"] = {"foreign": True}
+                    snapshot = SessionSnapshot.model_validate(value["runtime_result"]["snapshot"])
+                    value["runtime_result"]["snapshot"] = project_runtime_snapshot(session_id=h.session_id,
+                        state=state, snapshot_id=snapshot.id, version=snapshot.version,
+                        created_at=snapshot.created_at).model_dump(mode="json")
+                elif drift == "raw_nested_pending":
+                    for pending in (value["runtime_result"]["pending_turn"], value["runtime_result"]["state"]["pending_turn"],
+                        value["runtime_result"]["snapshot"]["graph_state"]["pending_turn"]):
+                        pending["graph_state"]["tool_results"][0]["summary"] = "foreign nested continuation"
+                value["asset_sha256"] = approval_value_hash({key: item for key, item in value.items() if key != "asset_sha256"})
+                with pytest.raises((FrameworkMessageStageRecoveryRequired, FrameworkApprovalRecoveryRequired, ValueError)):
+                    require_paused_original_in_transaction(cur, h.tasks, h.binding, h.pause_producer.id, value,
+                        continuation=h.runtime._framework_approval_continuation)
+            finally:
+                conn.rollback()
 
 
 @pytest.mark.asyncio
