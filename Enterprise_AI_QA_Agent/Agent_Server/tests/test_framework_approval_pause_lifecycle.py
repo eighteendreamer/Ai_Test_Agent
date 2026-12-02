@@ -1828,7 +1828,8 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
             assert snapshot.graph_state["pending_turn"]["native_pause"]["schema_version"] == 2
             assert snapshot.graph_state["pending_turn"]["native_pause"]["boundary"] == "waiting_approval"
             assert snapshot.graph_state["pending_turn"]["pending_approval_ids"] == [h.proposals["B"].approval.id]
-            assert h.stages.get(h.initial_task_id, h.session_id).schema_version == 39
+            assert h.stages.get(h.initial_task_id, h.session_id).schema_version >= 42
+            assert "paused_runtime_result_asset" in h.stages.get(h.initial_task_id, h.session_id).source_manifest
             from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
             with pytest.raises(AgentSubmissionConflict, match="active framework Turn"):
                 await claim_decision(h, key="B", decision=decision)
@@ -1979,7 +1980,9 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             stage = h.stages.get(h.initial_task_id, h.session_id)
             original = parse_graph_input_asset(stage.source_manifest["approval_graph_inputs"][a.id]["graph_input_asset"])
             assert original.runtime_preparation.identity.snapshot_id == snapshot.id
-            assert stage.schema_version == 39 and "runtime_result_asset" not in stage.source_manifest
+            assert stage.schema_version >= 42 and "runtime_result_asset" not in stage.source_manifest
+            assert "paused_runtime_result_asset" in stage.source_manifest
+            assert "application_projection_commit" in stage.source_manifest["paused_projection_parts"]
             if cold_worker:
                 h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:approval-pause-cold:v2"
             resumed = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "approval-pause-continue"})
@@ -2228,13 +2231,17 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 final = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
                 assert inputs == [original]
                 saved = h.stages.get(h.initial_task_id, h.session_id)
-                assert saved.schema_version == 39
+                assert saved.schema_version >= 45
+                assert a.id in saved.paused_invocations
+                assert saved.paused_invocations[a.id].resumed_by_task_id == successor.id
+                assert "paused_runtime_result_asset" not in saved.source_manifest
+                assert "paused_projection_parts" not in saved.source_manifest
                 assert saved.source_manifest["pause_resume_graph_inputs"][successor.id]["invocation_source_task_id"] == a.id
                 from src.runtime.task_deferred import TaskDeferred
 
                 with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
                     FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True,
-                        message_stage_max_version=37).require_message_stage_format(saved.model_dump(mode="json"))
+                        message_stage_max_version=44).require_message_stage_format(saved.model_dump(mode="json"))
                 from copy import deepcopy
                 from src.runtime.framework_message_stages import validate_message_stage
                 from src.schemas.framework_approval import approval_value_hash
@@ -2255,6 +2262,9 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 # topology. It is not new recovery authority or stored data.
                 legacy = saved.model_dump(mode="json")
                 legacy["schema_version"] = 37
+                legacy.pop("paused_invocations", None)
+                legacy.pop("approval_paused_finalizations", None)
+                legacy.pop("approval_paused_settlements", None)
                 # Model a genuine old writer: it never selected checkpoint
                 # holds. Strip only that new marker and rehash its old inputs.
                 def old_pause_writer(value):

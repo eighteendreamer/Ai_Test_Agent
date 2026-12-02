@@ -39031,3 +39031,21 @@ TDD 红测 `pause-history-red-step1023.xml` **1 failed／23.65s**：真实暂停
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C；§11、§15 | §1023 | `paused_invocations` stage45历史归档、继续事务来源隔离、能力读者与真实 resume 回归 | 真实红测→2绿；消费者578绿 | 正常 freeze、§1013两正常写者强杀、H07、A3/B/C/D/E/F及制品/供应商/跨主机/发布验收 | 本节提交后填写 |
+
+## 1024. v4 A2/C、§11：正常审批暂停写者接入与§1013两强杀窗口（2026-12-02）
+
+续接 `3938f9f50` 与 §1023。先以真实 `test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph` 复现：正常审批暂停返回 `paused` 时 `_prepare_framework_runtime_result` 只接受 completed，stage仍为39且没有 `paused_runtime_result_asset`，所以正常写者没有封存材料；这与显式freeze路径不同。
+
+最小修复是在该统一准备入口区分 `control_state=paused`，仍复用同一唯一 `FrameworkRuntimeResults.freeze_paused`、原 `FrameworkApprovalContinuation` reader 和原 owner 事务；没有新增 finalizer/调度器。普通消息与手动 resume 不传入审批 continuation，因此不会获得暂停资产写权。
+
+TDD 红测：`normal-pause-freeze-red-step1024.xml` **1 failed／17.61s**，断言缺少 `paused_runtime_result_asset`。修复后目标绿：`normal-pause-freeze-green-step1024f.xml` **1 passed／16.15s**，覆盖正常暂停、旧stage37 reader模拟与继续归档。
+
+§1013关键窗口真实回归：`normal-pause-hard-kill-step1024.xml` **2 passed／70.11s**，覆盖 `kill_before_asset` 与 `kill_after_asset`；`normal-pause-cold-repeat-step1024.xml` **2 passed／47.54s**，覆盖冷Worker和重复暂停。真实官方图/PG/Redis/独立进程，模型/工具为既有受控fixture；无新镜像、容器、依赖或共享服务配置。
+
+受影响消费者首次回归 `normal-pause-consumers-step1024.xml` 实际 **1 failed、589 passed／63.52s**，唯一失败是旧断言期待stage39；修正断言后对应 sibling 分支 `normal-pause-sibling-green-step1024.xml` **1 passed／16.77s**。旧失败保留，不把589项冒称重新整组全绿。最终生产改动的compileall与diff检查通过；ruff/mypy仍未安装。
+
+本节改动已具备提交条件；剩余出口为正常暂停其它分支/H07、A3 Memory/资源、B上下文、C公共故障、D/E逐模式、F制品发布及真实供应商/产品/跨主机验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1024 | paused 统一准备入口、正常审批暂停封存、§1013两强杀与冷/重复分支 | 红测→1绿；强杀2绿；冷/重复2绿 | 完整受影响模块、H07、A3/B/C/D/E/F及发布门 | 本节提交后填写 |

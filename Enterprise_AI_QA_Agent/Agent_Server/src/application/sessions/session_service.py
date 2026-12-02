@@ -1627,6 +1627,7 @@ class SessionService:
                     asset = await self._prepare_framework_runtime_result(
                         framework_task.runtime_owner, result, assistant_message_id,
                         str(result.state.get("user_message", "")),
+                        pause_continuation=self._runtime_service._framework_approval_continuation,
                     )
                     if asset is not None:
                         projection_asset_holder["asset"] = asset
@@ -1674,6 +1675,7 @@ class SessionService:
                 projection_asset = await self._prepare_framework_runtime_result(
                     framework_task.runtime_owner, continuation, assistant_message_id,
                     str(continuation.state.get("user_message", "")),
+                    pause_continuation=self._runtime_service._framework_approval_continuation,
                 )
             response = await self._await_owned_execution(
                 session_id,
@@ -3156,16 +3158,30 @@ class SessionService:
             context_bundle=dict(runtime_result.state.get("context_bundle", {})),
         )
 
-    async def _prepare_framework_runtime_result(self, owner, runtime_result, assistant_message_id, user_message):
-        if owner is None or self._control_state_from_runtime_result(runtime_result) != "completed":
+    async def _prepare_framework_runtime_result(self, owner, runtime_result, assistant_message_id, user_message,
+        *, pause_continuation=None):
+        control_state = self._control_state_from_runtime_result(runtime_result)
+        if owner is None or control_state not in {"completed", "paused"}:
             return None
         if owner != current_framework_owner() or self._agent_task_store is None:
             raise ContinuationLeaseLostError("Framework result preparation requires its captured message owner")
         from src.runtime.framework_runtime_results import FrameworkRuntimeResults
 
-        return await FrameworkRuntimeResults(self._agent_task_store).freeze(owner,
-            runtime_result=runtime_result, assistant_message_id=assistant_message_id, user_message=user_message,
-            verification_results=self._runtime_verification_results(owner.binding.session_id, runtime_result))
+        results = FrameworkRuntimeResults(self._agent_task_store)
+        verification_results = self._runtime_verification_results(owner.binding.session_id, runtime_result)
+        if control_state == "paused":
+            if pause_continuation is None:
+                logger.info("framework_paused_result_freeze_deferred", extra={
+                    "task_id": owner.task_id, "binding_id": owner.binding.binding_id,
+                    "reason": "no approval continuation reader",
+                })
+                return None
+            return await results.freeze_paused(owner, runtime_result=runtime_result,
+                assistant_message_id=assistant_message_id, user_message=user_message,
+                verification_results=verification_results, continuation=pause_continuation)
+        return await results.freeze(owner, runtime_result=runtime_result,
+            assistant_message_id=assistant_message_id, user_message=user_message,
+            verification_results=verification_results)
 
     async def finalize_controlled_case_result(self, owner, *, native, controlled_case_reader=None) -> ConversationResponse:
         """Original live dual owner -> the sole finalizer or proven ACK-only read.

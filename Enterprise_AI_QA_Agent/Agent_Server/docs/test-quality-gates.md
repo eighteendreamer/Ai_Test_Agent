@@ -1,3 +1,9 @@
+## v4 A2/C、§11：正常审批暂停写者与强杀窗口（§1024）
+
+正常审批执行的 paused runtime result 通过 `_prepare_framework_runtime_result` 接入既有唯一 `freeze_paused`；普通 completed freeze、手动 resume 和审批暂停材料保持作用域分离。真实测试覆盖暂停应用提交、继续归档、后继结果隔离、旧 reader 兼容、冷 Worker、重复暂停，以及 `kill_before_asset`/`kill_after_asset` 两个 §1013 窗口。
+
+已验证：单项正常路径 1 passed／16.15s；两个强杀窗口 2 passed／70.11s；冷 Worker+重复暂停 2 passed／47.54s。该步仍不关闭 H07、A3/B/C/D/E/F、供应商/跨主机/发布验收。
+
 ## v4 A2/C、§11：继续时暂停材料归档与后继隔离（§1023）
 
 `test_continued_pause_retains_original_parts_and_isolates_new_result` 在真实暂停应用证明后通过现有 `/resume` 链继续，先原子归档旧 stage/资产/parts 到 `paused_invocations`，再让后继使用自己的结果资产；原快照、事件、审批回执、原 Task/attempt 保持不变。初始红测复现了旧 `paused_runtime_result_asset` 被继续回合误消费导致 stage40 格式冲突，修复后两种审批材料场景通过。
