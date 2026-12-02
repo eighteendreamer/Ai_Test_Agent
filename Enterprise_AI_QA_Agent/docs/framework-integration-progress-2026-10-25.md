@@ -39073,3 +39073,15 @@ B 命令覆盖 `test_framework_turn_context.py`、`test_framework_context_transc
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§6.3、§11、§13.3 | §1026 | AgentLoop暂停/取消、流式持久化、Worker activity | 99 passed、1 skip、1 warning；无源码改动 | skip专用live fixture、H07、真实Runner/供应商、D/E/F | 文档证据随下一逻辑提交 |
+
+## 1027. v4 D/E：正式 AgentCase 消费者复验与当前失败保留（2026-12-02）
+
+命令覆盖 `test_agent_case_context.py`、`test_agent_case_assessment.py`、`test_agent_case_execution.py`、`test_agent_case_session.py`，实际 **53 passed、8 skipped 后 1 failed／30.78s**，在 `test_agent_regression_http_run_recreates_data_and_preserves_actual_parent_failure[False]` 停止。
+
+失败证据：`ExecutionService.execute_item` 在 AgentCase adapter 执行中记录 `test_run_agent_execution_requires_reconciliation`，底层 `error_recovery` 日志为缺失 `task_result`；HTTP execute 返回的 JSON 没有 `approval_id`，测试随后索引该字段触发 `KeyError`。这是失败载荷被当成等待审批成功载荷的 fixture/恢复链问题，未修改生产代码或弱化断言。8 个 skip 均为测试明确要求 isolated PG/MySQL/RustFS 或 actual model/config 的门，不当作通过。
+
+该失败与 §1024 暂停封存生产改动无直接调用链重叠，但必须在 D/E 正式 AgentCase 验收前修复并以真实失败样本回归；本节不提交代码，只提交事实记录。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E；§12、§13、§15 | §1027 | AgentCase context/assessment/execution/session 消费者 | 53 passed、8 skip、1 failed；根因为缺失task_result被错误索引approval_id | 修复并回归D/E；E/F制品/发布、供应商/跨主机/H07 | 文档证据随下一逻辑提交 |
