@@ -39061,3 +39061,15 @@ B 命令覆盖 `test_framework_turn_context.py`、`test_framework_context_transc
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/B；§6、§9、§11、§15 | §1025 | 既有 Memory/资源清理/上下文/transcript/model consumers 复验 | 111+146 passed；无源码改动 | C取消/超时/流式，D/E/F、H07、真实供应商/发布门 | 文档证据随下一逻辑提交 |
+
+## 1026. v4 C：取消/暂停/流式/Worker activity 消费者复验（2026-12-02）
+
+承接 §1025。复用现有 AgentLoop/RuntimeControl/Session stream/Worker activity 统一链路，未新增调度层或取消分支。命令覆盖 `test_agent_loop_pause.py`、`test_runtime_interrupt_tool_calls.py`、`test_framework_assistant_stream.py`、`test_assistant_stream_persistence.py`、`test_framework_worker_activity.py`，实际 **99 passed、1 skipped、1 warning／31.17s**（`c-public-fault-stream-consumers-step1026.xml`）。
+
+唯一 skip 来自 `test_postgres_and_redis_publish_the_same_coalesced_facts` 自身：`stores` fixture 未选择 PostgresSessionStore，因此测试明确提示需要 opt-in PostgreSQL fixture/live Redis；本轮没有把它伪装成通过。warning 是固定环境 Starlette `anyio.abc.BlockingPortal` deprecation，未升级依赖。
+
+本节只证明已有公共取消/暂停/流式与 activity journal 消费者，仍不能关闭 H07 自然短租约、外部 Runner 物理停止、真实流式供应商、D/E/F 和发布门。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§6.3、§11、§13.3 | §1026 | AgentLoop暂停/取消、流式持久化、Worker activity | 99 passed、1 skip、1 warning；无源码改动 | skip专用live fixture、H07、真实Runner/供应商、D/E/F | 文档证据随下一逻辑提交 |
