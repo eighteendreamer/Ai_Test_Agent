@@ -109,10 +109,21 @@ class FrameworkApprovalPausedFinalizationProof(BaseModel):
     finalization: FrameworkApprovalPausedFinalizationIntent
 
 
+class FrameworkPausedInvocationArchive(BaseModel):
+    """Historical application material; never a live projection/execution grant."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    scope: Literal["paused_invocation_history"] = "paused_invocation_history"
+    resumed_by_task_id: str = Field(min_length=1)
+    original_stage: dict[str, Any]
+    original_stage_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class FrameworkMessageStage(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44] = 3
+    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45] = 3
     task_id: str
     binding_id: str
     input_sha256: str
@@ -131,6 +142,7 @@ class FrameworkMessageStage(BaseModel):
     approval_paused_settlements: list[FrameworkApprovalPausedSettlementLink] = Field(default_factory=list)
     approval_paused_finalizations: list[FrameworkApprovalPausedFinalizationLink] = Field(default_factory=list)
     pause_resumes: list[FrameworkPauseResumeLink] = Field(default_factory=list)
+    paused_invocations: dict[str, FrameworkPausedInvocationArchive] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
 
@@ -147,6 +159,8 @@ class FrameworkMessageStage(BaseModel):
             value.pop("approval_paused_settlements", None)
         if self.schema_version < 44 and not self.approval_paused_finalizations:
             value.pop("approval_paused_finalizations", None)
+        if self.schema_version < 45 and not self.paused_invocations:
+            value.pop("paused_invocations", None)
         return value
 
     @property

@@ -544,7 +544,41 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Persisted semantic input has no invocation contract")
     elif manifest.get("semantic_input_required") and stage.phase != "orchestrating":
         raise FrameworkMessageStageRecoveryRequired("Execution was frozen without its prepared semantic input")
+    _validate_paused_invocations(stage)
     return stage
+
+
+def _validate_paused_invocations(stage):
+    """Keep archived application scopes separate from the live source.
+
+    No upstream counterpart (checked: original stage/source adapters, pause
+    continuation identity and v4 §11): native checkpoints do not retain our
+    application receipts. This is immutable history, never recovery admission.
+    """
+    from src.runtime.framework_runtime_results import runtime_result_source
+    from src.schemas.framework_projection_commit import FrameworkPausedApplicationParts
+
+    for task_id, archive in stage.paused_invocations.items():
+        raw = archive.original_stage
+        if (stage.schema_version < 45 or "paused_invocations" in raw
+            or approval_value_hash(raw) != archive.original_stage_sha256):
+            raise FrameworkMessageStageRecoveryRequired("Paused invocation archive has no original flat stage45 history")
+        original = validate_message_stage(raw)
+        manifest = original.source_manifest or {}
+        asset = read_message_stage_material("paused_runtime_result_asset", manifest.get("paused_runtime_result_asset"))
+        parts = FrameworkPausedApplicationParts.model_validate(manifest.get("paused_projection_parts"))
+        link = next((item for item in stage.pause_resumes if item.task_id == archive.resumed_by_task_id), None)
+        authors = {asset.task_id, *(item.task_id for item in original.approval_paused_finalizations),
+            *(item.task_id for item in original.approval_paused_settlements)}
+        if (task_id != asset.task_id or original.task_id != stage.task_id or original.binding_id != stage.binding_id
+            or original.input_sha256 != stage.input_sha256 or original.execution_sha256 != stage.execution_sha256
+            or asset.source_sha256 != approval_value_hash(runtime_result_source(original))
+            or parts.application_projection_commit.snapshot_id != asset.runtime_result.snapshot.id
+            or link is None or link.predecessor_task_id not in authors
+            or link.intent.snapshot_id != asset.runtime_result.snapshot.id
+            or link.intent.snapshot_version != asset.runtime_result.snapshot.version
+            or link.intent.native_pause.model_dump(mode="json") != asset.runtime_result.pending_turn["native_pause"]):
+            raise FrameworkMessageStageRecoveryRequired("Paused invocation history differs from its original continuation")
 
 
 def message_stage_table(settings):
@@ -912,17 +946,41 @@ class FrameworkMessageStages:
                     raise FrameworkMessageStageRecoveryRequired("Pause resume snapshot or Session checkpoint changed: " + ",".join(snapshot_mismatch))
 
                 cur.execute("SELECT clock_timestamp() AS now")
+                now = cur.fetchone()["now"]
                 link = FrameworkPauseResumeLink(task_id=owner.task_id, predecessor_task_id=predecessor_id,
                     owner_attempt_id=owner.attempt_id, owner_epoch=owner.owner_epoch, intent=intent)
+                from src.runtime.framework_application_projection import require_paused_application_commit
+                from src.schemas.framework_message_stage import FrameworkPausedInvocationArchive
+
+                manifest = dict(stage.source_manifest)
+                archives = dict(stage.paused_invocations)
+                if "paused_runtime_result_asset" in manifest:
+                    require_paused_application_commit(cur, self._settings, session, owner.binding, stage)
+                    producer_id = manifest["paused_runtime_result_asset"]["task_id"]
+                    if producer_id in archives:
+                        raise FrameworkMessageStageRecoveryRequired("Original pause invocation was already archived")
+                    raw = stage.model_dump(mode="json", exclude={"paused_invocations"})
+                    archives[producer_id] = FrameworkPausedInvocationArchive(resumed_by_task_id=owner.task_id,
+                        original_stage=raw, original_stage_sha256=approval_value_hash(raw))
+                    manifest.pop("paused_runtime_result_asset")
+                    manifest.pop("paused_projection_parts")
                 saved = validate_message_stage(stage.model_copy(update={
-                    "schema_version": max(33, stage.schema_version),
+                    "schema_version": max(45 if archives else 33, stage.schema_version),
                     "owner_attempt_id": owner.attempt_id,
                     "owner_epoch": owner.owner_epoch,
                     "pause_resumes": [*links, link],
-                    "updated_at": cur.fetchone()["now"],
+                    "paused_invocations": archives,
+                    "source_manifest": manifest, "source_sha256": approval_value_hash(manifest),
+                    "approval_paused_finalizations": [] if archives else stage.approval_paused_finalizations,
+                    "approval_paused_settlements": [] if archives else stage.approval_paused_settlements,
+                    "updated_at": now,
                 }).model_dump())
+                assert_runtime_owner(cur, self._settings, owner)
                 cur.execute(f"UPDATE {self._table} SET record=%s::jsonb WHERE task_id=%s",
                     (saved.model_dump_json(), stage.task_id))
+                if archives:
+                    logger.info("framework_paused_invocation_archived", extra={"task_id": owner.task_id,
+                        "binding_id": owner.binding.binding_id, "archived_producer_ids": list(archives)})
                 return saved
 
         try:

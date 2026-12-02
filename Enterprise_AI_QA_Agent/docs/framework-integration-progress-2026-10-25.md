@@ -39015,3 +39015,19 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py:
 完整暂停生命周期/完成settlement/原P0最终组实际 **120 passed／1319.37s，无skip/deselect/warning**（`pause-partial-lifecycle-consumers-step1022.xml`）。JUnit实际解析failure/error/skip=0，原精确P0 denied-after_applied-reconcile_after_commit节点单独确认无失败/跳过，原messages严格比较保留。最后追加的真实写分项再失租2格、原子授权1格和禁止refreeze/ACK1格已分别单独绿色，不冒称它们都被较早载入的120项包含；生产源码相同。完整投影/格式/制品644项与完成finalization/控制79项亦分别绿色，不累计为无重叠总数。
 
 最终16个相关Python文件compileall及git diff --check实际通过；ruff/mypy未安装，未声称独立lint/typecheck通过。提交前检查status/diff/暂存，仅本节19个相关代码/测试/契约/记录文件；原v3草稿与私有日志未纳入。该实现关闭显式pause资产的部分投影后继/再失租/ACK出口；仍未启用正常freeze入口。下一步继续同一v4 A2/C §11，补继续时原暂停材料保留与生产者隔离，然后回到§1013正常写者两强杀样本；全系统goal保持active，未关闭H07、E3/F、供应商/产品/当前候选安装/跨主机/发布验收。
+
+## 1023. v4 A2/C、§11：继续时归档原暂停材料并隔离后继结果（2026-12-01）
+
+续接已提交 `7a38c8de4`。修改前先按原 `/resume` 调用链、`begin_pause_resume`、pause source/parts reader、唯一 finalizer 与 stage reader 检查：已提交暂停的当前 stage 仍把 `paused_runtime_result_asset` 作为全局来源，继续后剩余审批回合会尝试按 stage40 重新冻结，实际混用旧暂停材料。
+
+TDD 红测 `pause-history-red-step1023.xml` **1 failed／23.65s**：真实暂停应用已提交、继续后完成剩余审批时，`FrameworkMessageStageRecoveryRequired: Paused runtime result requires its distinct stage40 format`。根因是继续准入只追加 `pause_resumes`，没有封存旧应用作用域，也没有为后继新生产者切换结果来源。
+
+沿现有同一 `begin_pause_resume` 事务修复：核验精确 paused application commit；将原 stage/暂停资产/分项回执保存在不可变 `paused_invocations`，记录原 stage 摘要与后继 task；从 live manifest 移除 `paused_runtime_result_asset`/`paused_projection_parts` 及旧暂停 finalization/settlement links，再保存 stage45。新增 archive validator 校验原 stage、资产摘要、原 checkpoint/暂停身份、原 continuation link 与 binding；不把历史材料注册为新的 execution/projection authority。Worker capability max version 与递归历史 reader 同步。
+
+目标 `pause-history-target-fixed-time-step1023.xml` **2 passed／29.92s**：asset 与 final-tool 两场均通过；原暂停 stage/parts 进入 history，后继生成自己的 `runtime_result_asset` 并完成，原 snapshot/event/审批 receipts/原 paused Task 保持。
+
+受影响消费者回归 `pause-history-consumers-step1023.xml` **578 passed／73.16s，无skip/deselect/warning**：`test_framework_pause_requests.py`、Worker 格式契约与 sibling pause 继续场。最终16个本节相关生产/测试文件 `compileall`、`git diff --check` 待提交前执行；ruff/mypy仍未安装。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1023 | `paused_invocations` stage45历史归档、继续事务来源隔离、能力读者与真实 resume 回归 | 真实红测→2绿；消费者578绿 | 正常 freeze、§1013两正常写者强杀、H07、A3/B/C/D/E/F及制品/供应商/跨主机/发布验收 | 本节提交后填写 |

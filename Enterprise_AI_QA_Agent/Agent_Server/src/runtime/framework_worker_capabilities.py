@@ -38,7 +38,7 @@ class FrameworkWorkerCapabilities:
     dependency_lock_sha256: str
     deepagents_available: bool
     runtime_version: str = FRAMEWORK_RUNTIME_VERSION
-    message_stage_max_version: int = 44
+    message_stage_max_version: int = 45
     context_transcript_enabled: bool = True
     turn_context_assembly_enabled: bool = True
     native_summary_coverage_enabled: bool = True
@@ -312,6 +312,10 @@ class FrameworkWorkerCapabilities:
             raise TaskDeferred(reason)
         self.require_message_stage(value.get("schema_version", 3))
         stage = self._read_compatible(FrameworkMessageStage.model_validate, value, reason)
+        for archive in stage.paused_invocations.values():
+            if "paused_invocations" in archive.original_stage:
+                raise TaskDeferred(reason)
+            self.require_message_stage_format(archive.original_stage)
         manifest = stage.source_manifest or {}
         for key, reader in message_stage_material_readers().items():
             if key in manifest:

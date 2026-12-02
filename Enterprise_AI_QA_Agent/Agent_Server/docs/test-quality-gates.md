@@ -1,3 +1,9 @@
+## v4 A2/C、§11：继续时暂停材料归档与后继隔离（§1023）
+
+`test_continued_pause_retains_original_parts_and_isolates_new_result` 在真实暂停应用证明后通过现有 `/resume` 链继续，先原子归档旧 stage/资产/parts 到 `paused_invocations`，再让后继使用自己的结果资产；原快照、事件、审批回执、原 Task/attempt 保持不变。初始红测复现了旧 `paused_runtime_result_asset` 被继续回合误消费导致 stage40 格式冲突，修复后两种审批材料场景通过。
+
+该出口只关闭继续时材料误消费；正常自动 freeze、§1013两个正常写者强杀、H07 和全系统发布门仍保持开放。
+
 # 后端测试分组与执行证据
 
 ## v4 A2/C、§11：原暂停资产的部分投影恢复（§1022）
