@@ -39049,3 +39049,15 @@ TDD 红测：`normal-pause-freeze-red-step1024.xml` **1 failed／17.61s**，断�
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C；§11、§15 | §1024 | paused 统一准备入口、正常审批暂停封存、§1013两强杀与冷/重复分支 | 红测→1绿；强杀2绿；冷/重复2绿 | 完整受影响模块、H07、A3/B/C/D/E/F及发布门 | 本节提交后填写 |
+
+## 1025. v4 A3/B：Memory/资源清理与统一上下文消费者复验（2026-12-02）
+
+承接已提交 `ae49fa87c`。本节没有生产源码改动，按“先复用、再扩大”原则复验正常暂停封存改动未破坏已有 A3/B 跨层契约。
+
+A3 命令覆盖 `test_framework_turn_memory_reconciliation.py`、`test_framework_turn_memory_projection.py`、`test_resource_cleanup_result_commit.py`、`test_resource_cleanup_worker.py`、`test_agent_loop_pause.py`，实际 **111 passed／20.21s，无skip/deselect**（`a3-memory-resource-consumers-step1025.xml`）。包含 Memory 请求/计划/执行回执、资源清理提交与暂停资源释放语义；不外推 RediSearch DB0、真实外部 Runner 或 H07。
+
+B 命令覆盖 `test_framework_turn_context.py`、`test_framework_context_transcript.py`、`test_framework_model_policy.py`、`test_framework_model_calls.py`，实际 **146 passed／67.67s，无skip/deselect**（`b-context-consumers-step1025.xml`）。原生 transcript、跨Turn上下文、模型策略与调用账本消费者保持绿色；不据此宣称真实供应商/全流式/跨主机验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/B；§6、§9、§11、§15 | §1025 | 既有 Memory/资源清理/上下文/transcript/model consumers 复验 | 111+146 passed；无源码改动 | C取消/超时/流式，D/E/F、H07、真实供应商/发布门 | 文档证据随下一逻辑提交 |
