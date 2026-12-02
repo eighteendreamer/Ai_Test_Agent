@@ -39085,3 +39085,13 @@ B 命令覆盖 `test_framework_turn_context.py`、`test_framework_context_transc
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E；§12、§13、§15 | §1027 | AgentCase context/assessment/execution/session 消费者 | 53 passed、8 skip、1 failed；根因为缺失task_result被错误索引approval_id | 修复并回归D/E；E/F制品/发布、供应商/跨主机/H07 | 文档证据随下一逻辑提交 |
+
+## 1028. v4 F/E：制品绑定、流式兼容与 Worker contract 复验（2026-12-02）
+
+复用现有 release archive/binding、AI stream release compatibility 与 Worker capability readers，未改生产代码。命令覆盖 `test_framework_release_binding.py`、`test_ai_stream_release_compatibility.py`、`test_agent_v2_worker_contract.py`，实际 **668 passed、4 skipped／3284.47s（54:44）**（`f-release-consumers-step1028.xml`）。
+
+4 个 skip 均由 `test_ai_stream_release_compatibility.py` 明确要求 actual isolated PG/MySQL/Redis/RustFS；本轮没有新建容器或修改共享 bigdata-major，因此不把它们算通过。当前源码 release schema、stage45/scope5 reader、流式制品兼容和 Worker 格式契约已复验；独立安装、跨主机滚动/回滚、生产排空窗口仍未验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F；§13、§14、§15、§17 | §1028 | release binding/archive、AI stream compatibility、Worker contract | 668 passed、4 skip；无源码改动 | isolated release门、D/E AgentCase失败、H07、供应商/跨主机/生产发布 | 文档证据随下一逻辑提交 |
