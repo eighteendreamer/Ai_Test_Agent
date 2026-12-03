@@ -157,7 +157,8 @@ async def test_actual_jmeter_missing_dependencies_do_not_send_requests(tmp_path)
                 async def cleanup(variant):
                     nonlocal cleanup_child, cleanup_count
                     if cleanup_child is None:
-                        cleanup_child = processes.start("dependency-cleanup", "-m", "src.cli.run_resource_cleanup_worker", "--worker-id", "jmeter-dependency-cleanup")
+                        cleanup_child = processes.start("dependency-cleanup", "-m", "tests.docker_inventory_observation",
+                            str(evidence / "cleanup-docker-inventory.jsonl"), "--worker-id", "jmeter-dependency-cleanup")
                     cleanup_count += 1
                     await wait_cleanup_receipts(settings, cleanup_child, expected_count=cleanup_count,
                         evidence=evidence / (variant + "-cleanup-receipts.json"))

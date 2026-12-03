@@ -39535,3 +39535,33 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E；§12.2、§13.1–13.4 | §1044 | performance_live_fixture及三个JMeter live入口；质量门同步 | 缓存红1→响应1绿/报告1绿/ramp1绿/消费者54绿；依赖1红保留 | Docker退出1首因；逐模式E3/供应商品质与F正式发布 | 本节独立提交，ID见Git历史 |
+
+## 1045. v4 A3/E、§11–13：原清理CLI的只读IO观察与依赖链当前通过（2026-12-03）
+
+§1044实现/证据已提交`9365009c0`。本节不改生产清理机制：先读`DockerManagementService._run`、`DockerResourceCleanup`、`ResourceCleanupTaskHandler`及原CLI，确认异常有stderr但结构化日志有意仅输出类型/operation/exit，不应把可能包含容器Command/凭据的原IO直接追加通用日志。参考`performance_live_fixture`已有命令观察→仅在依赖live的自有cleanup子进程观察`subprocess.run`；参考既有`OutputSafetyPolicy.sanitize_text`/known_sensitive_values→stderr脱敏，并收集当前Settings中的个人token/数据库/存储等敏感值，stdout只保留UTF-8字节数与SHA256。使用runpy执行**原**`src.cli.run_resource_cleanup_worker`，原worker-id参数传递不变，不替换callback/claim/SQL/receipt，也不新增重试、超时或调度层。
+
+新`test_docker_inventory_observation`先实际1 failed／0.41s（缺观察模块），随后实现后22 passed／10.92s（当时4个observer＋原Docker错误消费者）。补原launcher/设置敏感值消费测试后首次扩展组86 passed、18 skipped／11.47s，原因未设RUN_LIVE_POSTGRES_TESTS；没有称该组完整通过。随后用现成`isolated_runtime(seed_workspace_config=False)`建立自有UUID PG数据库/MySQL表和fixture Redis资源，独立Python进程开启live PG门执行原消费者；最终 **106 passed／54.99s，无failure/error/skip/deselect/warning**。覆盖返回对象不变、原TimeoutExpired对象不变且不重试、bytes输出、其它命令不被记录、恢复原函数、launcher完整参数及Settings敏感值脱敏，连同原entrypoint/worker/failed-receipt消费者。合成反例仅证明观察器契约，不冒称daemon真实首因。
+
+依赖原场只把cleanup启动入口改为观察launcher；原真实JMeter/HTTP/Runner/四存储及全部断言原样，**1 passed／332.03s，无skip/deselect/warning**。没有调整租约或等待期限。五变体实际请求计数分别source/independent=3/3；mixed source4/bridge2/final2/independent4；valid四路径各6；tail source/independent=3/3；multiple source/extra/independent各3且不发bridge/final。业务smoke为false/false/true/false/false，不能把pytest绿说成五种业务均通过。两份报告保留缺值fail与有效pass、样本6/12、SLA本身pass，metrics写入各原正式project_id。7次真实引擎、7个completed回执，每次attempts=1；执行容器均固定本地c928…、pullnever，原finally与额外readback逐个确认全部不存在。
+
+观察JSONL实际14条、全部exit0/无timeout、stderr为空，最长4.453秒。每行不含stdout原文/容器Command，只保留hash/字节数；原SDK/数据库日志与对象原件仍沿原fixture保留。文件SHA256=`ed30c07a8fd89649c0982c197fa85f110d8a66d30ad03142ef034e44da519e04`。本场未重现§1044的原退出1，不能说原首因修复；新增观察是为了下一次故障能定位，原红灯/receipt/只读probe均保留。本轮低内存时约335 MiB可用，没有关闭用户应用、改共享时钟或调整断言。之后不再增加并行负载。
+
+实际命令（Agent_Server，固定Agent Python；C盘证据根沿§1044）：
+
+```powershell
+# 红测/初绿及首次扩展JUnit分别docker-observer-red/unit/consumers-step1045.xml。
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_docker_inventory_observation.py -x -q -rs --tb=short --basetemp=C:/qa-1045-red --junitxml=$evidence/docker-observer-red-step1045.xml
+# 自有isolated_runtime子进程：RUN_LIVE_POSTGRES_TESTS=1，继承fixture生成的Settings环境；非共享库原业务表。
+& E:/MiniConda3/envs/Agent/python.exe -X utf8 -B -m pytest tests/test_docker_inventory_observation.py tests/test_docker_route_error_status.py tests/test_resource_cleanup_entrypoint.py tests/test_resource_cleanup_worker.py tests/test_performance_fixture_evidence.py::test_cleanup_wait_reports_actual_failure_without_turning_it_green -x -q -rs --tb=short --basetemp=C:/qa-1045-cleanup-consumers --junitxml=$evidence/docker-observer-isolated-consumers-step1045.xml
+# 原依赖live仍PG5432/QA_Agent作为建自有数据库入口、Redis6379/15；RUN_LIVE_JMETER_DEPENDENCIES=1。
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_performance_jmeter_dependencies_live.py -x -q -rs --tb=short --basetemp=C:/qa-1045-dependency --junitxml=$evidence/jmeter-dependency-observed-step1045.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m compileall -q tests/docker_inventory_observation.py tests/test_docker_inventory_observation.py tests/test_performance_jmeter_dependencies_live.py
+```
+
+消费者外层实际命令为`python -B -X utf8 -u <C盘证据根>/run_cleanup_consumers_step1045.py`，其复用原isolated_runtime创建/结束自有资源并以上列原模块启动子进程。首次skip与最终独立组不叠加。原依赖证据在`C:/qa-1045-dependency/test_actual_jmeter_missing_dep0/evidence/`；JUnit/7回执/2行metrics/5观察及容器清理readback为`docker-observer-verified-step1045.json`，脚本同根保存。两个新增测试文件被既有ignore忽略，提交时只对这两个文件显式add -f。compileall与范围diff检查通过，ruff/mypy未安装未运行。
+
+范围：现有bigdata-major四存储、真实JMeter与loopback目标/原生产领域Runner；非Agent推理/真实供应商/外部目标/生产容量或F正式灰度。没有新拉镜像/部署PG或Redis/启停共享服务/更改用户配置/付费。用户新key只证明已写配置，原剩余最多2次供应商调用未使用；§17.3费用条件仍缺，不反复询问既有端点/发送授权。本节增强诊断并完成一次原依赖场，完整v4继续active，逐模式质量及F发布条件仍保留。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E；§11–13、H06/H11 | §1045；原失败§1044 | test-only inventory观察器/反例；原依赖场launcher；质量门 | 1红→最终106绿；原依赖1绿332.03s、14真实查询/7正式回执/容器无残留 | 首次Docker退出1根因未定；真实供应商品质/逐模式E3与F发布 | 本节独立提交，ID见Git历史 |
