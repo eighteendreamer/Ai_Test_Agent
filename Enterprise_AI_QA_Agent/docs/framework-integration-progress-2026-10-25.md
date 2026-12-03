@@ -39374,3 +39374,25 @@ compileall/diff检查已通过，旧断言/错误引用全局核对；独立ruff
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/C；§6.2、§11–13/H09/H10 | §1038 | 原CLI取消ledger消费/受限包装同步；原schema拒绝原因拆分及测试 | 原8绿1红；取消target1绿；消费者3绿1红；诊断2红→74绿；剩余direct2绿 | 两受限取消场；原结算失败首因仍未证实；供应商品质与F恢复/发布 | 本节独立提交，ID见Git历史 |
+
+## 1039. v4 F/H12、§14：剩余三类受限正式恢复实测通过（2026-12-03）
+
+§1037首`database_restore`已通过，其后RustFS连接失败保留。本节只选择失败的completed_database_restore及此前未运行的redis_database_restore/mysql_redis_database_restore，不循环重跑首绿。使用已提交`47df8efbe26f11b4df295175401f4a9d5552cc73`及§1037的SDK观察器；不改变原恢复、身份、403或终态断言。安装前重新检查环境，仍只用既有bigdata-major及原C盘115个固定hash wheel；原业务源码与088690a4f相同，Git diff实际核对；不同commit的归档身份不混同。
+
+命令（Agent_Server，固定Agent Python；原offline/CLI/RustFS/PG/Redis/MySQL/MySQL-backup七门均1，wheelhouse=`C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels`；PG127.0.0.1:5432/QA_Agent，Redis127.0.0.1:6379/15，PG/MySQL backup容器bigdata-major、PG内部端口5432）：
+
+```powershell
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest 'tests/test_source_and_target_restricted_formal_restore_cli.py::test_original_pending_pg_restore_runs_source_and_target_with_restricted_store_identities[completed_database_restore]' 'tests/test_source_and_target_restricted_formal_restore_cli.py::test_original_pending_pg_restore_runs_source_and_target_with_restricted_store_identities[redis_database_restore]' 'tests/test_source_and_target_restricted_formal_restore_cli.py::test_original_pending_pg_restore_runs_source_and_target_with_restricted_store_identities[mysql_redis_database_restore]' -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/restricted-remaining-three-47df8efbe-step1039 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/restricted-remaining-three-47df8efbe-step1039.xml
+```
+
+实际 **3 passed／2887.50s（48:07），0 failure/error/skip/deselect/warning**；JUnit与三份`source-and-target-restricted-formal-result.json`、12份Redis清理和3份S3清理材料逐项解析，汇总为C盘`restricted-remaining-three-verified-step1039.json`。每格先验证受限main/configuration CLI/release-reference CLI三入口，再运行真实源/恢复API及独立Worker；实际归档source_revision均47df8efbe，SHA256=`e98f03d6c8b7c7ace5a930dd67c652f81d758f6d9f7da615bc4bcc7a5220200e`，大小3676978。业务process计数分别11/11/12；源业务入口数7/5/5，恢复业务入口4/6/6。两个全新venv均原锁独立安装，业务模块来自实际归档目录，依赖位于独立prefix；不把空队列import探针等同本场业务恢复。
+
+completed格验证原完成结果/模型对象恢复后只读原终态、重投不执行；Redis格验证恢复PG/原键/原PEL后以不同受限身份完成原待决审批，源端数据始终不改写；manifest格沿原维护CLI恢复PG/MySQL/Redis/模型与历史对象及原本地附件，原路径下载大小/hash相同，继续原审批及正式RunItem通过后重投不改写原结果/调用。原Delta祖先/checkpoint/messages与投影、实际Run/result/对象SHA、结构与原配置保留均沿原测试逐项核验。每格四份ACL清理证明自有用户已删除且新认证被拒、原admin ACL不变；自有PG/MySQL角色撤销/删除断言、对象桶/IAM/derived STS清理通过。SDK观察文件本次transport_error均0，**这不证明§1037断连首因已解决**。
+
+首格088690a4f的§1037与本节三格是两次命令/两个制品身份，四种恢复各有当前实际绿色，不写成同一条命令“4 passed”。期间§1038提交5edf05345只改变生产模型schema的错误原因文本拆分，原两个拒绝谓词、JSON格式/权限/恢复逻辑不变；本节不把47df8efbe执行归因为5edf05345。此刻受限取消场正在验证5edf05345，另记§1040。
+
+证据为现有本机四存储、固定官方框架、独立安装/实际生产main与CLI及原领域API Runner；模型/业务HTTP为loopback受控，不代表真实供应商问题质量、外部业务目标、逐模式全覆盖或正式生产灰度/排空。没有拉镜像/启停共享服务、改配置/时间源、升级依赖或付费。保留全部历史失败、v3草稿、私有证据，未删除其它资源。整体goal继续active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/H12；§14.1–14.3、§17.2 | §1039；首格§1037 | 原source_and_target/restricted formal restore；本节无代码修改 | 47df8efbe三恢复格3绿2887.50s；双独立环境、受限身份/原审批/原终态/对象/清理 | 原断连与结算失败首因未定；受限取消、逐模式供应商品质及F正式发布控制 | 本节证据独立提交，ID见Git历史 |
