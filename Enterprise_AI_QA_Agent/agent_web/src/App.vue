@@ -64,6 +64,9 @@ const lightThemeOverrides: GlobalThemeOverrides = {
 const route = useRoute();
 const appStore = useAppStore();
 const sessionStore = useSessionStore();
+const requestedSessionId = computed(() => route.name === "home" && typeof route.query?.session_id === "string"
+  ? route.query.session_id.trim() : "");
+let sessionNavigationReady = false;
 
 const activeTheme = computed(() => (appStore.theme === "dark" ? darkTheme : null));
 const activeThemeOverrides = computed<GlobalThemeOverrides>(() => {
@@ -220,6 +223,10 @@ watch(
   },
 );
 
+watch(requestedSessionId, async (sessionId) => {
+  if (sessionNavigationReady && sessionId && await sessionStore.openSession(sessionId)) sessionStore.startWatcher();
+});
+
 onMounted(async () => {
   healthPollTimer = window.setInterval(() => {
     void appStore.fetchSystemStatus();
@@ -230,17 +237,23 @@ onMounted(async () => {
     return;
   }
 
+  const initialSessionId = requestedSessionId.value;
   const [, catalog] = await Promise.all([
     appStore.fetchSystemStatus({ refreshCatalog: false }),
-    sessionStore.bootstrap(),
+    sessionStore.bootstrap(initialSessionId),
   ]);
   appStore.agents = catalog.agents;
   appStore.tools = catalog.tools;
   appStore.lastCheckedAt = new Date().toISOString();
+  sessionNavigationReady = true;
+  if (requestedSessionId.value && requestedSessionId.value !== initialSessionId) {
+    await sessionStore.openSession(requestedSessionId.value);
+  }
   sessionStore.startWatcher();
 });
 
 onBeforeUnmount(() => {
+  sessionNavigationReady = false;
   if (healthPollTimer !== null) {
     window.clearInterval(healthPollTimer);
     healthPollTimer = null;

@@ -482,6 +482,7 @@ export default {
   "taskpool.parent_session": "父会话",
   "taskpool.dispatch_records": "条派发记录",
   "taskpool.open_report": "打开报告页",
+  "taskpool.open_session": "打开会话",
   "taskpool.status_waiting_approval": "待审批",
   "taskpool.status_completed": "已完成",
   "taskpool.status_failed": "失败",

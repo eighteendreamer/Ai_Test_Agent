@@ -39251,3 +39251,28 @@ $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $
 | F；§14、§17.2/E4 | §1034 | 既有independent_lifecycle/真实main与CLI/共享现有服务的UUID fixture | 1绿680.92s；两制品×3探测/全退出/原入口/空队列 | 小时级H07、真实个人产品、E3逐模式/供应商与Runner、当前候选待决/跨主机/生产排空/回退 | 本节证据独立提交，见Git历史 |
 
 本轮交付仅上述经过验证范围，不把各组有重叠的passed相加为总覆盖，也不把H07的12次同场重复说成12种故障。全系统剩余本地工作粗估仍2–4工作日、低可信；真实供应商既有结构化失败（历史6次调用后停止付费）、跨主机和生产窗口不含在该估计中，不能负责任地承诺当天或确定日历完工日。下一步继续个人凭据→真实浏览器/API同链裁决、当前候选待决恢复与小时级稳定性，再按逐模式和F发布门推进，不擅自新增收费或开生产路由。
+
+## 1035. v4 A2-2、§10.1：打开原失败会话并隔离晚到响应（2026-12-03）
+
+续接`bf995ce86`，上一轮为实质进展，本轮目标仍完整active。先读§1009/§1034、前后端裁决与身份端口、真实未知POST强杀样本：已有个人裁决表单和原API，但页面只能bootstrap创建新会话，任务池会话按钮只跳reports，根本没有重新打开原失败Session的产品入口。不能用浏览器注入Pinia状态或模拟Session JSON代替产品链路。
+
+参考位置→问题→采用：`SessionStore.refreshSession/applySession`既有generation/HTTP/read模型、任务池现有Router身份导航、ApprovalEffectAdjudication的session切换清除→缺少原会话定位和异步视图边界→在原store添加`openSession`，bootstrap可选原ID，App读取/跟随`/home?session_id=`；TaskPool新增打开会话按钮，保留原报告按钮。读取错误不创建新Session、不触发Turn/审批；导航先断旧SSE/轮询、清掉旧消息/裁决/Job/回放视图，再读取原API；复用既有refreshGeneration拒绝晚到旧导航响应，成功后接回原事件订阅/轮询。双语标签与引用消费同步，不改后端协议/数据库/恢复资格。
+
+TDD：先加入store/TaskPool与App URL选择测试，`session-open-red-step1035.xml` **5 failed、6 passed**，明确原ID未GET、缺失时仍POST创建、openSession不存在和任务池无按钮；最小实现后`session-open-target-step1035.xml` **11 passed**。首消费者 **70 passed**（`session-open-consumers-step1035.xml`，按JUnit实际分项核对）；后续不沿用该结果代表最后修改。
+
+新增导航使已有异步消费者缺口可复现：晚到send成功会apply旧Session、send失败会污染新error；偏好/interrupt/pause/resume/replay同样没有视图归属。`session-open-send-race-red-step1035.xml` **2 failed、3 passed**；扩大实际异步边界`session-open-async-races-red-step1035.xml` **7 failed、3 passed**。沿既有generation规则在原响应/错误写入口复核，不新增调度/恢复门；切换时isSending仅清当前视图，旧请求的finally不能清新视图发送状态，服务端原操作不取消/重发。最终消费者 **84 passed、0 failed/error/skip**（`session-open-final-consumers-step1035.xml`），包括原HTTP/SSE receipt去重、排队、审批与观察/cross-session消费者。第一次最终typecheck发现新增测试resolve函数逆变类型不符，修成Promise<never>测试挂起端口后，最终vue-tsc与vite build实际exit0；无生产行为因此放宽。
+
+实际命令（agent_web，本机现有Node与node_modules，不安装依赖）：
+
+```text
+node node_modules/vitest/vitest.mjs run src/stores/sessionOpen.test.ts src/views/TaskPoolView.test.ts src/App.sessionOpen.test.ts --maxWorkers=1 --reporter=junit --outputFile=<C盘>/session-open-red-step1035.xml
+node node_modules/vitest/vitest.mjs run src/stores/sessionOpen.test.ts src/views/TaskPoolView.test.ts src/App.sessionOpen.test.ts src/App.datetime.test.ts src/stores/sessionFrameworkApproval.test.ts src/stores/sessionApprovalLifecycle.test.ts src/components/chat/ApprovalPanel.adjudication.test.ts src/components/chat/ApprovalPanel.progress.test.ts src/stores/sessionEventRefresh.test.ts src/stores/sessionMessageOrdering.test.ts src/stores/sessionQueue.test.ts src/stores/sessionReceiptDedup.test.ts --maxWorkers=1 --reporter=junit --outputFile=<C盘>/session-open-final-consumers-step1035.xml
+node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.json
+node node_modules/vite/bin/vite.js build --logLevel warn
+```
+
+C盘证据为既有`C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/`；本节为前端Vitest/jsdom替身及真实typecheck/build，不冒称浏览器/个人身份正式部署通过。工具使用browser-automation SKILL；tool-index旧表说Playwright缺失，但当前Agent Python实际已安装且Chromium1234在缓存，按当前事实复用，无bootstrap/下载；第一次sync探路径脚本退出时有Playwright pending-task warning，仅为工具探查，不计浏览器验收。下一步用原未知POST强杀样本＋本产品入口验证真实浏览器/鉴权/裁决落库，不以本子步结束整体目标。独立进程/实际凭据配置、小时级/跨主机/供应商和F完整发布门仍开放。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§10.1/§15 | §1035 | App/store/TaskPool/双语；URL/旧响应回归 | 5红→11绿；异步7红→最终84绿；typecheck/build通过 | 原强杀样本的真实浏览器/API个人裁决；整体A/B/C/D/E/F余项 | 本节独立实现提交，见Git历史 |

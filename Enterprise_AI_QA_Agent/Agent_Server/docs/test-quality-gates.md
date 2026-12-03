@@ -1,3 +1,7 @@
+## v4 A2-2、§10.1：既有失败会话的工作台入口（§1035）
+
+任务池保留报告入口，新增打开原会话的`/home?session_id=`入口。`sessionOpen.test.ts`与`App.sessionOpen.test.ts`覆盖原ID读取、不新建替代会话、缺失错误、并发导航后旧响应不可覆盖、旧发送/偏好/停止/暂停/继续/回放响应的generation隔离。打开会话只读取原Session/Job/证据与建立事件订阅，不恢复图、不裁决审批。真实浏览器/API的个人裁决仍需另以原强杀未知POST样本验收，不能用这些单元替身关闭产品门。
+
 ## v4 A2/C、§11：原审批暂停投影后强杀与继续来源（§1030）
 
 `test_approval_checkpoint_pause_survives_original_worker_kill`恢复原`after_applied/after_snapshot/after_application_commit`三参数及原快照全量不变断言。真实官方图、PG/Redis与独立Worker经原对账/后继/公开resume继续，严格比较全部native messages，保留pending B、原Task/回执/预算/工具效果；篡改原签发、实际暂停producer的attempt/status均拒绝。scope4/5物理前驱与原图producer分别核验，来源解析在继续准入、阶段链、原GraphInput读写与领取端共用；不复制恢复执行分支。

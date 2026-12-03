@@ -751,7 +751,7 @@ export const useSessionStore = defineStore("session", {
     },
   },
   actions: {
-    async bootstrap() {
+    async bootstrap(sessionId = "") {
       if (this.isBootstrapping) {
         return {
           agents: this.agents,
@@ -774,7 +774,9 @@ export const useSessionStore = defineStore("session", {
         this.selectedAgentKey = agents[0]?.key ?? "coordinator";
         this.selectedModeKey = modes[0]?.key ?? "default";
 
-        if (!this.session) {
+        if (sessionId) {
+          await this.openSession(sessionId);
+        } else if (!this.session) {
           const session = await api.createSession(
             "Enterprise Intelligent QA Session",
             this.selectedModeKey,
@@ -797,6 +799,42 @@ export const useSessionStore = defineStore("session", {
         };
       } finally {
         this.isBootstrapping = false;
+      }
+    },
+    async openSession(sessionId: string): Promise<boolean> {
+      this.stopWatcher();
+      this.disconnectEvents();
+      const generation = this.refreshGeneration;
+      this.sessionReadRevision += 1;
+      this.toolJobInspectionRevision += 1;
+      this.session = null;
+      this.isSending = false;
+      this.messages = [];
+      this.activity = [];
+      this.pendingModeKeySelection = "";
+      this.replayTimeline = [];
+      this.replayMeta = null;
+      this.verificationMeta = null;
+      this.toolJobs = [];
+      this.sessionArtifacts = [];
+      this.selectedToolJob = null;
+      this.lastToolingRefreshAt = "";
+      this.error = "";
+      try {
+        const session = await api.getSession(sessionId);
+        if (generation !== this.refreshGeneration) return false;
+        this.applySession(session);
+        await this.refreshToolingData(true);
+        if (generation !== this.refreshGeneration) return false;
+        this.connectEvents();
+        console.debug("[session] history_opened", { sessionId });
+        return true;
+      } catch (error) {
+        if (generation === this.refreshGeneration) {
+          this.error = error instanceof Error ? error.message : "打开会话失败。";
+          console.warn("[session] history_open_failed", { sessionId });
+        }
+        return false;
       }
     },
     applySession(session: SessionDetail) {
@@ -1092,11 +1130,14 @@ export const useSessionStore = defineStore("session", {
       if (!this.session) {
         return;
       }
+      const generation = this.refreshGeneration;
       this.error = "";
       try {
         const session = await api.updateSession(this.session.id, payload);
+        if (generation !== this.refreshGeneration) return;
         this.applySession(session);
       } catch (error) {
+        if (generation !== this.refreshGeneration) return;
         this.error = error instanceof Error ? error.message : "Failed to update session preferences.";
       }
     },
@@ -1113,6 +1154,7 @@ export const useSessionStore = defineStore("session", {
       if (!this.session || (!trimmedContent && attachments.length === 0)) {
         return;
       }
+      const generation = this.refreshGeneration;
 
       const optimisticMessage: ChatMessage = {
         id: `temp-user-${Date.now()}`,
@@ -1146,6 +1188,7 @@ export const useSessionStore = defineStore("session", {
             client_message_id: clientMessageId,
           },
         );
+        if (generation !== this.refreshGeneration) return;
         this.messages = this.messages.map((message) =>
           message.id === optimisticAssistantMessage.id
             ? {
@@ -1157,6 +1200,7 @@ export const useSessionStore = defineStore("session", {
         this.applySession(response.session);
         this.mergeReceiptEvents(response.events);
       } catch (error) {
+        if (generation !== this.refreshGeneration) return;
         this.messages = this.messages
           .filter((message) => message.id !== optimisticAssistantMessage.id)
           .map((message) =>
@@ -1172,7 +1216,7 @@ export const useSessionStore = defineStore("session", {
           );
         this.error = error instanceof Error ? error.message : "Failed to send message.";
       } finally {
-        this.isSending = false;
+        if (generation === this.refreshGeneration) this.isSending = false;
       }
     },
     async resolveApproval(
@@ -1312,14 +1356,17 @@ export const useSessionStore = defineStore("session", {
       if (!this.session || this.session.status !== "running") {
         return;
       }
+      const generation = this.refreshGeneration;
       this.error = "";
       try {
         const detail = await api.interruptSession(
           this.session.id,
           "用户在工作台中请求中断当前执行。",
         );
+        if (generation !== this.refreshGeneration) return;
         this.applySession(detail);
       } catch (error) {
+        if (generation !== this.refreshGeneration) return;
         this.error = error instanceof Error ? error.message : "中断会话失败。";
       }
     },
@@ -1327,14 +1374,17 @@ export const useSessionStore = defineStore("session", {
       if (!this.session || this.session.status !== "running") {
         return;
       }
+      const generation = this.refreshGeneration;
       this.error = "";
       try {
         const detail = await api.pauseSession(
           this.session.id,
           "用户请求在当前安全检查点暂停。",
         );
+        if (generation !== this.refreshGeneration) return;
         this.applySession(detail);
       } catch (error) {
+        if (generation !== this.refreshGeneration) return;
         this.error = error instanceof Error ? error.message : "暂停会话失败。";
       }
     },
@@ -1342,6 +1392,7 @@ export const useSessionStore = defineStore("session", {
       if (!this.session || !this.session.is_resumable) {
         return;
       }
+      const generation = this.refreshGeneration;
       this.error = "";
       try {
         const response = await api.resumeSession(
@@ -1349,9 +1400,11 @@ export const useSessionStore = defineStore("session", {
           "用户在工作台中恢复了当前会话。",
           createClientMessageId(),
         );
+        if (generation !== this.refreshGeneration) return;
         this.applySession(response.session);
         this.mergeReceiptEvents(response.events);
       } catch (error) {
+        if (generation !== this.refreshGeneration) return;
         this.error = error instanceof Error ? error.message : "恢复会话失败。";
       }
     },
@@ -1359,12 +1412,15 @@ export const useSessionStore = defineStore("session", {
       if (!this.session) {
         return;
       }
+      const generation = this.refreshGeneration;
       this.error = "";
       try {
         const replay = await api.replaySession(this.session.id);
+        if (generation !== this.refreshGeneration) return;
         this.replayMeta = replay;
         this.replayTimeline = replay.events.slice().reverse();
       } catch (error) {
+        if (generation !== this.refreshGeneration) return;
         this.error = error instanceof Error ? error.message : "加载回放时间线失败。";
       }
     },

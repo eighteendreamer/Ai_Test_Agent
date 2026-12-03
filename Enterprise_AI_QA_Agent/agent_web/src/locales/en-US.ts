@@ -483,6 +483,7 @@ export default {
   "taskpool.parent_session": "Parent Session",
   "taskpool.dispatch_records": "Dispatch Record(s)",
   "taskpool.open_report": "Open Report Page",
+  "taskpool.open_session": "Open Session",
   "taskpool.status_waiting_approval": "Pending Approval",
   "taskpool.status_completed": "Completed",
   "taskpool.status_failed": "Failed",

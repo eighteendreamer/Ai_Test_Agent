@@ -21,6 +21,19 @@ describe("mixed task-pool page", () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it("opens the exact existing session for recovery while retaining its report action", async () => {
+    api.listTaskPoolEntries.mockResolvedValue({ items: [{ kind: "session", session: {
+      id: "failed-original", title: "Original approval", status: "interrupted", session_mode: "normal",
+      mode_key: "api_testing", updated_at: "2026-12-03T00:00:00Z", worker_dispatches: [],
+    } }], has_more: false });
+    const w = mount(TaskPoolView); await flushPromises();
+    await w.get('button[aria-label="打开会话"]').trigger("click");
+    expect(push).toHaveBeenCalledWith({ name: "home", query: { session_id: "failed-original" } });
+    await w.get('button[aria-label="打开报告页"]').trigger("click");
+    expect(push).toHaveBeenLastCalledWith("/reports");
+    w.unmount();
+  });
+
   it("filters before paging and opens the exact project/task identity", async () => {
     const w = mount(TaskPoolView); await flushPromises();
     expect(w.text()).toContain("已排队"); expect(w.text()).toContain("已调用回合 2");

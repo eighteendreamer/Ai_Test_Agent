@@ -155,7 +155,13 @@ onUnmounted(() => { disposed = true; generation++; if (searchTimer) clearTimeout
             <td class="col-model"><div v-if="row.kind === 'session'" class="mono">{{ row.session.selected_agent || '-' }}</div><div class="sub-meta">{{ modeLabel(row) }}</div><div v-if="row.kind === 'case_generation'" class="sub-meta" :title="`${row.task.group_id} / ${row.task.module_id}`">{{ t('taskpool.generation_group') }} {{ row.task.group_id.slice(0, 8) }} · {{ row.task.module_id.slice(0, 8) }}<div v-if="row.task.retry">{{ t(`taskpool.retry_${row.task.retry.strategy}`) }}</div></div></td>
             <td class="col-status"><span class="status-indicator" :class="`status-${data(row).status}`"><span v-if="active(row)" class="pulse-dot"></span>{{ statusLabel(row) }}</span></td>
             <td class="col-stats"><div>{{ workerStats(row) }}</div><div v-if="row.kind !== 'session'" class="sub-meta">{{ row.task.message }}</div><div v-else class="sub-meta">{{ row.session.worker_dispatches.length }} {{ t("taskpool.dispatch_records") }}</div></td>
-            <td class="col-actions align-right"><button class="action-btn" :aria-label="actionLabel(row)" :title="actionLabel(row)" @click="openTask(row)"><i class="fa-solid fa-arrow-up-right-from-square"></i></button></td>
+            <td class="col-actions align-right">
+              <button v-if="row.kind === 'session'" class="action-btn" :aria-label="t('taskpool.open_session')"
+                :title="t('taskpool.open_session')" @click="router.push({ name: 'home', query: { session_id: row.session.id } })">
+                <i class="fa-solid fa-comments"></i>
+              </button>
+              <button class="action-btn" :aria-label="actionLabel(row)" :title="actionLabel(row)" @click="openTask(row)"><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+            </td>
           </tr></tbody>
         </table>
       </div>
