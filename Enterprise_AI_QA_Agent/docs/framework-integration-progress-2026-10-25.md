@@ -39309,3 +39309,36 @@ node node_modules/vite/bin/vite.js build --logLevel warn
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2；§10.1/§13.3/§15 | §1036 | main初始路由/审批卡片边界/观察标签；真实原POST强杀＋浏览器原API及身份消费者 | 实际冷启动/视口/标签红→最终浏览器与后端21绿1warning；前端86绿；typecheck/build | 当前候选待决/跨主机/E3逐模式真实供应商/Runner、F发布/回退/排空 | 本节独立实现提交，见Git历史 |
+
+## 1037. v4 F/H12、§14：当前受限恢复首格通过与对象存储断连诊断（2026-12-03）
+
+续接`088690a4f932bb00c31c5412bbffc55c0829e527`；P0原messages严格比较的当前依据仍为§1030精确样本及71项生命周期回归，§1036随后只有前端与测试变更。本节不重新实现恢复/审批。原`test_source_and_target_restricted_formal_restore_cli.py`四参数全部选择，使用既有bigdata-major PG19/MySQL/Redis15/RustFS、原115个hash锁wheel和两新venv，不启动容器/拉镜像，不改共享配置、时钟或重启。原子领取、原审批、实际RunItem/Runner、对象哈希、PEL、终态重投和自有身份清理均沿原断言。
+
+实际命令（Agent_Server，`RUN_OFFLINE_RELEASE_INSTALL/RUN_LIVE_EXECUTION_CLI_TESTS/RUN_LIVE_RUSTFS_TESTS/RUN_LIVE_POSTGRES_TESTS/RUN_LIVE_REDIS_TESTS/RUN_LIVE_MYSQL_TESTS/RUN_LIVE_MYSQL_BACKUP_TESTS=1`；wheelhouse为C盘原f517-cache-wheels，PG5432/QA_Agent，Redis6379/15；PG/MySQL backup container均bigdata-major，PG内部端口5432）：
+
+```powershell
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_source_and_target_restricted_formal_restore_cli.py -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/current-restricted-four-boundaries-088690a4f-step1037 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/current-restricted-four-boundaries-088690a4f-step1037.xml
+```
+
+实际 **1 passed、1 failed／1232.77s，0 skip；后两参数因-x未运行**。首格`database_restore`1157.689s含共享安装前置，实际producer/恢复消费者报告source_revision为088690a4f、archive SHA256=`cfef353ff23ca8a8bff36596caeb7493f9cf1334bbc53331cfd7cec826d8a14a`；两个隔离prefix检查通过。安装fixture保留的ae49fa87c/955eb06f5参考不是本场实际执行源码，不能混称。首格原待决审批在PG恢复后完成，源/目标受限身份不同且清理检查通过。模型/HTTP业务目标为loopback受控，非真实供应商品质。
+
+第二格`completed_database_restore`在`scoped_storage`前置探测失败，还没进入业务数据库恢复：`foreign_get/foreign_put`后，原boto3零重试`foreign_delete`抛`ConnectionClosedError`，9000端口未返回HTTP响应。其`scoped-bucket-cleanup.json`确认本次4桶/临时IAM及策略已清理，derived session已撤销；共享容器/原RustFS进程仍运行、未见容器OOM/restart。只读服务器日志记录15:57:46的GET/PUT AccessDenied，却没有该次DELETE；不能将传输断连当403，也不能据此宣称权限越界或服务根因已确认。
+
+有界诊断脚本`<C盘证据>/rustfs_transport_probe_step1037.py`只在原自有UUID/STS fixture上登记SDK事件，分别以0/.05/.5秒间隔探测拒绝PUT/DELETE；原权限全部403、retry_attempts=0，原foreign对象不变，清理成功，22项HTTP观察在`rustfs-transport-step1037-8y5bo8f6/http-observations.json`。本次未复现原断连，**不是修复通过**，不据此自动循环重跑。
+
+原fixture只在全部权限探测结束后写raw-scope-result，传输中断会丢失已成功返回的前序HTTP边界。参考`test_rustfs_multipart_runtime.observe_transfers`→该可观测性缺口→在同一fixture给原raw SDK登记after-call/after-call-error事件，逐次留存operation/status、connection/content-length/transfer-encoding白名单、SDK重试数或异常类；不存URL/请求/正文/凭据，不吞异常、不加重试、不改变原权限断言与清理。此为诊断增强，不是服务端根因修复。
+
+TDD用真实失败形态建本机HTTP/1.1服务：GET/PUT实际403，DELETE实际断连；固定botocore零重试，确认三次请求各一次，前序拒绝和最后异常都保留，私有响应头/正文/合成身份不进入JSON。`tests/test_rustfs_scope_observation.py`先 **1 failed／1.34s**（缺观察入口；`rustfs-observation-red-step1037.xml`），最小诊断后 **1 passed／1.41s**（green同名）；随后原真实RustFS权限/multipart全部消费者 **8 passed／35.88s、无skip/deselect/warning**（`rustfs-scope-observation-consumers-step1037.xml`）。
+
+```powershell
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_rustfs_scope_observation.py tests/test_rustfs_scoped_runtime.py tests/test_rustfs_multipart_runtime.py -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/rustfs-scope-observation-consumers-step1037 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/rustfs-scope-observation-consumers-step1037.xml
+```
+
+口径更正：逐字核对v4 §14/§17，要求实际不可变双制品、兼容领取、一致恢复、回滚和排空，**未把跨主机拓扑指定为统一前置条件**。收回旧记录把“必须跨主机”作为全部本地出口阻塞的措辞；现有本机双部署证据不外推异机环境，但异机不是凭空新增验收门。§1036已更正小时数条件，本节不恢复该额外门槛。真实供应商质量、各模式实际依赖与正式发布控制仍须按原方案分别验收，未启用生产新路由。
+
+下一步带原生诊断材料继续剩余受限恢复；原失败不能删去，也不能沿用§1010旧制品绿色替代。D原CLI消费者正在独立运行，结果另记，不抢先报绿。整体goal继续active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/H12；§14、§17.2 | §1037 | 原四边界恢复；scoped_storage只增SDK边界诊断；新增真实HTTP断连回归 | 四格选择仅1绿1红、2未运行；诊断1红→1绿；原权限/multipart消费者8绿 | RustFS断连首因及其余恢复；D/E3真实供应商/模式与F发布/排空 | 本节诊断独立提交，ID见Git历史 |

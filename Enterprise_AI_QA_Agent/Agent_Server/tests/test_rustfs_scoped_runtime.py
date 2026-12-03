@@ -34,6 +34,32 @@ def error_code(exc):
     return exc.response.get("Error",{}).get("Code"),exc.response.get("ResponseMetadata",{}).get("HTTPStatusCode")
 
 
+def observe_scope_http(client, directory):
+    """Retain SDK boundary facts even when a later scope probe disconnects.
+
+    Reference: test_rustfs_multipart_runtime.observe_transfers; botocore's
+    after-call/after-call-error events. No request, body or credentials persist.
+    """
+    observations=[]
+
+    def save(row):
+        observations.append(row)
+        (directory/"scoped-http-observations.json").write_text(
+            json.dumps(observations,indent=2),encoding="utf-8")
+
+    def observed(http_response,parsed,model,**kwargs):
+        save({"operation":model.name,"status":http_response.status_code,
+            "headers":{key.lower():value for key,value in http_response.headers.items()
+                if key.lower() in {"connection","content-length","transfer-encoding"}},
+            "retry_attempts":parsed.get("ResponseMetadata",{}).get("RetryAttempts")})
+
+    def failed(exception,event_name,**kwargs):
+        save({"operation":event_name.rsplit(".",1)[-1],"transport_error":type(exception).__name__})
+
+    client.meta.events.register("after-call.s3",observed)
+    client.meta.events.register("after-call-error.s3",failed)
+
+
 def iam_request(settings,method,path,payload=None,*,expected=(200,204)):
     scheme="https" if settings.storage.rustfs_secure else "http"
     url=scheme+"://"+settings.storage.rustfs_endpoint+"/rustfs/admin/v3/"+path
@@ -112,6 +138,7 @@ async def scoped_storage(tmp_path, *, runtime_uploads=False, object_patterns=())
             aws_secret_access_key=credentials["SecretAccessKey"],aws_session_token=credentials["SessionToken"],
             **{**options,"config":Config(signature_version="s3v4",s3={"addressing_style":"path"},
                 retries={"max_attempts":0},connect_timeout=5,read_timeout=10)})
+        observe_scope_http(raw,tmp_path)
         response=raw.get_object(Bucket=bucket,Key="owned/original.json")
         try:
             assert response["Body"].read()==b'{"original":true}'
