@@ -39396,3 +39396,24 @@ completed格验证原完成结果/模型对象恢复后只读原终态、重投�
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F/H12；§14.1–14.3、§17.2 | §1039；首格§1037 | 原source_and_target/restricted formal restore；本节无代码修改 | 47df8efbe三恢复格3绿2887.50s；双独立环境、受限身份/原审批/原终态/对象/清理 | 原断连与结算失败首因未定；受限取消、逐模式供应商品质及F正式发布控制 | 本节证据独立提交，ID见Git历史 |
+
+## 1040. v4 D/C/F、H09/H10：独立制品与受限四存储的取消消费者（2026-12-03）
+
+§1038实现提交`5edf05345`后，按原`test_restricted_code_review_stream_cli.py`两个受影响参数执行，复用§1038同一原CLI而非替换模型/图/HTTP/账本消费。所有offline/CLI/RustFS/PG/Redis/MySQL原门=1，wheelhouse原C盘f517固定115文件、QA_ISOLATED_RUNTIME_REDIS_URL及DATABASE__REDIS_URL=6379/15，PG5432/QA_Agent，MySQL/RustFS原配置；没有新容器/镜像/依赖升级、共享配置或生产路由变化。
+
+```powershell
+# Agent_Server；固定Agent Python
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest 'tests/test_restricted_code_review_stream_cli.py::test_independent_stream_control_preserves_original_protocol_under_restricted_stores[interrupt]' 'tests/test_restricted_code_review_stream_cli.py::test_independent_stream_control_preserves_original_protocol_under_restricted_stores[interrupting_followup]' -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/restricted-review-cancel-5edf05345-step1040 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/restricted-review-cancel-5edf05345-step1040.xml
+```
+
+实际 **2 passed／1031.58s（17:11），无failure/error/skip/deselect/warning**。JUnit、两个`restricted-review-stream-result.json`与原interrupt/cleanup实际解析为`restricted-review-cancel-verified-step1040.json`。注意目录名为启动时5edf05345，原fixture在安装后导出当时HEAD，期间§1039证据提交已经落地，所以**真正执行制品为`1333d36a10f10436074afc82e8672c058e6ee357`**，SHA256=`49f4c750879520207d28a26cd687a46e2a0abc5271de4f387b203554706b518e`、大小3676990；它与5edf05345后端src diff为空，只有记录提交差异，不改写报告revision或靠目录名推断。
+
+两新venv原锁hash离线安装与检查通过，原预初始化main与双Worker配置入口各自运行；随后生产API/Worker仅自有受限PG/MySQL角色、Redis运行/观察ACL及S3 STS前缀，DDL/原表结构与MySQL既有配置保持。普通interrupt业务3个子进程、核对5个原模型对象；interrupting_followup业务6进程、核对13对象（原5＋后续8）。两格均EOF且模型后缀未释放，原Task interrupted/owner过期，无Turn completed；原账本completed+unknown、code execution_interrupted、原身份/请求/预留预算不变，原调用及新Turn/原输入只一次。原旧投递及新投递重放，Task/ledger/事件/结果不变，不增加模型请求、无PEL或dead-letter残留。对象/临时IAM清理证明通过；原fixture的PG/MySQL角色与Redis ACL清理断言保留。
+
+本节无代码修改，仅验证§1038受限包装此前未实际运行的两个参数；不重新跑无关已绿模块。实际bigdata-major四存储、固定SDK/独立依赖环境与生产入口真实，provider仍受控loopback，非供应商品质。§1038另一首模型结算失败本次未重现，细分错误入口已验证，不能称原首因修复。只读现有MySQL模型列表确认当前active task_execution仍grok-4.7/api.layso.ai；未激活别的记录或发起付费调用，另有停用loopback配置也不推定免费。
+
+下一步补原D capture/scorer三个文件的本地消费者；Redis14只读预检为空且无其它客户端，沿原每例开头空库/客户端检查，独占测试期仅其自有qa键，结束清理，不连接Redis0或创建容器。结果另记§1041，不将受控结果视为供应商独立发现质量。完整v4继续active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/C/F；§11–14、H09/H10 | §1040；实现§1038 | 原受限stream包装/同一CLI；无代码修改 | 1333d36a1双新环境、受限取消/后续输入2绿1031.58s；3/6业务进程、5/13原件 | D捕获/评分当前消费者；供应商品质、未定环境失败首因、逐模式及F正式发布 | 本节证据独立提交，ID见Git历史 |
