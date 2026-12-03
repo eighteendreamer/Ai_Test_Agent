@@ -39161,3 +39161,24 @@ tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_
 完整生命周期/历史/P0最终组实际 **71 passed／891.51s，无skip/deselect/warning**（`original-pause-lifecycle-p0-final-step1030.xml`）。实际解析JUnit failure/error/skip=0，并单独核对原精确`denied-after_applied-reconcile_after_commit`P0节点 **passed／50.219s**，原messages身份/顺序/内容/metadata断言未改。原after_snapshot与after_application_commit三参数已包含新增实际producer漂移负例和原snapshot全量相等断言。最终生产源码自目标开始后未改；随后修改的仅旧GraphInput读者测试，由其单独目标与最终完整模块验证。最终4个本节生产/测试Python文件compileall、git diff --check通过，ruff/mypy仍未安装，未声称lint/typecheck通过。
 
 最终整个GraphInput/TaskControl **79 passed／580.71s，无skip/deselect/warning**（`original-pause-graph-control-final-step1030.xml`），JUnit failure/error/skip实际核对为0。与71/589及定向场各自报告，不累计成无重叠总数。最终提交范围仅两生产、两测试、v4/质量门/原实施记录共7文件，保留原v3草稿/私有日志。该出口关闭§1013原after_snapshot/after_application_commit的本机恢复与公开继续样本，P0精确messages未回退；不外推其它失租时点、H07长期并发、实际产品/真实供应商或当前候选安装/跨主机/生产发布。下一步按§11/H07执行既有2秒自然双失租原样本的有界并发矩阵，使用原bigdata-major，不改租约/服务/镜像。
+
+## 1031. v4 F／H12、§14：当前候选四存储备份恢复与原待决消费（2026-12-03）
+
+生产候选`955eb06f52092f77b38a82cddfd217f1d47b3752`已提交；§1030原暂停窗口及精确P0/完整消费者绿色。本节不改源码，复用`test_manifest_cli_restores_four_stores_and_consumes_original_pending_approval`，先读fixture/备份CLI：目标仅自有UUID PG/MySQL数据库、Redis prefix、RustFS对象及Runner SQLite文件；既有bigdata-major的pg_dump/pg_restore/mysqldump/mysql客户端，绝不改共享实例监听、配置、时钟或重启。
+
+实际命令（工作目录Agent_Server，固定Agent Python）：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='5432'; $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_backup_restore_live.py::test_manifest_cli_restores_four_stores_and_consumes_original_pending_approval -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/candidate-four-store-restore-955eb06f5-step1033 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/candidate-four-store-restore-955eb06f5-step1033.xml
+```
+
+实际 **1 passed／45.39s，无skip/deselect/warning**；JUnit已解析failure/error/skip=0。包含自有源的四存储备份/独立CLI恢复、对象/Runner冲突preflight在首写前拒绝、原native checkpoint/messages与pending/receipt、Redis原PEL重领、原A审批只执行一次并结算、重复投递原DB/业务效果不变、源PG/MySQL始终不改写。本场恢复后的原图/模型/工具在测试进程运行，模型/工具受控，CLI恢复为独立进程；不冒充独立部署Worker或真实供应商。
+
+原始stdout/stderr/manifest/closure与archive材料保留在上述C盘basetemp（私有测试证据，不入Git），原fixture仅清理自己创建的数据库/键/对象/私有client-options。本节无依赖/格式/生产变更，不新增测试或绕开历史失败。仍未验收本轮候选在两套新依赖环境的服务生命周期、跨主机/生产quiescence/滚动回退/排空、E3各模式与真实个人产品流程；H07有界并发正在独立执行，不抢先报绿。完整goal继续active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/H12；§14、§17.2 | §1031 | 复用四存储manifest/restore CLI及原审批消费；无源码修改 | 当前955eb06f5实际1绿45.39s；原件/PEL/重投/冲突preflight | 当前独立安装/服务、跨主机与生产恢复/排空/回退、E3及产品/H07 | 本节证据独立提交，ID见Git历史 |
