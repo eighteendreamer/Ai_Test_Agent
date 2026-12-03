@@ -39228,3 +39228,26 @@ $env:RUN_OFFLINE_RELEASE_INSTALL='1'; $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/H07；§6.3、§11、§13.3 | §1033 | 原natural_before_asset/唯一RENEW/原claim与finalizer；无源码修改 | 6轮并发2，12绿/840.328s；24自然失租与原消息/新输入/PEL/fence断言 | 小时级/跨主机及其它故障时序；个人产品/供应商逐模式/F部署 | 本节证据独立提交，见Git历史 |
+
+## 1034. v4 F、§14：双独立环境的真实main与空队列CLI生命周期（2026-12-03）
+
+续接§1030–1033：运行时修复`955eb06f5`，四存储恢复证据`771bb7c2a`，双独立离线安装证据`3bd0d49d0`，H07有界并发证据`55f2b1298`。本节继续复用现成`test_framework_independent_lifecycle.py`，没有生产/测试代码修改或新依赖。先读其`isolated_runtime`和`ai_stream_main_composition_ports.probe`：共享bigdata-major只提供现有服务，fixture创建自有UUID PG数据库、MySQL配置表、Redis streams及本地data目录；不另建容器，不改实例配置/重启，不连接正式业务表。main含固定smoke表，因此使用自有数据库而非仅改表名。
+
+实际命令（Agent_Server）：
+
+```powershell
+$env:RUN_OFFLINE_RELEASE_INSTALL='1'; $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels'
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_independent_lifecycle.py -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/candidate-lifecycle-955eb06f5-step1034 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/candidate-lifecycle-955eb06f5-step1034.xml
+```
+
+实际 **1 passed／680.92s，无skip/deselect/warning**，JUnit failure/error/skip=0，`independent-lifecycle-result.json`的6份观测实际核对。再次建立两套独立原锁hash环境，分别恢复前一运行时`ae49fa87c`与当前候选`955eb06f5`；每份各运行真实main lifespan、configuration CLI、release-reference CLI，6个独立子进程全部src imports位于各自制品、dependencies位于独立prefix，117个distribution含venv自带pip/setuptools（不等于115个固定wheel新增版本）。三种模式均走原composition/Worker端口，2种CLI实际`once=True`消费空队列，记录`real_empty_queue_once=true`；6场services_closed=true、new_admission_enabled=false，原报告空列表/缺原SDK对象404、Task/Job零行、空stream/无新增对象断言通过。
+
+期间宿主可用内存曾降到约0.39GiB，仅等当前已启动场结束，没有关闭用户其它应用、改变超时或追加并发。最终子进程正常退出，fixture清理自己新建的数据库/配置表/键/临时venv；所有stdout/stderr、独立prefix/制品证明、最终fixture事实保留C盘basetemp，不上传/入Git。此场没有真实供应商或领域Runner执行、待决Task接管、跨主机滚动/生产排空/回退，不能替代那些出口。当前两套新依赖环境main/空CLI门已验证，完整v4仍active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F；§14、§17.2/E4 | §1034 | 既有independent_lifecycle/真实main与CLI/共享现有服务的UUID fixture | 1绿680.92s；两制品×3探测/全退出/原入口/空队列 | 小时级H07、真实个人产品、E3逐模式/供应商与Runner、当前候选待决/跨主机/生产排空/回退 | 本节证据独立提交，见Git历史 |
+
+本轮交付仅上述经过验证范围，不把各组有重叠的passed相加为总覆盖，也不把H07的12次同场重复说成12种故障。全系统剩余本地工作粗估仍2–4工作日、低可信；真实供应商既有结构化失败（历史6次调用后停止付费）、跨主机和生产窗口不含在该估计中，不能负责任地承诺当天或确定日历完工日。下一步继续个人凭据→真实浏览器/API同链裁决、当前候选待决恢复与小时级稳定性，再按逐模式和F发布门推进，不擅自新增收费或开生产路由。
