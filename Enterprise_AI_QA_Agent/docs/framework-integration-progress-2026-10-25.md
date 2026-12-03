@@ -39417,3 +39417,29 @@ completed格验证原完成结果/模型对象恢复后只读原终态、重投�
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/C/F；§11–14、H09/H10 | §1040；实现§1038 | 原受限stream包装/同一CLI；无代码修改 | 1333d36a1双新环境、受限取消/后续输入2绿1031.58s；3/6业务进程、5/13原件 | D捕获/评分当前消费者；供应商品质、未定环境失败首因、逐模式及F正式发布 | 本节证据独立提交，ID见Git历史 |
+
+## 1041. v4 D、§12.2/§13.4：捕获与评分CLI的当前本地消费者（2026-12-03）
+
+§1038生产源码已提交、§1039/1040只有证据记录。本节复用原`test_code_review_quality_capture_cli.py`两冻结case、`test_code_review_quality_failure_cli.py`缺结构化结果负例及`test_configured_review_quality_loopback_cli.py`，不改代码/断言/评分门，不运行会调用配置供应商的`test_configured_code_review_quality_cli.py`。先读原fixture的空DB/无其它client要求和清理，Redis14只读确认key_count=0/other_clients=0后才分配，独占本组期间每例仍先做原检查；PG/MySQL/RustFS仍bigdata-major原服务，自有UUID数据库/配置表/桶与键，不启动容器/拉镜像/改共享配置。
+
+实际命令（Agent_Server）：
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/14'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/14'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_code_review_quality_capture_cli.py tests/test_code_review_quality_failure_cli.py tests/test_configured_review_quality_loopback_cli.py -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/review-capture-current-step1041 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/review-capture-current-step1041.xml
+```
+
+实际 **4 passed／452.88s（7:32）、无failure/error/skip/deselect/warning**。原真实生产main/API、独立Worker/capture/scorer、固定官方SDK/四存储，模型全部本机受控；两个历史文件原bytes/hash冻结，正常场两次捕获相同，删本例源文件后仍只读原已提交事实、不增加模型调用/写库。配置选择场实际wire模型/stream/max_completion_tokens=2048原断言通过，原停用/启用供应商配置不改写。评分均准确保留`partial/pending_adjudication/release_ready=false`，external_capture标签也没有认证或发布权限。
+
+缺结构化结果负例实际重现原None structured_response形态并拒绝成功导出，清理前保留原checkpoint/ledger与8份应用/wire原件；它不是历史供应商原响应bytes，不以本机类比宣布供应商根因。四例各8个对象与原PG行留存SHA256逐项重新核对，32份私有原件在C盘basetemp；每例8对象清理、4自有Redis键移除，结束再次只读确认DB14为空/无其它client。`review-capture-verified-step1041.json`保留本次核验汇总，全部有效capture评分仍partial，负例无成功capture。没有供应商或外部目标调用、付费、依赖升级或生产路由启用。
+
+本轮§1037–1041收口的是当前四类受限恢复、代码审查取消/后续输入消费同步、受限双部署和捕获评分消费者；不把两次命令/不同制品混写、不叠加重叠passed、不删除断连/结算失败。§1037原RustFS传输断连及§1038原模型结算拒绝未重现且首因未证实，诊断已增强，不能说根因修复。供应商grok-4.7已知结构化失败仍未通过，未新增收费调用；E3逐模式/独立质量、F正式灰度/回滚/排空仍按v4原契约开放，不再新增小时数/跨主机/真实操作者发放等本地前置门。整体goal继续active。
+
+工期只给条件估计：剩余本地收口暂按2–4个有效工作日、低可信，真实供应商修复/费用硬上限与正式发布窗口另计；本轮已实际花费的独立安装/子进程矩阵时间不能隐去，也不能承诺当天全系统完成。下一步以这些具体未决项继续，不为了“全绿”重跑无关历史组或打开生产配置。当前没有遗留本轮源码草稿，v3原草稿和私有日志保持。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D；§12.2、§13.4、§17.2 | §1041 | 原capture/failure/configured-loopback三个文件；无代码修改 | 4绿452.88s；原行/32对象hash、独立capture/scorer、DB14自有键清理 | 真实供应商品质与逐模式E3、未定环境故障首因、F正式发布控制 | 本节证据独立提交，ID见Git历史 |
