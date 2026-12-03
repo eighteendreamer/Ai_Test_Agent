@@ -668,7 +668,7 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
             await asyncio.to_thread(process.join, 5)
 
 
-async def adjudicate_lost_write_response(h, observation, expired, blocked, job_before, monkeypatch):
+async def adjudicate_lost_write_response(h, observation, expired, blocked, job_before, monkeypatch, *, browser_submit=None):
     """A personal decision closes the lost response as failure, never POST success."""
     from fastapi import FastAPI
     import httpx
@@ -720,11 +720,16 @@ async def adjudicate_lost_write_response(h, observation, expired, blocked, job_b
         assert await h.jobs.get_job(job_before.id) == job_before
         assert await h.jobs.list_artifacts(tool_job_id=job_before.id) == []
         assert await h.tasks.get(blocked.id) == blocked and receipt(h, "A") == before_receipt
+        browser_audit = None
+        if browser_submit is not None:
+            browser_audit = await browser_submit(app, token, readonly_token, config, payload, url)
         import asyncio
         concurrent = await asyncio.gather(*(client.post(url, json=payload, headers=headers) for _ in range(3)))
         response = concurrent[0]
         assert response.status_code == 200, response.text
         audit = response.json()
+        if browser_audit is not None:
+            assert audit == browser_audit
         assert all(item.status_code == 200 and item.json() == audit for item in concurrent)
         assert audit["operator"]["subject"] == config["subject"]
         assert audit["operator"]["credential_id"] == config["credential_id"]

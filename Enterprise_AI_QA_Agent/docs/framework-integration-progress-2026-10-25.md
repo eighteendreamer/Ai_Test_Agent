@@ -39276,3 +39276,36 @@ C盘证据为既有`C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-2
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2；§10.1/§15 | §1035 | App/store/TaskPool/双语；URL/旧响应回归 | 5红→11绿；异步7红→最终84绿；typecheck/build通过 | 原强杀样本的真实浏览器/API个人裁决；整体A/B/C/D/E/F余项 | 本节独立实现提交，见Git历史 |
+
+## 1036. v4 A2-2、§10.1：原未知POST强杀的真实浏览器个人裁决（2026-12-03）
+
+续接`7134fc340`，个人凭据机制/原观察摘要/正式裁决先前已存在，不能重造。本节沿`test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill`的原真实失败样本：独立Worker已发送POST且目标实际记录一次写入，响应未回到Worker时强杀；旧Task/Job/receipt冻结为待对账，另一个真实GET Runner提供非权威观察。仅给原测试helper增加可选browser_submit消费端口（默认原测试不变），在已有身份拒绝/摘要漂移/发布回滚负例之后，让生产工作台先正式裁决，再继续全部原API并发/幂等/篡改/恢复/POST不重发断言。没有替代图、数据库或裁决handler。
+
+新测试`test_framework_operator_browser.py`使用本机已缓存Chromium、现有Node/Vite、真实中央APIAuthenticationMiddleware与Session/auth/registry/settings/health原router。临时loopback HTTP与真实Vite共享Bearer proxy，所有裁决/身份/Session/Job请求走真实网络；没有浏览器API fulfill/mock，没有Pinia状态注入。壳层偏好用bigdata-major中UUID MySQL表＋真实WorkspaceSettingsService；PG/Redis/目标HTTP仍是原fixture。未装配的非核心壳层服务不伪装为部署就绪（截图可见服务状态不全），本场不是完整main部署；其独立部署证据另见§1034。外部浏览器host请求一律阻止，实际unexpected_hosts=[]。
+
+第一场`operator-browser-step1036.xml` **1 failed、1 warning／30.67s**：身份/裁决已实际返回成功，但页面冷开`/home?session_id=`仍额外POST `/sessions`，违反精确原会话入口。根因是App在Vue Router初始导航前挂载，先走默认bootstrap，再补原会话。查当前固定安装`vue-router/dist/vue-router.mjs:isReady/markAsReady`（1450附近）→先等待原官方路由ready再挂载，不在App增加时序fallback。新增`main.routerReady.test.ts`真实红 **1 failed**（`operator-router-ready-red-step1036.xml`），最小main修改后目标 **12 passed**（`operator-router-ready-target-step1036.xml`）；原浏览器同链 **1 passed、1 warning／38.13s**（`operator-browser-router-ready-step1036.xml`）。
+
+审阅截图发现原右侧卡片被裁切；增加真实bounds断言后`operator-browser-bounds-red-step1036.xml` **1 failed、1 warning／39.85s**：1440宽时panel x1256+width220=1476。根因是固定980输入框右侧负right220布局没有预留侧栏空间。沿既有窄屏卡片“输入框上方、靠右、内部滚动”布局统一基础定位，保持现有中/窄屏响应规则，不新增JS测宽/fallback；删除失去消费方的旧width变量。三视口1440/1024/768不越界及全链 **1 passed、1 warning／62.02s**（`operator-browser-final-step1036.xml`）。
+
+截图还显示裁决记录已存在时观察仍写“尚未完成对账”。以真实recovery_required＋effect_adjudication＋effect_observations组合补单测，**1 failed、7 passed**（`operator-observation-label-red-step1036.xml`）；同一显示谓词在已有人工裁决时使用原“目标只读观察记录（非权威）”标签。原图恢复阶段仍为recovery_required，人工裁决不是图已完成；不改变原审批/ToolJob事实或完成语义。
+
+最终源码验证：前端 **86 passed、0 failed/error/skip**（`operator-final-frontend-consumers-step1036.xml`），包括§1035全部84消费者＋router ready与新观察标签；实际typecheck/build exit0。后端/真实浏览器/原无浏览器强杀链/整个个人凭据模块 **21 passed、1 warning／121.82s、无skip/deselect**（`operator-final-consumers-step1036.xml`），JUnit已实际核对。warning为固定Starlette AnyIO BlockingPortal弃用别名，未升级依赖。最终浏览器记录服务器临时个人subject/credential_id、原观察摘要、实际POST唯一审计id，错误个人凭据401、只读身份不能裁决，填结论/依据但未确认仍禁用；最终POST只有1次，POST `/sessions`为0，个人token不入local/sessionStorage或请求正文/证据，提交后表单凭据清除。正式审计必须与后续三次原API并发/重投返回完全相同，原Task/receipt/Job hash及未知POST一次效果在原测试结尾仍严格核验。两Python文件compileall与diff检查最终执行；独立ruff/mypy仍未安装，不声称通过。
+
+实际命令与证据（工作目录Agent_Server；固定Agent Python）：
+
+```powershell
+$env:RUN_LIVE_OPERATOR_BROWSER='1'; $env:QA_OPERATOR_UI_NODE='E:/Nvm/nodejs/node.exe'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_operator_browser.py tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill tests/test_operator_credentials.py -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/operator-final-consumers-step1036 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/operator-final-consumers-step1036.xml
+# agent_web下：§1035最终Vitest选择＋src/main.routerReady.test.ts，--maxWorkers=1 --reporter=junit --outputFile=<C盘>/operator-final-frontend-consumers-step1036.xml
+node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.json
+node node_modules/vite/bin/vite.js build --logLevel warn
+```
+
+截图before/after、Vite完整stdout/stderr与browser-adjudication.json（不含凭据）均在最终C盘basetemp。原fixture只清理本次UUID PG/schema/Redis prefix/MySQL表及自己Node/浏览器进程，不启停共享bigdata-major、不拉镜像/升级依赖/付费或开生产路由。实际个人配置数只读核为0；曾询问正式subject，用户明确“你自建测试数据就行”，因此本节落实其选择：测试自建服务端个人身份，不再把真实人员发放当本地开发阻塞，也不把测试身份写入正式.env。正式部署发放仍属于F生产配置范围。
+
+验收口径更正：重新逐字核对v4 §13.1/13.3，H07列的是旧owner/二次失租/重投/并发新输入与fence不变量，**没有指定小时数**，且课程阈值不能直接当本项目门限。因此收回§1033/§1034反复把“小时级soak”列为额外必需出口的措辞；保留其14分钟、12场/24失租原实际证据，不用永久稳定/生产SLA夸大它，也不凭空加时长阻塞收口。其它时序和跨主机是否通过仍逐项按方案/已冻结质量门查证。全系统A1/A2/A3/B/C/D/E/F目标继续active，下一步查当前候选带真实待决状态的双制品恢复/逐模式E3与F发布门，不重跑无关历史大组。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§10.1/§13.3/§15 | §1036 | main初始路由/审批卡片边界/观察标签；真实原POST强杀＋浏览器原API及身份消费者 | 实际冷启动/视口/标签红→最终浏览器与后端21绿1warning；前端86绿；typecheck/build | 当前候选待决/跨主机/E3逐模式真实供应商/Runner、F发布/回退/排空 | 本节独立实现提交，见Git历史 |

@@ -22,7 +22,7 @@ function progressLabel(item: FrameworkApprovalProgress) {
 }
 
 function observationLabel(item: FrameworkApprovalProgress) {
-  return t(item.phase === "recovery_required"
+  return t(item.phase === "recovery_required" && !item.effect_adjudication
     ? "approvalPanel.observation_reconciliation_required"
     : "approvalPanel.observation_non_authoritative");
 }

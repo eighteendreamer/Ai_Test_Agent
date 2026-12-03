@@ -50,7 +50,11 @@ generalSettingsStore.$subscribe((_mutation, state) => {
   }
 });
 
-app.mount("#app");
+// Initial navigation determines whether bootstrap reads a persisted Session.
+// Mounting before it resolves would create an unrelated default Session first.
+router.isReady().then(() => app.mount("#app")).catch((error: unknown) => {
+  console.error("[router] initial_navigation_failed", error);
+});
 
 // Register Service Worker for desktop notifications.
 import("./services/desktopNotifications").then(({ registerServiceWorker }) => {

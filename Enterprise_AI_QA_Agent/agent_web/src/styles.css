@@ -694,10 +694,10 @@ textarea {
 
 .approval-panel {
   position: absolute;
-  right: calc((var(--approval-panel-width, 220px) + 18px) * -1);
-  bottom: 0;
-  width: var(--approval-panel-width, 220px);
-  max-height: var(--composer-anchor-height, 196px);
+  right: 0;
+  bottom: calc(100% + 14px);
+  width: min(360px, 100%);
+  max-height: min(480px, calc(100vh - 220px));
   display: flex;
   align-items: stretch;
 }
@@ -2627,7 +2627,6 @@ textarea {
 
 .home-composer-anchor {
   --runtime-panel-size: 112px;
-  --approval-panel-width: 220px;
   position: relative;
   width: min(100%, 980px);
   max-width: 980px;

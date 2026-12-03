@@ -79,6 +79,22 @@ describe("per-item approval panel", () => {
     wrapper.unmount();
   });
 
+  it("keeps an adjudicated readback non-authoritative without saying human reconciliation is still missing", () => {
+    const store = useSessionStore();
+    store.session = { pending_approvals: [], framework_approval_progress: [{
+      approval_id: "A", tool_name: "Create resource", decision: "approved", phase: "recovery_required",
+      effect_observations: [{ observer_tool_job_id: "readback-job", authoritative: false }],
+      effect_adjudication: { id: "audit", effect_outcome: "observed_applied", operator_credential_id: "reviewer",
+        settled_tool_status: "failed", tool_response_recovered: false },
+    }] } as unknown as SessionDetail;
+    const wrapper = mount(ApprovalPanel);
+    expect(wrapper.text()).toContain("人工对账已结案");
+    expect(wrapper.get(".approval-effect-observation").text()).toContain("非权威");
+    expect(wrapper.get(".approval-effect-observation").text()).not.toContain("尚未完成对账");
+    expect(wrapper.text()).toContain("需要恢复对账");
+    wrapper.unmount();
+  });
+
   it("lets an operator inspect the original and readback ToolJobs without settling the approval", async () => {
     const store = useSessionStore();
     store.session = { id: "session-1", pending_approvals: [], framework_approval_progress: [{
