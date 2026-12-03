@@ -39182,3 +39182,27 @@ $env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F/H12；§14、§17.2 | §1031 | 复用四存储manifest/restore CLI及原审批消费；无源码修改 | 当前955eb06f5实际1绿45.39s；原件/PEL/重投/冲突preflight | 当前独立安装/服务、跨主机与生产恢复/排空/回退、E3及产品/H07 | 本节证据独立提交，ID见Git历史 |
+
+## 1032. v4 F、§14：当前候选与前一运行时的全新离线安装（2026-12-03）
+
+§1030提交`955eb06f5`为当前生产源码候选，§1031证据提交`771bb7c2a`不改变运行时。本节复用`test_framework_independent_install.py`，无生产/测试修改。沿原锁文件/原离线安装fixture，使用C盘已SHA核验115个固定wheel；两套新venv均`include-system-site-packages=false`，pip `--no-index --only-binary=:all: --require-hashes`，不复制Agent site-packages、不联网或升级原环境。
+
+实际命令（Agent_Server）：
+
+```powershell
+$env:RUN_OFFLINE_RELEASE_INSTALL='1'; $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_independent_install.py -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/candidate-install-955eb06f5-step1032 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/candidate-install-955eb06f5-step1032.xml
+```
+
+实际 **1 passed／525.88s，无skip/deselect/warning**；JUnit failure/error/skip=0。两套环境各自安装与pip check通过（No broken requirements found），producer导出两份固定source archive，consumer恢复后核验安装manifest/requirements原bytes、所有src模块来自恢复目录、所有distribution位于独立prefix、main/Worker CLI可导入、固定官方Deep Agents图的本地受控回答相同。两个制品：
+
+| 源码revision | archive SHA256 |
+| --- | --- |
+| ae49fa87cb4a769643bb9ddca80504fcb434e829 | 06609a85d4ec90dfe0385e9271b0206db401b5283aa9fcb3183b90ee01b43a02 |
+| 955eb06f52092f77b38a82cddfd217f1d47b3752 | d70737681e82750f3310a740319c5ed631c3c6477aec121c466431ee2653b57a |
+
+原stdout/stderr、pyvenv.cfg、independent-install-result.json与制品在上述C盘basetemp保留，fixture成功结束后清理自己创建的临时venv；不删除wheel或其它历史证据。该验证不连接服务，不代表main真实lifespan、实际待决恢复、跨主机或生产滚动/回退；后者继续独立验收。当前H07前4轮8项绿色，剩余轮次运行中，不提前宣称完整矩阵。无镜像、容器、依赖升级、供应商调用或生产路由。完整goal继续active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F；§14、§17.2/E4 | §1032 | 既有independent_install/固定锁hash/双制品；无源码修改 | 两新环境及两源码制品1绿525.88s；检查/图/导入隔离 | 新环境main/CLI生命周期、跨主机/生产回退排空、真实供应商/逐模式/个人产品/H07长期 | 本节证据独立提交，见Git历史 |
