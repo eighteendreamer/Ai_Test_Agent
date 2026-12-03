@@ -1964,3 +1964,9 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 当前分别实测：响应/冒烟1绿；报告/重启/拒写恢复1绿；固定5.6.3逐级1→2→3 VU及smoke 1绿；adapter/dependencies/report/parser/evidence与失败清理消费者54绿。依赖live测试仍为1红：第7个正式cleanup receipt因`docker ps -a --no-trunc --format "{{json .}}"`退出1而failed。后续原reconciliation确认目标不存在并释放quota，不将原failed receipt改写为completed。45秒只读80次同命令无失败，仅证明后续窗口未复现，首因仍未证实。完整命令、JUnit及边界见实施记录§1044；不以其它绿色代替本项验收，不外推容量/SLA或供应商质量。
 
 §1045追加：`tests.docker_inventory_observation`仅在依赖场cleanup子进程观察原`subprocess.run`，沿原`src.cli.run_resource_cleanup_worker`执行，命令、返回对象/异常、超时及receipt规则不变；仅保留库存stdout大小/hash、脱敏stderr，不记录其它命令或容器Command字段。观察器合成反例先1红；最终自有UUID数据库消费者106绿、无skip/deselect，原依赖live另1绿／332.03秒，7引擎/7回执/2个fail与pass指标结果，14次库存查询成功、容器均不存在。不能以本场未复现宣称§1044的Docker退出1首因修复；原failed receipt与JUnit保留。
+
+## v4 C/E、§10–13：最终收尾事件源复用与兼容性租约回归（§1046）
+
+最终 Session 投影现在复用已有事务内事件集合 writer：原事件逐项校验、单次 receipt、末尾 owner／turn／RunItem fence 保持；同一事务不再因每个 event 重新锁定完整审批历史。真实目标红测先捕获到 3 次 receipt 写入，修复后目标测试保留单次写入证据。受影响事件批量／最终收尾／正式用例／审批最终收尾 **52 passed／240.77s**，暂停三场 **7 passed／120.76s**；未设 live 门的前置命令 **1 passed／51 skipped** 单独保留，不计入绿。
+
+原兼容性 HTTP 503 场首次失败证据：结果为空，日志显示 `original_run_item_lease_inactive`，租约剩余约 `-2.5s`，此前 `agent_task_owner_refresh_contended`。应用路径确认锁持有期间重复读原件是长临界区。修复后同一生产 main／独立 v2 Worker／Runner／真实四存储命令 **1 passed／693.26s**，正式结果为 `failed`，4 次模型请求、目标 1 次、原生消息 6 条、重投新增调用 0，模型对象 12、Runner 对象 1，完整原件与清理断言通过。新日志仍出现 3 次 owner row lock busy（最长约5.49s），但未再造成 RunItem 失租；因此结论是消除本次失败结果并缩短重复投影路径，不是所有锁争用消失。

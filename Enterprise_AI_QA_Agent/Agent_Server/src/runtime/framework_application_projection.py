@@ -395,7 +395,7 @@ def require_event_projections(cur, settings, stage, binding, asset_sha256, requi
         "Original event projections changed or disappeared before application commit")
 
 
-def record_application_commit(cur, settings, session, events, write):
+def record_application_commit(cur, settings, session, events, write, *, projection_source=None):
     """Called only inside save_session_with_events, after its actual row writes."""
     from src.runtime.framework_projection_source import (
         lock_projection_source, validate_projection_result, source_input_message_id,
@@ -403,7 +403,10 @@ def record_application_commit(cur, settings, session, events, write):
     )
 
     owner, binding = write.owner, write.owner.binding
-    stage, task = lock_projection_source(cur, settings, write)
+    if projection_source is None:
+        stage, task = lock_projection_source(cur, settings, write)
+    else:
+        stage, task = projection_source
     outcome = projection_snapshot_stage(stage)
     paused = outcome == "paused"
     raw_result = (stage.source_manifest or {}).get("runtime_result_asset")

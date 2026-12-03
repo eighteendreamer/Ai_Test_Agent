@@ -86,6 +86,50 @@ async def test_one_event_collection_writes_its_retained_checkpoint_once(projecte
 
 
 @pytest.mark.asyncio
+async def test_finalization_event_collection_writes_one_receipt_inside_original_transaction(projected_case, monkeypatch, caplog):
+    # §1046's original 503 query reached native terminal, then finalization
+    # held owner rows across repeated event receipts until its lease expired.
+    # Exercise that same finalizer with real originals, without clock/lease edits.
+    import src.runtime.framework_application_projection as commits
+    import logging
+
+    p = projected_case
+    caplog.set_level(logging.INFO, logger="src.runtime.postgres_session_store")
+    original_save = p.s.h.store._save_session_with_events_sync
+    original_receipt = commits.save_event_projection_commits
+    current, collections, receipts = [], [], []
+
+    def save(session, events, *args, **kwargs):
+        collections.append(list(events))
+        current.append(True)
+        try:
+            return original_save(session, events, *args, **kwargs)
+        finally:
+            current.pop()
+
+    def record(cur, settings, projection, stage, receipt):
+        if current:
+            receipts.append((cur, receipt))
+        return original_receipt(cur, settings, projection, stage, receipt)
+
+    monkeypatch.setattr(p.s.h.store, "_save_session_with_events_sync", save)
+    monkeypatch.setattr(commits, "save_event_projection_commits", record)
+    await finalize(p)
+    assert len(collections) == 1 and len(collections[0]) > 1
+    assert len(receipts) == 1, "Finalization must use the same atomic collection receipt as runtime events"
+    logged, = [row for row in caplog.records if row.getMessage() == "framework_finalization_event_batch_committed"]
+    assert logged.receipt_write_count == 1 and logged.event_count == len(collections[0])
+    expected = {event.id for event in collections[0]}
+    assert expected <= receipts[0][1].event_hashes.keys()
+    parts = checkpoint(p).checkpoint_payload["projection_receipts"]
+    assert expected <= parts["event_projection_commits"]["event_hashes"].keys()
+    assert expected <= parts["application_projection_commit"]["event_hashes"].keys()
+    assert checkpoint(p).checkpoint_payload["runtime_result_asset"] == p.result.result_asset.model_dump(mode="json")
+    assert len(p.requests) == 2 and len(p.effects) == 1
+    assert (await p.s.d.runs.get_item(p.s.item.id)).result_id is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("changed", ["payload", "session", "timestamp", "correlation"])
 async def test_changed_last_event_rolls_back_every_receipt(projected_case, changed, caplog):
     p = projected_case

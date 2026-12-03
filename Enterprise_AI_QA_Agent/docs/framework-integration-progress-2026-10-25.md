@@ -39565,3 +39565,19 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E；§11–13、H06/H11 | §1045；原失败§1044 | test-only inventory观察器/反例；原依赖场launcher；质量门 | 1红→最终106绿；原依赖1绿332.03s、14真实查询/7正式回执/容器无残留 | 首次Docker退出1根因未定；真实供应商品质/逐模式E3与F发布 | 本节独立提交，ID见Git历史 |
+
+## 1046. v4 C/E、§10–13：最终收尾复用事务内事件源与兼容性租约回归（2026-12-03）
+
+本节续接§1043的兼容性当前制品和§1045的本地性能链，先读`PostgresSessionStore._save_session_with_events_sync`、`_append_projected_events_sync`、`framework_application_projection.record_application_commit`、`framework_projection_source.lock_projection_source`及§326关于重复历史读取的根因。依据：已有事件批量 writer 已在同一cursor逐项核验并单次写回执；问题是最终收尾先做`prepare_finalization_projection`，随后事件写入和`record_application_commit`再次锁定／读取同一正式审批历史，持有Session／RunItem／owner锁时扩大关键区，监控续租遇`owner_row_lock_busy`。
+
+TDD：新增`test_finalization_event_collection_writes_one_receipt_inside_original_transaction`先实际 **1 failed**，同一最终收尾的`save_event_projection_commits`被调用3次；断言保持原事件集合和回执身份，不接受只看最终状态。最小修改将既有`_append_projected_events_in_transaction`抽成可复用事务入口，并返回本事务已核验的 `(stage, task)`；`record_application_commit`接收同一事务源，避免再次锁定完整历史。保留旧独立`append_projected_events`调用的返回形状；没有新增缓存、调度器、租约期限、schema或恢复权限。
+
+实际验证：正确开启`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`后，事件批量、Framework finalization、普通正式 finalization、approval finalization **52 passed／240.77s，无skip**；暂停原三场 **7 passed／120.76s，无skip**；compileall和diff检查通过。一次未带 live 门的命令 **1 passed／51 skipped**，明确不计作当前源码全绿。
+
+随后重跑此前§1046 HTTP 503兼容性红场（Agent_Server，固定Agent Python，现有bigdata-major PG/MySQL/Redis/RustFS，独立API/v2 Worker/Runner，loopback模型和目标）：**1 passed／693.26s，1 warning**（固定Starlette AnyIO弃用别名）。结果状态严格为`failed`，原HTTP503观察、6条native messages、12个模型对象、1个Runner对象、4次模型请求、目标一次、`replay_additional_calls=0`及原Run/Task/Attempt/ToolJob/Verification/对象清理均通过。修复后的stderr仍有3次`agent_task_owner_refresh_contended`（约5.49/5.21/4.74s），但没有`original_run_item_lease_inactive`，最终提交记录`framework_finalization_event_batch_committed event_count=3 receipt_write_count=1`；所以本节证明本次租约失败出口已消除，不能宣称所有数据库锁争用已消失。
+
+保留的首次失败证据在`C:/qa-1046-compatibility/test_production_compatibility_1/`，修复后证据在`C:/qa-1046-compat-503-retry/test_production_compatibility_0/`，JUnit为`compatibility-503-retry-step1046.xml`。本节未调用真实供应商、未启动/重配共享服务、未拉镜像、未升级依赖；供应商新Key剩余最多2次调用仍未使用。下一步继续兼容性HTTP200与settlement窗口、其它模式E3/F发布门；完整goal继续active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E；§10.1–10.2、§12.1–12.2、H05/H06/H07 | §1046 | `postgres_session_store`事务内事件源复用、`record_application_commit`源参数、严格单次receipt回归 | TDD红1→52绿+暂停7绿；503红→当前1绿693.26s；仍有3次锁争用日志但无失租 | HTTP200/settlement窗口当前复验、其它模式E3、真实供应商、F发布与全系统剩余项 | 本节独立提交，ID见Git历史 |

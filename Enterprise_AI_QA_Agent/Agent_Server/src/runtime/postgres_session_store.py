@@ -142,6 +142,11 @@ class PostgresSessionStore:
             LOGGER.info("framework_application_projection_committed", extra={"session_id": session.id,
                 "binding_id": framework_projection.owner.binding.binding_id,
                 "task_id": framework_projection.owner.task_id, "snapshot_id": framework_projection.snapshot_id})
+            if framework_projection.runtime_result_asset_sha256 is not None:
+                LOGGER.info("framework_finalization_event_batch_committed", extra={"session_id": session.id,
+                    "binding_id": framework_projection.owner.binding.binding_id,
+                    "task_id": framework_projection.owner.task_id,
+                    "event_count": len(events), "receipt_write_count": 1})
         return session
 
     async def import_session_bundles(
@@ -1415,20 +1420,28 @@ class PostgresSessionStore:
                     continuation_lease_token, turn_lease_token,
                     immutable_message_ids=immutable_message_ids,
                 )
-                for event in events:
-                    if event.session_id != session.id:
-                        raise ValueError("Final event session_id does not match the session being saved.")
-                    if self.append_event_in_transaction(
-                        cur, session.id, event, continuation_approval_id,
-                        continuation_lease_token, turn_lease_token,
-                        framework_projection=(framework_projection if framework_projection is not None
-                            and framework_projection.runtime_result_asset_sha256 is not None else None),
-                    ):
-                        inserted.append(event)
+                if framework_projection is not None and framework_projection.runtime_result_asset_sha256 is not None:
+                    projected = self._append_projected_events_in_transaction(
+                        cur, session.id, events, framework_projection,
+                        continuation_approval_id, continuation_lease_token, turn_lease_token,
+                        return_source=True)
+                    inserted.extend(projected[0])
+                    projection_source = projected[1]
+                else:
+                    projection_source = None
+                    for event in events:
+                        if event.session_id != session.id:
+                            raise ValueError("Final event session_id does not match the session being saved.")
+                        if self.append_event_in_transaction(
+                            cur, session.id, event, continuation_approval_id,
+                            continuation_lease_token, turn_lease_token,
+                        ):
+                            inserted.append(event)
                 if framework_projection is not None:
                     from src.runtime.framework_application_projection import record_application_commit
 
-                    record_application_commit(cur, self._settings, candidate, events, framework_projection)
+                    record_application_commit(cur, self._settings, candidate, events, framework_projection,
+                        projection_source=projection_source)
         session.event_count = candidate.event_count + len(inserted)
         session.snapshot_count = candidate.snapshot_count
         session.metadata = candidate.metadata
@@ -1947,6 +1960,17 @@ class PostgresSessionStore:
 
     def _append_projected_events_sync(self, session_id, events, write,
             continuation_approval_id, continuation_lease_token, turn_lease_token):
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            return self._append_projected_events_in_transaction(cur, session_id, events, write,
+                continuation_approval_id, continuation_lease_token, turn_lease_token)
+
+    def _append_projected_events_in_transaction(self, cur, session_id, events, write,
+            continuation_approval_id, continuation_lease_token, turn_lease_token, *, return_source=False):
+        """One existing collection writer for runtime and finalization events.
+
+        Source reads and receipts stay on the caller's cursor. Finalization
+        keeps Session/messages, every event and its application proof atomic.
+        """
         from src.runtime.framework_application_projection import (
             _event_commits, _prepare_event_projection, build_event_projection_commits, save_event_projection_commits,
         )
@@ -1956,29 +1980,28 @@ class PostgresSessionStore:
         if write.owner.binding.session_id != session_id:
             raise ValueError("Event projection belongs to another Session")
         inserted = []
-        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
-            self._assert_continuation_lease_sync(cur, session_id, continuation_approval_id, continuation_lease_token)
-            self._assert_turn_lease_sync(cur, session_id, turn_lease_token)
-            stage, task = lock_projection_source(cur, self._settings, write)
-            receipt = _event_commits(stage, write.owner.binding, write.runtime_result_asset_sha256)
-            for event in events:
-                _prepare_event_projection(cur, self._settings, write, event, stage, task, receipt=receipt)
-                saved = self._insert_event_in_transaction(cur, session_id, event)
-                receipt = build_event_projection_commits(cur, self._settings, write, event, stage,
-                    inserted=saved, previous=receipt)
-                if saved:
-                    inserted.append(event)
-            # All event rows/receipts are one atomic collection. Rewriting the
-            # full retained checkpoint for every member needlessly holds the
-            # dual-owner locks against renewal. Keep the same original checks
-            # per row, then persist the accumulated receipt once before fencing.
-            save_event_projection_commits(cur, self._settings, write, stage, receipt)
-            # No authority is cached across commits. The last fence covers all
-            # event/receipt/outbox writes, including time spent waiting on them.
-            self._assert_continuation_lease_sync(cur, session_id, continuation_approval_id, continuation_lease_token)
-            self._assert_turn_lease_sync(cur, session_id, turn_lease_token)
-            assert_runtime_owner(cur, self._settings, write.owner)
-        return inserted
+        self._assert_continuation_lease_sync(cur, session_id, continuation_approval_id, continuation_lease_token)
+        self._assert_turn_lease_sync(cur, session_id, turn_lease_token)
+        stage, task = lock_projection_source(cur, self._settings, write)
+        receipt = _event_commits(stage, write.owner.binding, write.runtime_result_asset_sha256)
+        for event in events:
+            _prepare_event_projection(cur, self._settings, write, event, stage, task, receipt=receipt)
+            saved = self._insert_event_in_transaction(cur, session_id, event)
+            receipt = build_event_projection_commits(cur, self._settings, write, event, stage,
+                inserted=saved, previous=receipt)
+            if saved:
+                inserted.append(event)
+        # All event rows/receipts are one atomic collection. Rewriting the
+        # full retained checkpoint for every member needlessly holds the
+        # dual-owner locks against renewal. Keep the same original checks
+        # per row, then persist the accumulated receipt once before fencing.
+        stage = save_event_projection_commits(cur, self._settings, write, stage, receipt)
+        # No authority is cached across commits. The last fence covers all
+        # event/receipt/outbox writes, including time spent waiting on them.
+        self._assert_continuation_lease_sync(cur, session_id, continuation_approval_id, continuation_lease_token)
+        self._assert_turn_lease_sync(cur, session_id, turn_lease_token)
+        assert_runtime_owner(cur, self._settings, write.owner)
+        return (inserted, (stage, task)) if return_source else inserted
 
     def append_event_in_transaction(
         self, cur, session_id: str, event: ExecutionEvent,
