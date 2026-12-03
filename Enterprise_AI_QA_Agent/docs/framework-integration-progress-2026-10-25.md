@@ -39206,3 +39206,25 @@ $env:RUN_OFFLINE_RELEASE_INSTALL='1'; $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F；§14、§17.2/E4 | §1032 | 既有independent_install/固定锁hash/双制品；无源码修改 | 两新环境及两源码制品1绿525.88s；检查/图/导入隔离 | 新环境main/CLI生命周期、跨主机/生产回退排空、真实供应商/逐模式/个人产品/H07长期 | 本节证据独立提交，见Git历史 |
+
+## 1033. v4 C／H07、§11：2秒自然双失租的有界并发矩阵（2026-12-03）
+
+当前生产候选`955eb06f5`，§1031/1032仅证据提交。复用§1011恢复的唯一异步RENEW端口，没有复活已撤除的ResourceLeaseWatchdog/同步Redis旁路，不调整TTL/心跳或共享时钟。先读原natural_before_asset样本和fixture所有权：两次独立Worker OS kill后只观察原expires_at/Redis TTL自然经过；旧owner checkpoint/pending writes拒绝；新finalizer只补原结果；另一个实际HTTP输入并发入队，不被覆盖、误领或重复创建。
+
+本机有界运行器`C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/h07_bounded_matrix_step1031.py`仅编排现成pytest原node，不替换链路、不改产品/测试断言。6轮、每轮2个独立pytest进程，分别自有UUID PG表/checkpoint schema/Redis prefix/冷Worker；某场失败即停止后续轮次，未配置自动重试。实际命令：
+
+```powershell
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/h07_bounded_matrix_step1031.py
+# 每场固定同一原样本：
+# python -B -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset] -q -rs --tb=short --junitxml=<每场独立路径>
+```
+
+实际 **12/12 passed，0 failed/error/skip/deselect/warning；6轮并发2，总宿主840.328s（14分钟）**。12份JUnit逐个解析核对，原24份自然失租JSON复制并SHA256核验到`.../h07-concurrent-20261203T064211Z/`，同目录保留每场完整stdout+stderr、summary.json、verified-metrics.json以及生产/原测试SHA；复制不删除原日志。24次均PG/资源租约原配置2秒，owner_remaining在(0,2]，宿主自然过期等待0.375–2.234s，原expires_at/epoch不重写、失租前Task不变；每场两次失租，不能算24个不同恢复分支。
+
+样本吞吐0.857场/分钟，样本错误率0；每场完整测试进程wall P50=141.188s，P95/P99 nearest-rank=147.984s，最短127.687s。这些含图/IO/Worker启动与强杀，是低并发恢复契约样本时长，**不是产品请求延迟、模型TTFT/Token吞吐或供应商SLA**。本次没有逐级产品加压，不把它包装成性能验收；参考本地`Agent轨迹与协议鲁棒性.html`的结果+轨迹/幂等/超时恢复原则，使用原全链轨迹断言。
+
+本节无产品/测试代码修改，真实本机bigdata-major PG/Redis/固定官方图与独立进程，模型/工具受控；并行的离线安装/自有四存储恢复只形成当前宿主混合负载，不外推其它负载分布。没有新镜像/容器、服务重启/配置/时钟变化、付费供应商或外部目标。H07的本轮有界并发样本已关闭，小时级soak、全部其它时序与跨主机门仍需独立证据，历史时钟首因未据此宣布解决。完整系统继续active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/H07；§6.3、§11、§13.3 | §1033 | 原natural_before_asset/唯一RENEW/原claim与finalizer；无源码修改 | 6轮并发2，12绿/840.328s；24自然失租与原消息/新输入/PEL/fence断言 | 小时级/跨主机及其它故障时序；个人产品/供应商逐模式/F部署 | 本节证据独立提交，见Git历史 |
