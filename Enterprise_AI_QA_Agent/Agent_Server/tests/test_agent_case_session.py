@@ -159,6 +159,8 @@ async def test_frozen_case_uses_actual_session_runtime_graph_tools_and_replays_w
         session.id = session_id = str(uuid4())
         session.project_id, session.mode_key = context.project_id, 'api_testing'
         session.selected_agent = 'api-testing-agent'
+        session.metadata.update(environment='testing', resource_scope={
+            'project_id': context.project_id, 'project_url': business_http[0]})
         await writer.save_session(session)
         tools, skills, control = ToolRegistry(), SkillRegistry(), RuntimeControlRegistry()
         agent = ControlledAgent()

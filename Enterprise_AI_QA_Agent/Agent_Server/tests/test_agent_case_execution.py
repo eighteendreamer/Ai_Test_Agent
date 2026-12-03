@@ -131,7 +131,8 @@ async def test_public_plan_launch_outbox_redis_worker_agent_approvals_and_termin
             worker = RedisTaskWorker(queue, consumer="actual-launch-worker", handler=handle, block_ms=0)
             plan = env[6].run.plan_snapshot.plan
             path = f"/api/v1/projects/{plan.project_id}/case-plans/{plan.id}/runs"
-            payload = {"creation_key": "actual-worker-launch", "mode_key": "api_testing"}
+            payload = {"creation_key": "actual-worker-launch", "mode_key": "api_testing",
+                "session_id": env[6].run.session_id}
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://launch") as client:
                 response = await client.post(path, json=payload)
                 assert response.status_code == 201, response.text
@@ -197,7 +198,7 @@ async def test_agent_regression_http_run_recreates_data_and_preserves_actual_par
                 assert response.status_code == 200, response.text
                 data = response.json()
                 for _ in range(3):
-                    assert data["approval_id"]
+                    assert data.get("approval_id"), data
                     response = await client.post(prefix + "/approval", json={"approval_id": data["approval_id"], "decision": "approved"})
                     assert response.status_code == 200, response.text
                     data = response.json()
@@ -252,7 +253,7 @@ async def test_agent_regression_http_run_recreates_data_and_preserves_actual_par
 
 @asynccontextmanager
 async def adapter_environment(tmp_path, business_http, live=False, agent=None, start_item=True, planning_policy=None,
-    operation_verifications=None):
+    operation_verifications=None, authorize_target=True):
     async with AsyncExitStack() as resources:
         services = {}
         env = await resources.enter_async_context(execution(tmp_path, business_http, live,
@@ -278,6 +279,30 @@ async def adapter_environment(tmp_path, business_http, live=False, agent=None, s
         clock = [env[8]]
         runs = RunService(store=env[7], project_service=base.projects, suite_service=None,
             test_case_service=base.cases, session_store=writer, tool_job_service=env[1], clock=lambda: clock[0])
+
+        if authorize_target:
+            from src.application.test_runs.agent_case_context import build_agent_case_context
+            from src.schemas.session import CreateSessionRequest
+            from src.schemas.case_planning import CasePlanRunRequest
+
+            # Same server-owned target grant as the sibling CLI fixture. Create
+            # a new formal Run with its parent at admission; never rewrite the
+            # previously frozen Run or treat client context as authorization.
+            parent = await sessions.create_internal_session(CreateSessionRequest(project_id=env[0].project_id,
+                mode_key='api_testing'))
+            trusted = await reader.get_session(parent.id)
+            trusted.metadata.update(environment='testing', resource_scope={
+                'project_id': env[0].project_id, 'project_url': business_http[0]})
+            await writer.save_session(trusted)
+            detail = await services['creator'].create(env[0].project_id, env[0].plan_id,
+                CasePlanRunRequest(creation_key='owned-loopback-agent', mode_key='api_testing', session_id=parent.id))
+            claim = (await env[7].claim_items(run_id=detail.run.id, worker_id='actual-tools',
+                limit=1, lease_seconds=60, now=env[8]))[0]
+            if start_item:
+                await runs.start_item(claim[0].id, RunItemLeaseRequest(lease_token=claim[1].lease_token))
+            detail = await env[7].get_run(detail.run.id)
+            context = build_agent_case_context(detail, claim[0], await base.cases.get_version(claim[0].case_version_id))
+            env = (context, *env[1:5], claim[1].id, detail, *env[7:])
 
         def adapter():
             return AgentCaseExecutionAdapter(run_service=runs, session_service=sessions,
@@ -308,6 +333,21 @@ async def approval_continuation(runs, reader, adapter, args, pending):
     await runs.start_item(resumed.id, RunItemLeaseRequest(lease_token=resumed.lease_token))
     return await adapter().resume_approval(**await args(), approval_id=pending.approval_id,
         payload=ApprovalDecisionRequest(decision=ToolApprovalStatus.approved))
+
+
+@pytest.mark.asyncio
+async def test_missing_server_target_scope_keeps_loopback_unexecuted(tmp_path, business_http):
+    async with adapter_environment(tmp_path, business_http, authorize_target=False) as values:
+        env, _, reader, _, runs, _, adapter, args, _, _ = values
+        with pytest.raises(AgentCaseRecoveryRequired, match='interrupted'):
+            await adapter().execute(**await args())
+        checkpoint = (await runs.get_latest_attempt(env[0].run_item_id)).checkpoint_payload
+        snapshot = await reader.get_latest_snapshot(checkpoint['session_id'])
+        denied, = snapshot.graph_state['tool_results']
+        assert denied['status'] == 'denied' and denied['job_id'] is None
+        assert denied['output']['permission_reason_code'] == 'untrusted_private_target'
+        assert not business_http[1]
+        assert not await reader.list_approvals(checkpoint['session_id'])
 
 
 @pytest.mark.asyncio
@@ -504,7 +544,8 @@ async def test_existing_dispatch_handler_claims_agent_item_and_suspends_without_
             adapter=None, session_store=reader, tool_job_service=env[1])
         service.set_agent_execution_adapter(adapter())
         command = RunDispatchTask(task_id='controlled-dispatch', request_id='controlled-request',
-            trace_id='controlled-trace', project_id=env[0].project_id, run_id=env[0].run_id)
+            trace_id='controlled-trace', project_id=env[0].project_id, run_id=env[0].run_id,
+            session_id=(await runs.get_record(env[0].run_id)).session_id)
         dispatcher = RedisExecutionDispatcher(queue=None, test_run_service=runs, execution_service=service)
         task = QueuedTask('controlled-message', command.model_dump(mode='json'))
         await dispatcher.handle(task, worker_id='controlled-worker')
@@ -613,6 +654,9 @@ async def test_item_session_preserves_formal_parent_model_and_server_environment
         env, _, reader, sessions, runs, _, adapter, _, _, services = values
         parent = await sessions.create_internal_session(CreateSessionRequest(project_id=env[0].project_id,
             mode_key='api_testing', preferred_model='controlled-case-agent', metadata={'environment': 'testing'}))
+        trusted = await reader.get_session(parent.id)
+        trusted.metadata['resource_scope'] = {'project_id': env[0].project_id, 'project_url': business_http[0]}
+        await reader.save_session(trusted)
         detail = await services['creator'].create(env[0].project_id, env[0].plan_id,
             CasePlanRunRequest(creation_key='with-parent', mode_key='api_testing', session_id=parent.id))
         claim = (await env[7].claim_items(run_id=detail.run.id, worker_id='parent-case',

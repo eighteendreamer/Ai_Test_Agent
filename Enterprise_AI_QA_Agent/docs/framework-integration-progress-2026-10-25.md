@@ -39095,3 +39095,27 @@ B 命令覆盖 `test_framework_turn_context.py`、`test_framework_context_transc
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F；§13、§14、§15、§17 | §1028 | release binding/archive、AI stream compatibility、Worker contract | 668 passed、4 skip；无源码改动 | isolated release门、D/E AgentCase失败、H07、供应商/跨主机/生产发布 | 文档证据随下一逻辑提交 |
+
+## 1029. v4 D/E、§12–13：修正 AgentCase 本机目标的服务端授权装配（2026-12-03）
+
+续接 HEAD `3ea64cba2`。§1027的原失败保留；此前把 interrupted checkpoint 当首因、推测必须修恢复链的结论过早。沿 `ControlledAgent.invoke → PermissionService/ExecutionSafetyPolicy → ToolExecutor → AgentCaseExecutionAdapter._finish → HTTP` 查证，首次工具被 `untrusted_private_target` 拒绝（job_id=null、业务HTTP零次）；受控模型随后直接索引成功输出 task_result，触发L5 interrupted；HTTP错误结果没有approval_id才是最后表象。没有证据要求放宽安全策略或自动重执中断图。
+
+参考位置→问题→采用方式：`tests/test_controlled_case_sibling_cli.py` 的服务端父Session `environment/resource_scope`＋`AgentCaseExecutionAdapter._load`原父会话继承→旧夹具未授予127.0.0.1目标→通过真实creator创建绑定已授权父Session的新正式Run/原子claim，原已冻结Run不改写，权限与执行生产代码不变。dispatch消费者补原run.session_id，自建父Session/直接Session夹具也在服务端存储授予本次loopback范围。新增authorize_target=False负例保持原拒绝、job为空、无审批、无HTTP；原回归失败→新运行→通过及原结果完整不变断言保留。错误响应断言增加原data上下文，不跳过错误状态。
+
+TDD原红为§1027 `d-agentcase-consumers-step1027.xml` 1 failed/53 passed/8 skipped；诊断原工具载荷确认execution_safety_denied/untrusted_private_target。本节原精确失败样本修正后 `agentcase-server-scope-target-step1029.xml` **1 passed／14.07s**。完整execution默认门第一次 **2 failed、13 passed、16 skipped／81.17s**（`agentcase-server-scope-module-step1029.xml`）：新增负例通过；两失败分别为dispatch未同步父Session身份及自建父Session未授予scope，已按同一契约同步，未绕开生产校验。
+
+当前完整execution/session live门正在运行：固定 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_agent_case_execution.py tests/test_agent_case_session.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/agentcase-server-scope-live-modules-step1029.xml`；启用RUN_LIVE_PLAN_RUN_CREATION/POSTGRES_TESTS/REDIS_TESTS=1，PG5432/QA_Agent、Redis6379/15，MySQL/RustFS沿原配置；fixture仅自有UUID表/对象/本机HTTP，不新建容器、不调用真实供应商，结果结束后追加。
+
+§1026 skip事实补正：`stores`原有memory/postgres两参数；内存参数的PG专用场主动skip属设计，不是缺服务。本节显式运行 `tests/test_assistant_stream_persistence.py::test_postgres_and_redis_publish_the_same_coalesced_facts[postgres]` **1 passed、1 warning／9.48s**（`stream-pg-redis-specific-step1029.xml`），真实PG/Redis；warning是原Starlette AnyIO别名。原skip不删除，现已证实PG参数通过。
+
+§1023最终stage组JUnit另补记 **17 passed／69.06s**（`pause-history-stage-consumers-step1023.xml`）；实际编译为本节3生产+1测试共4文件，不是记录中沿用的16文件，旧文本保留并以此更正。磁盘释放亦补正：自动审批拒绝了缓存删除，只有只读枚举实际运行；随后G盘由外部释放，不能把约193GB空间恢复归因为助手删除缓存。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E；§12–13、§15 | §1029 | AgentCase原有测试装配/同一creator父Session授权/dispatch身份/未授权负例 | 精确原红→1绿；默认模块2红13绿16skip；live结果待结束 | §1013原after_snapshot/after_application_commit未重跑；H07、产品/供应商/候选制品跨主机/发布门 | 本节同实现独立提交，见Git历史 |
+
+§1024证据范围更正：kill_before_asset/kill_after_asset是暂停继续后的完成结果资产窗口，并非§1013原审批暂停的after_snapshot/after_application_commit。不能据其绿色关闭§1013；下一步必须恢复C盘保存的原两参数与整个快照不可变断言并实际执行。完整goal保持active。
+
+完整live矩阵已结束：**41 passed、1 skipped／202.80s**（`agentcase-server-scope-live-modules-step1029.xml`）；原AgentCase失败样本False/True、真实PG Session/Job/Run、MySQL配置/RustFS对象及授权负例都在范围内。唯一skip为另设RUN_LIVE_PUBLIC_PLAN_WORKER的公开投递场。补其原HTTP请求的正式parent session_id后，显式启用该门：`tests/test_agent_case_execution.py::test_public_plan_launch_outbox_redis_worker_agent_approvals_and_terminal_replay` **1 passed／16.29s**（`agentcase-server-scope-public-worker-step1029.xml`）。生产Outbox→RedisTaskWorker→Session/Agent graph→本机HTTP三次人工审批→真实失败结果与终态重投/原请求幂等通过，非独立OS进程/真实供应商。
+
+共享adapter_environment的跨层消费者命令：`tests/test_approval_model_budget.py tests/test_case_operation_verification.py::test_claim_snapshot_change_uses_original_archive_for_agent_and_actual_http tests/test_agent_case_receipt_correction.py::test_legal_original_receipt_does_not_add_a_readonly_send`，原live环境下 **11 passed／38.82s**（`agentcase-server-scope-cross-consumers-step1029.xml`）。原预算限制、固定快照valid/missing/changed/null与回执不额外发送保持。三份JUnit已实际读取，failure/error=0；41+1的skip与单独补场分别保留，不冒称一次无skip。两测试compileall和diff检查通过，无生产代码/依赖/公共API修改；提交前仅两测试、质量门/原记录相关文件，保留原v3草稿/私有日志。

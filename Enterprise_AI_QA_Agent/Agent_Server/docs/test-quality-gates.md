@@ -1,6 +1,6 @@
 ## v4 A2/C、§11：正常审批暂停写者与强杀窗口（§1024）
 
-正常审批执行的 paused runtime result 通过 `_prepare_framework_runtime_result` 接入既有唯一 `freeze_paused`；普通 completed freeze、手动 resume 和审批暂停材料保持作用域分离。真实测试覆盖暂停应用提交、继续归档、后继结果隔离、旧 reader 兼容、冷 Worker、重复暂停，以及 `kill_before_asset`/`kill_after_asset` 两个 §1013 窗口。
+正常审批执行的 paused runtime result 通过 `_prepare_framework_runtime_result` 接入既有唯一 `freeze_paused`；普通 completed freeze、手动 resume 和审批暂停材料保持作用域分离。真实测试覆盖暂停应用提交、继续归档、后继结果隔离、旧 reader 兼容、冷 Worker、重复暂停，以及继续后的完成结果 `kill_before_asset`/`kill_after_asset`。§1029核对后更正：这两格不等于§1013原审批暂停的 `after_snapshot`/`after_application_commit`，原两格仍待恢复并执行。
 
 已验证：单项正常路径 1 passed／16.15s；两个强杀窗口 2 passed／70.11s；冷 Worker+重复暂停 2 passed／47.54s。该步仍不关闭 H07、A3/B/C/D/E/F、供应商/跨主机/发布验收。
 
@@ -1930,3 +1930,7 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 测试使用固定 k6 digest `sha256:5221b620a4f874faff6e32ba597aa667c058391fe4898b1c6f6377f062c6cdec`，一次性 Redis digest `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，容器仅绑定 `127.0.0.1:56380`，无 volume，结束后已停止并自动移除。测试创建 A/B 两个 Project 与 Session，顺序执行 A baseline、B 无跨项目 baseline、A regression，共 6 次 k6 engine（smoke＋load），每个 run 40 samples／0 错误；A 的后续 P95 delta 为 -5.78%。API 重启后 3 个结果仍关联原 project_id；39 个工件下载的 SHA256／大小核对通过；7 个 cleanup receipt 均 completed。完整证据在私有 `.codex-logs/f746-k6-project-baseline-*`，不提交。
 
 仅执行此文件中的指定 k6 模式测试，没有运行全 `test_performance_project_baseline_live.py` 模块、ramp/capacity suite、正式业务 SLA、吞吐基线、AI 流式指标或供应商／领域 Runner。测试只连接独立 PG19 `127.0.0.1:55439` 和一次性 Redis `127.0.0.1:56380`；共享 `bigdata-major` PostgreSQL／5432 未连接或操作。没有源码行为变更，因此本步为现有 live 测试验收，不新增或伪造 fail-first 测试。
+
+## v4 D/E、§12–13：AgentCase本机目标的服务端授权（§1029）
+
+`adapter_environment`从已保存父Session的resource_scope授予测试自有loopback目标，通过正式creator创建新Run，dispatch/HTTP必须携带原Session身份；不得改写旧Run或削弱生产私网规则。`test_missing_server_target_scope_keeps_loopback_unexecuted`检查无scope仍denied、无Job/审批/HTTP。原失败→新回归运行保留原结果的完整场、预算/快照/回执消费者及公开Outbox→RedisWorker场已分别通过。真实PG/MySQL/RustFS与受控模型/本机HTTP范围见实施记录，不外推独立进程、供应商或整体发布。
