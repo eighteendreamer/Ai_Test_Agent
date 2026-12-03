@@ -1666,7 +1666,10 @@ async def test_claimed_message_and_approval_share_the_original_turn_projection(f
 
 
 @pytest.mark.asyncio
-async def test_approval_native_pause_reader_anchors_first_resume_at_actual_approval_preparation(prepared_approval_runtime):
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_approval_native_pause_reader_anchors_first_resume_at_actual_approval_preparation(prepared_approval_runtime, monkeypatch):
     from datetime import timedelta
     from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkPauseResumeIntent
     from src.schemas.framework_message_stage import FrameworkPauseResumeLink
@@ -1674,15 +1677,24 @@ async def test_approval_native_pause_reader_anchors_first_resume_at_actual_appro
     from src.runtime.task_deferred import TaskDeferred
 
     h = prepared_approval_runtime
+    h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
     monitor = asyncio.create_task(asyncio.Event().wait())
     async def pause_after_tool():
-        return True, "pause after the final approved tool, before the next model"
+        return await h.tasks.pause_request(a.id)
 
     try:
         b = await claim_decision(h)
         await h.sessions.execute_claimed_approval(b, ownership_monitor=monitor)
         await h.tasks.finish(b, status="completed", result_status="waiting_approval")
         a = await claim_decision(h, key="A")
+        handle = h.runtime._tool_runtime_service._handlers["inspect_value"]
+
+        async def request_pause_during_tool(arguments, context):
+            assert await h.tasks.pause(h.session_id,
+                reason="pause after the final approved tool, before the next model", source="test")
+            return await handle(arguments, context)
+
+        monkeypatch.setitem(h.runtime._tool_runtime_service._handlers, "inspect_value", request_pause_during_tool)
         h.runtime.register_pause_probe(h.session_id, pause_after_tool)
         try:
             result = await h.sessions.execute_claimed_approval(a, ownership_monitor=monitor)
@@ -1711,7 +1723,11 @@ async def test_approval_native_pause_reader_anchors_first_resume_at_actual_appro
             native_pause=native, projection_identity=identity)
         # A codec candidate only: no new task/owner/receipt or runtime authority.
         candidate = stage.model_dump(mode="json")
-        candidate["schema_version"] = 37
+        # The codec candidate excludes current application material. The live
+        # normal writer's sealed stage is retained unchanged.
+        candidate["source_manifest"].pop("paused_runtime_result_asset")
+        candidate["source_manifest"].pop("paused_projection_parts")
+        candidate["source_sha256"] = approval_value_hash(candidate["source_manifest"])
         candidate["pause_resumes"] = [FrameworkPauseResumeLink(task_id="reader-only-resume",
             predecessor_task_id=a.id, owner_attempt_id="reader-only-attempt", owner_epoch=a.runtime_owner.owner_epoch+1,
             intent=intent).model_dump(mode="json")]
@@ -1724,6 +1740,25 @@ async def test_approval_native_pause_reader_anchors_first_resume_at_actual_appro
             old.require_message_stage_format(candidate)
         current = FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True)
         assert current.require_message_stage_format(candidate) == saved
+        # As in the pause lifecycle's old-writer sample, v37 predates the
+        # checkpoint hold marker. This read-only codec grants no execution.
+        legacy = deepcopy(candidate)
+        legacy["schema_version"] = 37
+        graphs = [legacy["source_manifest"]["graph_input_asset"], *[
+            value["graph_input_asset"] for value in legacy["source_manifest"]["approval_graph_inputs"].values()]]
+        for graph in graphs:
+            for value in (graph["feature_flags"], graph["context"],
+                graph["runtime_preparation"]["initial_state"]["context_bundle"]):
+                value.pop("framework_approval_checkpoint_pause_version", None)
+            graph["asset_sha256"] = approval_value_hash({k: v for k, v in graph.items() if k != "asset_sha256"})
+        legacy["source_sha256"] = approval_value_hash(legacy["source_manifest"])
+        legacy_stage = validate_message_stage(legacy)
+        assert pause_resume_origin_input(legacy_stage) == parse_graph_input_asset(
+            legacy["source_manifest"]["approval_graph_inputs"][a.id]["graph_input_asset"])
+        assert FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True,
+            message_stage_max_version=37).require_message_stage_format(legacy) == legacy_stage
+        with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+            old.require_message_stage_format(legacy)
         for changed in ("old_reader_format", "missing_preparation", "foreign_task", "missing_pause_topology", "initial_identity"):
             altered = deepcopy(candidate)
             original = altered["source_manifest"]["approval_graph_inputs"][a.id]

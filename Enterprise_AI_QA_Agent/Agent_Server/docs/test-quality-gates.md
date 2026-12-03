@@ -1,3 +1,9 @@
+## v4 A2/C、§11：原审批暂停投影后强杀与继续来源（§1030）
+
+`test_approval_checkpoint_pause_survives_original_worker_kill`恢复原`after_applied/after_snapshot/after_application_commit`三参数及原快照全量不变断言。真实官方图、PG/Redis与独立Worker经原对账/后继/公开resume继续，严格比较全部native messages，保留pending B、原Task/回执/预算/工具效果；篡改原签发、实际暂停producer的attempt/status均拒绝。scope4/5物理前驱与原图producer分别核验，来源解析在继续准入、阶段链、原GraphInput读写与领取端共用；不复制恢复执行分支。
+
+正常自动freeze后，底层材料夹具须用`runtime_result_source`计算封存前来源摘要；显式freeze测试停在真实投影前，缺commit负例显式移除本夹具的暂停parts（legacy负例还移除asset）并保留原snapshot/event，证明裸业务行不能替代提交证明。它们不代替正常路径/独立Worker强杀验收。原失败与当前实际回归结果见实施记录§1030；H07、产品/供应商/制品/跨主机与发布门继续独立验收。
+
 ## v4 A2/C、§11：正常审批暂停写者与强杀窗口（§1024）
 
 正常审批执行的 paused runtime result 通过 `_prepare_framework_runtime_result` 接入既有唯一 `freeze_paused`；普通 completed freeze、手动 resume 和审批暂停材料保持作用域分离。真实测试覆盖暂停应用提交、继续归档、后继结果隔离、旧 reader 兼容、冷 Worker、重复暂停，以及继续后的完成结果 `kill_before_asset`/`kill_after_asset`。§1029核对后更正：这两格不等于§1013原审批暂停的 `after_snapshot`/`after_application_commit`，原两格仍待恢复并执行。

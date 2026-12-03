@@ -108,7 +108,7 @@ def _pause_message_predecessor(stage, task_id):
     if not stage.pause_resumes or stage.pause_resumes[-1].task_id != task_id:
         return None
     predecessor = stage.pause_resumes[0].predecessor_task_id
-    if predecessor in ((stage.source_manifest or {}).get("approval_graph_inputs") or {}):
+    if pause_resume_origin_task_id(stage, predecessor) in ((stage.source_manifest or {}).get("approval_graph_inputs") or {}):
         # Approval invocations are side continuations of the current message,
         # just as pause invocations are. Validate their frozen source before
         # anchoring at the message chain; neither side task replaces that chain.
@@ -119,6 +119,28 @@ def _pause_message_predecessor(stage, task_id):
                 break
             predecessor = recovery.task_id
     return predecessor
+
+
+def pause_resume_origin_task_id(stage, predecessor_task_id):
+    """Resolve application-only successors to their retained graph producer.
+
+    Counterparts: original pause assets/lineage and immutable invocation history.
+    This format/identity read grants no execution or claim authority.
+    """
+    originals = [stage, *(FrameworkMessageStage.model_validate(archive.original_stage)
+        for archive in stage.paused_invocations.values())]
+    producers = set()
+    for original in originals:
+        raw = (original.source_manifest or {}).get("paused_runtime_result_asset")
+        if raw is None:
+            continue
+        identities = {raw["task_id"], *(link.task_id for link in original.approval_paused_finalizations),
+            *(link.task_id for link in original.approval_paused_settlements)}
+        if predecessor_task_id in identities:
+            producers.add(raw["task_id"])
+    if len(producers) > 1:
+        raise FrameworkMessageStageRecoveryRequired("Pause successor has conflicting original invocation identities")
+    return next(iter(producers)) if producers else predecessor_task_id
 
 
 def pause_resume_origin_input(stage, *, predecessor_task_id=None):
@@ -141,6 +163,7 @@ def pause_resume_origin_input(stage, *, predecessor_task_id=None):
         raise FrameworkMessageStageRecoveryRequired("Pause continuation requires the original prepared GraphInput")
     predecessor_id = (predecessor_task_id if predecessor_task_id is not None else
         stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else stage.task_id)
+    predecessor_id = pause_resume_origin_task_id(stage, predecessor_id)
     approvals = manifest.get("approval_graph_inputs") or {}
     if not isinstance(approvals, dict):
         raise FrameworkMessageStageRecoveryRequired("Approval pause preparation is not a material map")
@@ -405,7 +428,7 @@ def validate_message_stage(record):
             invocation = initial
             if original.invocation_source_task_id is not None:
                 if (stage.schema_version < 38 or not stage.pause_resumes
-                    or original.invocation_source_task_id != stage.pause_resumes[0].predecessor_task_id
+                    or original.invocation_source_task_id != pause_resume_origin_task_id(stage, stage.pause_resumes[0].predecessor_task_id)
                     or original.invocation_source_task_id not in manifest.get("approval_graph_inputs", {})):
                     raise FrameworkMessageStageRecoveryRequired("Pause graph preparation has no compatible invocation source")
                 invocation = pause_resume_origin_input(stage)
@@ -900,13 +923,14 @@ class FrameworkMessageStages:
                     raise FrameworkMessageStageRecoveryRequired("Pause resume has no compatible frozen GraphInput")
 
                 approval_sources = (stage.source_manifest or {}).get("approval_graph_inputs") or {}
-                approval_origin = (not links and intent.predecessor_task_id in approval_sources)
+                invocation_task_id = pause_resume_origin_task_id(stage, intent.predecessor_task_id)
+                approval_origin = (not links and invocation_task_id in approval_sources)
                 predecessor_id = (links[-1].task_id if links else
                     intent.predecessor_task_id if approval_origin else stage.task_id)
                 if links:
                     previous_identity = links[-1].intent.projection_identity
                 elif approval_origin:
-                    approval = read_message_stage_material("approval_graph_inputs", approval_sources)[intent.predecessor_task_id]
+                    approval = read_message_stage_material("approval_graph_inputs", approval_sources)[invocation_task_id]
                     previous_identity = approval.graph_input_asset.runtime_preparation.identity
                 else:
                     previous_identity = prepared.runtime_preparation.identity
@@ -1019,6 +1043,7 @@ class FrameworkMessageStages:
                         raise FrameworkMessageStageRecoveryRequired("Original pause graph preparation is immutable")
                     return original
                 predecessor_id = stage.pause_resumes[0].predecessor_task_id
+                predecessor_id = pause_resume_origin_task_id(stage, predecessor_id)
                 source_task_id = (predecessor_id
                     if predecessor_id in manifest.get("approval_graph_inputs", {}) else None)
                 original = FrameworkPauseResumeGraphInput(task_id=owner.task_id, attempt_id=owner.attempt_id,

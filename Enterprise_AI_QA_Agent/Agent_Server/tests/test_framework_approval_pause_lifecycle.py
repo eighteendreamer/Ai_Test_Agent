@@ -25,6 +25,7 @@ from tests.test_framework_task_control import wait_gate
 
 @pytest_asyncio.fixture
 async def paused_application_material(prepared_approval_runtime, monkeypatch, request):
+    from src.runtime.framework_runtime_results import runtime_result_source
     from src.schemas.framework_approval import approval_value_hash
     from src.schemas.framework_runtime_result import FrameworkRuntimeResult
 
@@ -79,7 +80,7 @@ async def paused_application_material(prepared_approval_runtime, monkeypatch, re
         h.pause_asset_values = dict(schema_version=3, scope="paused_turn_finalization_input",
             binding=h.binding.model_dump(mode="json"), task_id=task.id, attempt_id=task.attempt_id,
             owner_epoch=task.runtime_owner.owner_epoch, input_sha256=stage.input_sha256,
-            source_sha256=stage.source_sha256, execution_sha256=stage.execution_sha256,
+            source_sha256=approval_value_hash(runtime_result_source(stage)), execution_sha256=stage.execution_sha256,
             model_calls_sha256=approval_value_hash((await h.calls.snapshot(h.binding)).model_dump(mode="json")),
             tool_jobs_sha256=approval_value_hash([job.model_dump(mode="json") for job in sorted(
                 (job for job in await h.jobs.list_jobs(session_id=h.session_id) if job.turn_id == h.binding.turn_id),
@@ -290,6 +291,7 @@ async def test_paused_result_original_reader_rejects_database_and_native_drift(p
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("paused_application_material", [{"unprojected": True}], indirect=True)
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
@@ -806,12 +808,28 @@ async def test_expired_original_pause_commit_keeps_session_paused_for_reconcilia
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
 async def test_expired_pause_without_application_commit_has_no_observation_grant(paused_application_material, sealed):
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
     from src.runtime.framework_runtime_results import FrameworkRuntimeResults
     from src.runtime.task_deferred import TaskDeferred
+    from src.schemas.framework_approval import approval_value_hash
 
     h = paused_application_material
     task = h.pause_producer
     original = await h.tasks.get(task.id)
+    # Normal execution now seals and commits the pause. Remove its proof to
+    # exercise the original no-commit negative, including the legacy unsealed
+    # format. Existing snapshot/event rows alone cannot grant observation.
+    raw = h.stages.get(h.initial_task_id, h.session_id).model_dump(mode="json")
+    raw["source_manifest"].pop("paused_projection_parts")
+    if not sealed:
+        raw["source_manifest"].pop("paused_runtime_result_asset")
+    raw["schema_version"] = 40 if sealed else 39
+    raw["source_sha256"] = approval_value_hash(raw["source_manifest"])
+    missing_commit = validate_message_stage(raw)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=%s::jsonb WHERE binding_id=%s",
+            (missing_commit.model_dump_json(), h.binding.binding_id))
     if sealed:
         await FrameworkRuntimeResults(h.tasks).freeze_paused(task.runtime_owner,
             continuation=h.runtime._framework_approval_continuation,
@@ -1629,10 +1647,11 @@ async def test_partial_pause_admission_and_publication_rollback_their_grants(pau
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kill_point", ["after_applied", "after_snapshot", "after_application_commit"])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
-async def test_approval_checkpoint_pause_survives_original_worker_kill(prepared_approval_runtime):
+async def test_approval_checkpoint_pause_survives_original_worker_kill(prepared_approval_runtime, kill_point):
     from src.schemas.session import ApprovalDecisionRequest
     from tests.framework_worker_diagnostics import framework_worker_process, native_pause_resume_worker_process
     from tests.test_framework_approval_recovery import expire, run_delivery
@@ -1668,7 +1687,7 @@ async def test_approval_checkpoint_pause_survives_original_worker_kill(prepared_
         sibling = await h.jobs.get_job(h.proposals["B"].job.id)
         accepted = await h.dispatcher.submit_approval(h.session_id, h.proposals["A"].approval.id,
             ApprovalDecisionRequest(decision="approved"))
-        process = await worker("pause_after_applied")
+        process = await worker("pause_" + kill_point)
         reached = await wait_gate(h.redis, f"{h.prefix}:pause-inflight:entered", 45, process=process)
         assert reached[1] == "tool-running"
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
@@ -1677,10 +1696,16 @@ async def test_approval_checkpoint_pause_survives_original_worker_kill(prepared_
             assert response.status_code == 200 and response.json()["control_state"] == "pause_requested", response.text
             await h.redis.rpush(f"{h.prefix}:pause-inflight:release", "finish-tool")
             reached = await wait_gate(h.redis, f"{h.prefix}:control:entered", 30, process=process)
-            assert reached[1] == "after_applied"
+            assert reached[1] == kill_point
             original_receipt = receipt(h, "A")
             assert original_receipt.applied_at is not None and receipt(h, "B") is None
             native_messages = json.loads(await h.redis.get(f"{h.prefix}:pause-native-oracle"))
+            original_snapshot = None
+            if kill_point != "after_applied":
+                original_snapshot = await h.store.get_latest_snapshot(h.session_id)
+                assert original_snapshot.stage == "paused"
+            if kill_point == "after_application_commit":
+                assert (await h.store.get_session(h.session_id)).status.value == "paused"
             process.terminate()
             await asyncio.to_thread(process.join, 15)
             assert not process.is_alive() and process.exitcode != 0
@@ -1691,15 +1716,20 @@ async def test_approval_checkpoint_pause_survives_original_worker_kill(prepared_
             await finished(await worker())  # Existing reconciliation publishes the one successor.
             reconciler = next(task for task in await h.tasks.list_session(h.session_id)
                 if task.operation == "framework_reconcile")
+            assert reconciler.status == "completed" and reconciler.result_payload is not None, {
+                "status": reconciler.status, "error_code": reconciler.error_code}
             successor_id = reconciler.result_payload["successor_task_id"]
             queued_successor = await h.tasks.get(successor_id)
             assert queued_successor.pause_requested and queued_successor.pause_reason == original.pause_reason
             assert not reconciler.pause_requested
-            assert (await h.store.get_session(h.session_id)).metadata["control"]["control_state"] == "pause_requested"
+            assert (await h.store.get_session(h.session_id)).metadata["control"]["control_state"] == (
+                "paused" if kill_point == "after_application_commit" else "pause_requested")
             await finished(await worker())
             successor = await h.tasks.get(successor_id)
             assert successor.status == "paused" and successor.result_status == "paused"
             snapshot = await h.store.get_latest_snapshot(h.session_id)
+            if original_snapshot is not None:
+                assert snapshot == original_snapshot, "Recovery must preserve the original persisted pause snapshot"
             pause = snapshot.graph_state["pending_turn"]["native_pause"]
             assert pause["schema_version"] == 2 and pause["boundary"] == "waiting_approval"
             assert pause["reason"] == original.pause_reason
@@ -1729,20 +1759,31 @@ async def test_approval_checkpoint_pause_survives_original_worker_kill(prepared_
             from src.infrastructure.postgres_runtime import postgres_connect
             from src.runtime.postgres_runtime_owner import lock_owner_row
 
-            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
-                try:
-                    locked_session = h.tasks._lock_session(cur, h.session_id)
-                    locked_owner = lock_owner_row(cur, h.settings, h.binding)
-                    cur.execute(f"SELECT * FROM {h.tasks._tasks} WHERE id=%s FOR UPDATE",
-                        (resumed.json()["task"]["id"],))
-                    queued_resume = cur.fetchone()
-                    cur.execute(f"UPDATE {h.tasks._tasks} SET result_payload=%s::jsonb WHERE id=%s",
-                        (json.dumps({"successor_task_id": "foreign", "proof": {}}), reconciler.id))
-                    with pytest.raises(AgentSubmissionConflict, match="durable reconciliation proof"):
-                        h.tasks._assert_framework_pause_resume_claim(cur, locked_session, queued_resume,
-                            h.binding, locked_owner)
-                finally:
-                    conn.rollback()
+            producer_id = h.stages.get(h.initial_task_id, h.session_id).source_manifest["paused_runtime_result_asset"]["task_id"]
+            for drift in ("issuance", "producer_attempt", "producer_status"):
+                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                    try:
+                        locked_session = h.tasks._lock_session(cur, h.session_id)
+                        locked_owner = lock_owner_row(cur, h.settings, h.binding)
+                        cur.execute(f"SELECT * FROM {h.tasks._tasks} WHERE id=%s FOR UPDATE",
+                            (resumed.json()["task"]["id"],))
+                        queued_resume = cur.fetchone()
+                        if drift == "issuance":
+                            cur.execute(f"UPDATE {h.tasks._tasks} SET result_payload=%s::jsonb WHERE id=%s",
+                                (json.dumps({"successor_task_id": "foreign", "proof": {}}), reconciler.id))
+                            reason = "durable reconciliation proof"
+                        elif drift == "producer_attempt":
+                            cur.execute(f"UPDATE {h.tasks._tasks} SET attempt_id=%s WHERE id=%s",
+                                ("foreign-producer-attempt", producer_id))
+                            reason = "requires reconciliation before claim"
+                        else:
+                            cur.execute(f"UPDATE {h.tasks._tasks} SET status='running' WHERE id=%s", (producer_id,))
+                            reason = "requires reconciliation before claim"
+                        with pytest.raises(AgentSubmissionConflict, match=reason):
+                            h.tasks._assert_framework_pause_resume_claim(cur, locked_session, queued_resume,
+                                h.binding, locked_owner)
+                    finally:
+                        conn.rollback()
             assert await h.outbox.relay_once(queue) == 1
             result_key = f"{h.prefix}:killed-pause-resume-result"
             process = multiprocessing.get_context("spawn").Process(target=native_pause_resume_worker_process,

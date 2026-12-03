@@ -39119,3 +39119,45 @@ TDD原红为§1027 `d-agentcase-consumers-step1027.xml` 1 failed/53 passed/8 ski
 完整live矩阵已结束：**41 passed、1 skipped／202.80s**（`agentcase-server-scope-live-modules-step1029.xml`）；原AgentCase失败样本False/True、真实PG Session/Job/Run、MySQL配置/RustFS对象及授权负例都在范围内。唯一skip为另设RUN_LIVE_PUBLIC_PLAN_WORKER的公开投递场。补其原HTTP请求的正式parent session_id后，显式启用该门：`tests/test_agent_case_execution.py::test_public_plan_launch_outbox_redis_worker_agent_approvals_and_terminal_replay` **1 passed／16.29s**（`agentcase-server-scope-public-worker-step1029.xml`）。生产Outbox→RedisTaskWorker→Session/Agent graph→本机HTTP三次人工审批→真实失败结果与终态重投/原请求幂等通过，非独立OS进程/真实供应商。
 
 共享adapter_environment的跨层消费者命令：`tests/test_approval_model_budget.py tests/test_case_operation_verification.py::test_claim_snapshot_change_uses_original_archive_for_agent_and_actual_http tests/test_agent_case_receipt_correction.py::test_legal_original_receipt_does_not_add_a_readonly_send`，原live环境下 **11 passed／38.82s**（`agentcase-server-scope-cross-consumers-step1029.xml`）。原预算限制、固定快照valid/missing/changed/null与回执不额外发送保持。三份JUnit已实际读取，failure/error=0；41+1的skip与单独补场分别保留，不冒称一次无skip。两测试compileall和diff检查通过，无生产代码/依赖/公共API修改；提交前仅两测试、质量门/原记录相关文件，保留原v3草稿/私有日志。
+
+## 1030. v4 A2/C、§11：修复原审批暂停投影后恢复的图调用来源（2026-12-03）
+
+续接已提交`29e0cdc16`、§1029更正和§1013原失败。工作区原两生产文件及生命周期测试草稿先审阅，保留无关v3草稿/私有日志。原P0的PathOrderedPostgresSaver仍按task_path/task_id/idx读取并使用官方Delta reducer；原messages比较不改，最终精确P0随本节源码回归。
+
+恢复C盘已保存原草稿中的强杀参数与原snapshot全量不变断言，仅替换该测试函数，不覆盖后续新测试。第一场从仓库根目录误跑，`original-pause-projection-kill-step1030.xml` **0 collected**，不算红测。随后在Agent_Server的真实原两窗口`original-pause-projection-kill-current-step1030.xml` **2 failed／87.82s**：after_snapshot已恢复原快照但resume领取报`Pause predecessor has no original invocation preparation`；after_application_commit原断言仍期望pause_requested，而scope4正确保留已提交paused控制。后者同步原准确状态断言，不放宽快照/messages。
+
+根因是scope4/5补投影/结算后继拥有物理paused状态，却从未执行图、没有原审批GraphInput。继续链把物理前驱当图producer，在领取、阶段链和GraphInput读写间发生身份错位。参考位置→问题→采用：原paused_runtime_result_asset/approval_paused_finalizations/settlements与stage45 flat history→保留图作者且与应用后继区分→增加唯一身份解析`pause_resume_origin_task_id`，在原input读者、pause stage、begin/record及claim共用。它本身只读格式，不授予执行；claim仍查精确paused应用前驱及原持久签发、未归档的精确应用提交、原producer绑定/attempt/准备。原producer的recovery_required历史保留，不伪改paused、不为应用后继补造GraphInput、不增调度/恢复分支。归档后的原调用继续从同一历史解析，不拿已推进的native/Job状态重验旧应用提交。
+
+初步修复后三窗口`original-pause-projection-kill-target-step1030.xml` **3 passed／157.95s**。追加原签发/producer attempt/status负例第一场`original-pause-producer-drift-step1030.xml` **2 failed、1 passed／169.29s**：after_applied实际paused producer是原恢复后继，测试错改最初Task；另一格拒绝理由比预设original文本更具体。测试改为篡改资产明确记载的实际producer，仍要求AgentSubmissionConflict；原签发仍精确匹配durable reconciliation proof。
+
+第一次扩大完整生命周期/P0组观察到失败后主动中止，未产出完整JUnit/计数，不算模块完成。单独保留首个失败`original-pause-reader-failure-step1030.xml` **1 failed／18.51s**：正常自动freeze已经把asset/parts加入manifest，底层夹具仍用stage.source_sha256当封存前摘要。改为同一`runtime_result_source`计算；显式freeze场改为原投影前fixture；缺应用commit的负例显式删除本夹具parts（legacy格同时移除asset并使用原stage39），保留snapshot/event，继续验证裸行不能授予观察。无生产reader放宽或丢消息。修正后最终定向三窗口/producer漂移/只读/显式freeze/缺证明 **8 passed／148.79s**（`original-pause-final-targets-step1030.xml`）。
+
+同本节最终生产源码，格式/暂停请求/Worker契约组 **589 passed／86.60s，无skip**（`original-pause-format-consumers-step1030.xml`）。完整生命周期/历史/P0与GraphInput/任务控制组正在运行，结束后追加实际结果；不能用初步目标或589项替代尚未结束的模块。
+
+命令均从Agent_Server、固定`E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest`执行，RUN_LIVE_POSTGRES_TESTS/RUN_LIVE_REDIS_TESTS=1，PG127.0.0.1:5432/QA_Agent与Redis6379/15，仅UUID fixture表/schema/prefix；证据目录为`C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/`。选择范围：
+
+```text
+tests/test_framework_approval_pause_lifecycle.py::test_approval_checkpoint_pause_survives_original_worker_kill
+tests/test_framework_approval_pause_lifecycle.py::test_paused_result_reader_authenticates_originals_without_writes
+tests/test_framework_approval_pause_lifecycle.py::test_explicit_pause_material_freeze_is_owned_immutable_and_requires_new_reader
+tests/test_framework_approval_pause_lifecycle.py::test_expired_pause_without_application_commit_has_no_observation_grant
+# 上四项：-x -q -rs --tb=short --junitxml=.../original-pause-final-targets-step1030.xml
+tests/test_framework_pause_requests.py tests/test_framework_message_stages.py tests/test_agent_v2_worker_contract.py
+# -q -rs --tb=short --junitxml=.../original-pause-format-consumers-step1030.xml
+tests/test_framework_approval_pause_lifecycle.py tests/test_framework_pause_material_history.py tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]
+# -x -q -rs --tb=short --junitxml=.../original-pause-lifecycle-p0-final-step1030.xml
+tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage tests/test_framework_approval_graph_input.py tests/test_framework_task_control.py
+# -x -q -rs --tb=short --junitxml=.../original-pause-claim-source-consumers-step1030.xml
+```
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15/P0 | §1030 | 统一原暂停producer解析、精确应用前驱授权；原两强杀恢复/整快照/漂移负例及底层材料夹具 | 原2红→三窗口绿；负例误装配2红→最终8绿；589消费者绿；完整组待结束 | 完整组、H07有界并发/长期、个人产品流程、E3逐模式/供应商、候选安装/跨主机/F发布门 | 验证结束后独立提交 |
+
+证据为本机真实PG/Redis/固定官方图及独立Worker，模型/工具受控。无新镜像、容器、依赖、共享服务配置/时钟/重启、供应商付费或生产路由。完整goal继续active；本节通过也不把A1/A2/A3/B/C/D/E/F整体标完成。此前2–4本地工作日仅低可信粗估，需以剩余可执行门实际结果更新，外部验收窗口另计。
+
+跨层源/领取组首次实际 **1 failed、61 passed／474.02s**（`original-pause-claim-source-consumers-step1030.xml`），失败是旧`test_approval_native_pause_reader_anchors_first_resume_at_actual_approval_preparation`只用内存probe返回True，却没有持久pause_requested；§1024启用正常封存后被原材料reader拒绝。第一次仅补持久请求仍 **1 failed／16.04s**（`original-pause-legacy-reader-step1030.xml`）：原GraphInput未启用暂停，TaskControl正确拒绝。按原契约把本场准备选为pause_requests_enabled=True，由真实tool内提出请求、probe读原Task。当前pause资产保留在数据库；codec候选移除新应用资产/parts，另按既有旧writer样本只剥离checkpoint-hold marker、重算原GraphInput摘要构造stage37只读样本，同时验证reader37可读、reader36延后及原来源/拓扑漂移拒绝，不给旧样本创建Task/owner/执行权。最终精确目标 **1 passed／17.74s**（`original-pause-legacy-reader-prepared-step1030.xml`）。整个GraphInput/TaskControl模块正在以`original-pause-graph-control-final-step1030.xml`重新运行；先前61项不冒称最终模块全绿。原手动resume来源三参数已包含首次61项，通过事实保留。
+
+完整生命周期/历史/P0最终组实际 **71 passed／891.51s，无skip/deselect/warning**（`original-pause-lifecycle-p0-final-step1030.xml`）。实际解析JUnit failure/error/skip=0，并单独核对原精确`denied-after_applied-reconcile_after_commit`P0节点 **passed／50.219s**，原messages身份/顺序/内容/metadata断言未改。原after_snapshot与after_application_commit三参数已包含新增实际producer漂移负例和原snapshot全量相等断言。最终生产源码自目标开始后未改；随后修改的仅旧GraphInput读者测试，由其单独目标与最终完整模块验证。最终4个本节生产/测试Python文件compileall、git diff --check通过，ruff/mypy仍未安装，未声称lint/typecheck通过。
+
+最终整个GraphInput/TaskControl **79 passed／580.71s，无skip/deselect/warning**（`original-pause-graph-control-final-step1030.xml`），JUnit failure/error/skip实际核对为0。与71/589及定向场各自报告，不累计成无重叠总数。最终提交范围仅两生产、两测试、v4/质量门/原实施记录共7文件，保留原v3草稿/私有日志。该出口关闭§1013原after_snapshot/after_application_commit的本机恢复与公开继续样本，P0精确messages未回退；不外推其它失租时点、H07长期并发、实际产品/真实供应商或当前候选安装/跨主机/生产发布。下一步按§11/H07执行既有2秒自然双失租原样本的有界并发矩阵，使用原bigdata-major，不改租约/服务/镜像。

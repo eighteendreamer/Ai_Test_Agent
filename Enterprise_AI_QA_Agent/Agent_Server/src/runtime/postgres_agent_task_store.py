@@ -1508,6 +1508,7 @@ class PostgresAgentTaskStore:
             message_stage_table,
             validate_message_stage,
             pause_resume_origin_input,
+            pause_resume_origin_task_id,
         )
         from src.schemas.framework_graph_input import (
             FRAMEWORK_PAUSE_VERSION,
@@ -1565,10 +1566,24 @@ class PostgresAgentTaskStore:
                 raise ValueError("original paused message task changed")
             source_id = (stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else
                 predecessor["id"] if predecessor["operation"] in APPROVAL_EXECUTIONS else stage.task_id)
+            invocation_predecessor_id = source_id
+            source_id = pause_resume_origin_task_id(stage, source_id)
+            if source_id != invocation_predecessor_id:
+                cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR SHARE",
+                    (invocation_predecessor_id, row["session_id"]))
+                application_predecessor = cur.fetchone()
+                if application_predecessor is None or application_predecessor["status"] != "paused":
+                    raise ValueError("pause application predecessor changed")
+                require_successor_lineage(cur, self._settings, application_predecessor)
+                if source_id not in stage.paused_invocations:
+                    from src.runtime.framework_application_projection import require_paused_application_commit
+
+                    require_paused_application_commit(cur, self._settings, session, binding, stage)
             cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR SHARE",
                 (source_id, row["session_id"]))
             source = cur.fetchone()
-            if (source is None or source["status"] != "paused"
+            if (source is None or source["status"] not in (
+                    {"paused", "recovery_required"} if source_id != invocation_predecessor_id else {"paused"})
                 or source["operation"] not in {"message"} | APPROVAL_EXECUTIONS
                 or source["runtime_binding"] != binding_json or source["turn_id"] != binding.turn_id
                 or source["trace_id"] != predecessor["trace_id"] or source["project_id"] != predecessor["project_id"]):
