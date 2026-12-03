@@ -39443,3 +39443,33 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/14'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D；§12.2、§13.4、§17.2 | §1041 | 原capture/failure/configured-loopback三个文件；无代码修改 | 4绿452.88s；原行/32对象hash、独立capture/scorer、DB14自有键清理 | 真实供应商品质与逐模式E3、未定环境故障首因、F正式发布控制 | 本节证据独立提交，ID见Git历史 |
+
+## 1042. v4 F、§14.1–14.2：当前制品待命与旧绑定迟到投递（2026-12-03）
+
+上一goal轮§1037–1041属于实质进展；本轮从`996ef9202`核status，只有原v3草稿/私有日志。先读v4 §14/17、§595/596与`test_framework_worker_retirement.py`、原installed_approval/main/CLI调用链及资源finally，确认已有完整机制，本节没有新造调度层或退役门。复用既有同快照清点、真实Popen退出、同端口新制品待命与迟到投递延期/终态ACK，全部原断言保留，不重置旧Task/审批或用空队列推导可以删旧制品。
+
+实际命令（Agent_Server）：
+
+```powershell
+$env:RUN_OFFLINE_RELEASE_INSTALL='1'; $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels'
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_worker_retirement.py -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/current-worker-retirement-996ef9202-step1042 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/current-worker-retirement-996ef9202-step1042.xml
+```
+
+实际 **1 passed／1238.59s（20:38），无failure/error/skip/deselect/warning**。两新独立venv从原115个固定wheel、require-hashes/no-index安装及pip check通过；真实src/distributions均核验其制品/独立prefix。原绑定使用`955eb06f52092f77b38a82cddfd217f1d47b3752`（SHA256 d70737681e82750f3310a740319c5ed631c3c6477aec121c466431ee2653b57a），当前待命制品为`996ef9202815fea452c7b1fe04d70271da838ce1`（SHA256 41fb3e55556c31fc3c7aacbe0db25b583275d3f6412663988cac51246d8990a4）。不是不同目录却同一个未归档checkout；两制品精确引用和原生产preflight都实际执行。
+
+原新制品在旧审批queued时拒领，PG全表/原checkpoint/pending writes、Redis原stream/PEL及模型请求不变；原兼容Worker继续原审批/受控图/SDK负载/领域Runner和原全部重投，6次loopback请求、4条native messages、正式Run completed/Item passed及ToolJob completed。清点前原approval approved但journal queued/applied为空、两Task为queued/completed、1个model completed；结清后两Task均completed、approval journal delivered/applied非空及原application/tool输出hash相等、5个model completed。历史Task result_status waiting_approval原件仍保留，没有更新历史字段来制造零存量。原首次冻结的900秒预算在本场严格核验，未在恢复/演练中续期。
+
+6个旧自有进程Popen全部返回，其中API经原fixture terminate退出码1，其余5个0，不能写成全部正常exit0；该API stderr无ERROR/Traceback。原进程退出后，当前制品同端口API读取原Run与原JSON相等，CLI真实空队列待命，两种新准入policy为空且new_turns_enabled=false，所有原PG行和Redis状态不变，两个待命进程结束。再显式投递原case_approval消息：当前制品延期，原PEL仍在、不创建attempt/模型调用；原兼容制品在原reclaim idle自然满足后只记录`agent_case_delivery_acknowledged`/automatic_replay=false并清PEL。原stream entry保留，dead-letter=0；三个全PG快照before/deferred/acknowledged字节SHA256完全相同：884822832759513e9981a15f9237bc9200670ecd7701568bf7b04087a98e4efb。新拒领/原ACK两子进程均带各自制品来源证明。
+
+JUnit、两result、前后清点、process proofs和三快照实际核对，私有汇总为`current-worker-retirement-verified-step1042.json`。一次读汇总脚本曾直接索引省略的journal_applied_at触发KeyError，改按原可选字段读取后成功；没有据该诊断脚本错误修改生产或测试状态。原fixture清理只处理自有UUID数据库、配置表/键/对象、独立venv和自有进程，复用bigdata-major，不启停/重启共享服务、不改监听/时钟、不拉镜像或升级依赖。
+
+证据是当前两制品、本机官方框架/四存储/真实main与独立CLI、原领域SDK负载及真实Chromium产品消费；provider与SDK目标受控loopback，不等于供应商品质、自动兼容路由或生产全局退役。原result的automatic_compatibility_routing_proven及production_wide_retirement_proven继续false；现有显式保留/选择兼容消费者符合本fixture范围，不据此删除旧制品。完整系统仍active，E冒烟正式五场正在另组运行，结果另记§1043。
+
+真实供应商只读配置仍为此前grok-4.7，原8次授权中已用6次；原发送/端点授权不重复询问。本轮仅向用户补问v4 §17.3尚缺的金额上限及可核验计价/账户硬限额，答复前不新增付费调用；该问题不阻断本机独立工作，不把停用loopback配置推定为免费。F生产灰度人群/窗口/撤回条件仍需实际部署确认，不自行启动。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F；§14.1–14.2、§17.2 | §1042；原§595–596 | 原worker_retirement/installed_approval/main/CLI；本节无代码修改 | 1绿1238.59s；两独立环境/真实退出/待命/原迟到投递延期与兼容ACK/全行SHA不变 | E逐模式、供应商品质/费用条件、F实际生产灰度及全局清点 | 本节证据独立提交，ID见Git历史 |
