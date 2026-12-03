@@ -39473,3 +39473,31 @@ JUnit、两result、前后清点、process proofs和三快照实际核对，私�
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F；§14.1–14.2、§17.2 | §1042；原§595–596 | 原worker_retirement/installed_approval/main/CLI；本节无代码修改 | 1绿1238.59s；两独立环境/真实退出/待命/原迟到投递延期与兼容ACK/全行SHA不变 | E逐模式、供应商品质/费用条件、F实际生产灰度及全局清点 | 本节证据独立提交，ID见Git历史 |
+
+## 1043. v4 E、§12.1–12.2：正式冒烟审批、结算强杀与新回归运行（2026-12-03）
+
+续接§1042进行中的另一组实际验收，原实现与历史§641–643复用。修改前读`test_smoke_controlled_worker_cli`、`_smoke_runtime`、真实scoped_storage/isolated_runtime及原Runner与结算闸门：固定正式case版本/计划、生产main/API与独立Run/v2 CLI、原生工具审批、真实SmokeTestingModeRuntime及目标HTTP；本节不改生产/测试代码或引入新Runner。课程`Agent轨迹与协议鲁棒性.html`及原§643的版本化原则→复用结果＋轨迹/幂等/失败留存断言，不以结尾文本判通过。
+
+```powershell
+# Agent_Server；固定Agent Python；既有bigdata-major服务
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_smoke_controlled_worker_cli.py -x -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/smoke-formal-current-996ef9202-step1043 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/smoke-formal-current-996ef9202-step1043.xml
+```
+
+实际 **5 passed／1805.78s（30:05），无failure/error/skip/deselect/warning**：批准/200、批准/500、拒绝/200、settlement_rollback强杀、500原失败→新回归运行五场全部执行，不含deselect。前三正式结果分别passed/blocked/blocked；拒绝分支目标HTTP不执行，不能把pytest绿色称为业务三场都passed。强杀场沿原`test_run.case_settled`事务闸门杀真实Worker，只允许恢复原Assessment的case_settle后继，不重跑图/模型/工具；原lost Task身份、checkpoint、原native/模型对象与最终重投断言均保留。
+
+五场共形成6份原运行结果JSON（回归场两代），每份4条严格native messages、8个实际模型应用/wire对象，批准执行的Smoke工件各4个，拒绝分支0个；普通每场模型HTTP3次（规划1＋图2），终态重投均replay_additional_calls=0。回归场原500为blocked、后续200为passed，run_id/运行条目/binding分别新建，使用同一固定case_version；累计模型HTTP5次、规划1次。原业务行/原native rows及原失败对象hash不变，不复用或重置已完成Item/Task，原失败与新结果均可追溯。保留原§643所有断言，非另造“通过样本”。
+
+JUnit、6份`controlled-smoke-cli*.json`、回归原件与5份scoped-bucket-cleanup证明实际解析核对，私有汇总`smoke-formal-verified-step1043.json`。清理只自有UUID PG数据库、MySQL配置表、Redis streams/Session事件键和4桶/短期IAM，五场桶/IAM撤销证明通过；没有共享bigdata-major配置/监听/时钟/服务启停、外部目标、依赖升级或付费。模型与health目标为受控loopback，官方SDK、原领域Runner/PG/Redis/MySQL/RustFS和独立进程真实；不是供应商推理质量、容量、灰度或全E模式验收。
+
+源码证据是本轮当前checkout（基线996ef9202）的生产main/CLI与`current_source_release`自建可信源码快照；该fixture的内部Git revision不是用户仓库HEAD，也不是§1042独立prefix的制品，不能混称。五场模型/Runner只执行各自正式入口，不替换handler/Owner/唯一finalizer；没有新行为修改，因此不人为制造红灯，仅原现成完整验收。
+
+用户告知更换key；只读MySQL实际确认active模型仍grok-4.7/api.layso.ai，配置updated_at为2026-12-03 17:39:22，credential_present=true，未打印/保存key。只证明配置已更新，**没有发网络请求，不能说新key可用或供应商质量已通过**；金额上限/可核验计价或账户硬限额仍未收到，原剩余最多2次授权保留，不重新询问端点/发送许可。用户新消息作为供应商验收的环境更新继续处理，不替换完整目标。
+
+下一本地子步§1044已发现性能三个live入口硬编码缺失旧image digest，当前生产默认5.6.3已缓存；先保存真实红测，再复用原Runner链，不拉镜像/新部署数据库。当前性能仍在验证中，本节不抢先报绿。整体v4目标active，未把本冒烟场作为全系统完成。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E；§12.1–12.2、H05/H06/H11 | §1043；原§641–643 | 原smoke_controlled_worker_cli及正式Run/审批/SmokeRunner；无代码修改 | 当前5绿1805.78s；真强杀/两代回归/原结果与消息不变/对象和清理 | 其它模式E3、真实性能、供应商新key质量/费用条件、F实际发布 | 本节证据独立提交，ID见Git历史 |
