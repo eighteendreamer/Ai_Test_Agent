@@ -39501,3 +39501,37 @@ JUnit、6份`controlled-smoke-cli*.json`、回归原件与5份scoped-bucket-clea
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E；§12.1–12.2、H05/H06/H11 | §1043；原§641–643 | 原smoke_controlled_worker_cli及正式Run/审批/SmokeRunner；无代码修改 | 当前5绿1805.78s；真强杀/两代回归/原结果与消息不变/对象和清理 | 其它模式E3、真实性能、供应商新key质量/费用条件、F实际发布 | 本节证据独立提交，ID见Git历史 |
+
+## 1044. v4 E、§12–13：JMeter缓存版本根因修复与真实清理红灯（2026-12-03）
+
+先读三个live入口、生产`JMeterEngineAdapter`/Runner/Docker路径及已有`test_performance_jmeter_default_image_live`。三入口硬编码的旧ID `sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7`在本机不存在，而生产默认`alpine/jmeter:5.6.3`已缓存。真实目标红测1 failed／32.21s，失败于缺缓存断言，未拉镜像或创建JMeter。根因是fixture将历史本地ID误作固定版本契约；复用现有cached inspect机制→公共`cached_jmeter_adapter`选择生产默认并冻结当前本地ID，三个原Docker create加`--pull=never`。实际ID为`sha256:c928d710bf4d148d9662b6329c012931a878965df04b99f32b79952ca01cc530`。不改生产Runner、请求/报告/清理断言，不新增基础设施。
+
+首次修后长证据路径1 failed／60.75s，完整报告复制路径263字符（`wrong-status-originals/report/sbadmin2-1.0.7/bower_components/bootstrap/dist/fonts/glyphicons-halflings-regular.eot`）触发Windows FileNotFoundError；保留原件，不缩短文件名或修改系统配置，后续改用短pytest basetemp。该场两个自有执行容器均确认不存在。
+
+短路径三模块命令实际1 passed、1 failed／222.23s，`-x`使报告场尚未运行；无skip。响应/冒烟五变体通过，依赖场第7个正式receipt为failed/DockerCommandError：2026-12-03 17:51:32原`DockerManagementService.list_containers`执行`docker ps -a --no-trunc --format "{{json .}}"`返回1（非timeout）。原task=`task_cleanup_6b2c74b3cb3242ad9ade630fec782ca7`，目标=`a946a7b6c651d2ba440c2148b58991a2ecd0a94a3d87dd811b8cfae1c71a8186`。前6个receipt完成；随后原reconciliation精确查询目标不存在并释放quota，**没有改写原failed receipt，不称依赖场通过**。现有结构化日志只有operation/exit/reason，无stderr，当前无法证明daemon首因；45秒同命令只读采样80次、0失败，仅是另一窗口未复现，不是修复。不得简单重跑争取绿色。
+
+随后分别运行此前未跑报告场与固定版本ramp：报告1 passed／286.42s，真实JMeter/生产guard/ToolJob/PG/RustFS及独立API重启。normal completed/pass、SLA负例completed/fail、PG拒写partial且初无metric行；原恢复只补metrics、不新增engine。6次真实engine、6个completed cleanup receipt，最终3行metrics，1084个工件下载hash/大小核对，`replay_added_engines=0`与`pg_resume_added_engines=0`。固定5.6.3 ramp/smoke 1 passed／28.30s，network none、同执行容器loopback，1→2→3 VU（1/1/4秒）共3379样本，分段165/521/2693、错误0、状态200；吞吐165/521/673.25 samples/s，P50 4/3/3ms、P95 5/5/4ms、P99 7/6/6ms，smoke3样本200。仅有界引擎契约，不是生产容量/SLA；JMeter版本命令自身有plugin package scanning弃用WARN，pytest无warning。
+
+实际命令（Agent_Server、固定Agent Python；PG127.0.0.1:5432/QA_Agent，Redis6379/15，仅自有UUID fixture；`$evidence`指既有C盘enterprise-ai-qa-agent-20261201证据根）：
+
+```powershell
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:RUN_LIVE_JMETER_RESPONSE='1'; $env:RUN_LIVE_JMETER_DEPENDENCIES='1'; $env:RUN_LIVE_JMETER_REPORT='1'
+# 红测只选首模块，JUnit jmeter-cache-red-step1044.xml；首次长路径为jmeter-cached-default-current-step1044.xml。
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_performance_jmeter_live.py tests/test_performance_jmeter_dependencies_live.py tests/test_performance_jmeter_report_live.py -x -q -rs --tb=short --basetemp=C:/qa-1044-jmeter-final --junitxml=$evidence/jmeter-cached-default-short-step1044.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_performance_jmeter_report_live.py -x -q -rs --tb=short --basetemp=C:/qa-1044-jmeter-report --junitxml=$evidence/jmeter-report-cached-current-step1044.xml
+$env:RUN_LIVE_JMETER_563='1'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_image_runs_ramp_and_smoke_without_external_services -x -q -rs --tb=short --basetemp=C:/qa-1044-ramp-final --junitxml=$evidence/jmeter-default-ramp-current-step1044.xml
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_performance_jmeter_adapter.py tests/test_performance_jmeter_dependencies.py tests/test_performance_report_builder.py tests/test_performance_result_parser.py tests/test_performance_evidence_contract.py tests/test_performance_fixture_evidence.py::test_cleanup_wait_reports_actual_failure_without_turning_it_green tests/test_performance_fixture_evidence.py::test_failed_runtime_exports_original_allocations_and_cleanup_receipts -x -q -rs --tb=short --basetemp=C:/qa-1044-consumers --junitxml=$evidence/jmeter-cache-consumers-step1044.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m compileall -q tests/performance_live_fixture.py tests/test_performance_jmeter_live.py tests/test_performance_jmeter_dependencies_live.py tests/test_performance_jmeter_report_live.py
+```
+
+消费者54 passed／24.27s，无skip/deselect/warning；compileall及范围diff检查通过，ruff/mypy未安装未运行。不将不同命令和重叠场相加宣称全套通过。实际JUnit/readback为`jmeter-cache-verified-step1044.json`；依赖失败原件在`C:/qa-1044-jmeter-final/test_actual_jmeter_missing_dep0/evidence/`，含`report-valid-cleanup-receipts.json`与`postgres-finally.json`；只读probe JSONL位于C盘证据根。响应/依赖/报告分别5/7/6次create逐个确认pullnever、同缓存ID及目标均已不存在。复用bigdata-major服务，未重启/改配置、拉镜像、升级依赖、付费或访问外部业务目标；只是已授权的临时领域执行容器。
+
+本节修复缓存选择并同步质量门；清理原失败仍开放，下一步先补不泄露凭据的诊断证据，不削弱receipt契约或新增重试。供应商新key仅已读配置，费用依据未补，原最多2次剩余调用未使用；真实供应商E3、其它逐模式余项及F正式灰度/全局清点仍开放。完整goal继续active，当前工期仍为低可信本地2–4个有效工作日，供应商/发布条件另计。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E；§12.2、§13.1–13.4 | §1044 | performance_live_fixture及三个JMeter live入口；质量门同步 | 缓存红1→响应1绿/报告1绿/ramp1绿/消费者54绿；依赖1红保留 | Docker退出1首因；逐模式E3/供应商品质与F正式发布 | 本节独立提交，ID见Git历史 |

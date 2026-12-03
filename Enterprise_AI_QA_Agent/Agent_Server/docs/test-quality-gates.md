@@ -1956,3 +1956,9 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 ## v4 D/E、§12–13：AgentCase本机目标的服务端授权（§1029）
 
 `adapter_environment`从已保存父Session的resource_scope授予测试自有loopback目标，通过正式creator创建新Run，dispatch/HTTP必须携带原Session身份；不得改写旧Run或削弱生产私网规则。`test_missing_server_target_scope_keeps_loopback_unexecuted`检查无scope仍denied、无Job/审批/HTTP。原失败→新回归运行保留原结果的完整场、预算/快照/回执消费者及公开Outbox→RedisWorker场已分别通过。真实PG/MySQL/RustFS与受控模型/本机HTTP范围见实施记录，不外推独立进程、供应商或整体发布。
+
+## v4 E、§12–13：JMeter缓存版本与清理失败（§1044）
+
+三个JMeter live入口复用`performance_live_fixture.cached_jmeter_adapter()`：先inspect生产默认`alpine/jmeter:5.6.3`的已缓存ID，再按该ID运行；create强制`--pull=never`。缺缓存必须失败，不自动下载。Windows建议使用短的绝对`--basetemp`，保留完整报告文件名；本轮长路径263字符曾失败，证据不删除。
+
+当前分别实测：响应/冒烟1绿；报告/重启/拒写恢复1绿；固定5.6.3逐级1→2→3 VU及smoke 1绿；adapter/dependencies/report/parser/evidence与失败清理消费者54绿。依赖live测试仍为1红：第7个正式cleanup receipt因`docker ps -a --no-trunc --format "{{json .}}"`退出1而failed。后续原reconciliation确认目标不存在并释放quota，不将原failed receipt改写为completed。45秒只读80次同命令无失败，仅证明后续窗口未复现，首因仍未证实。完整命令、JUnit及边界见实施记录§1044；不以其它绿色代替本项验收，不外推容量/SLA或供应商质量。

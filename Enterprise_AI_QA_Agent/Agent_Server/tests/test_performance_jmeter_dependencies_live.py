@@ -14,7 +14,6 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.application.performance.perf_runner_service import PerfRunnerService
 from src.application.performance.engine_adapter import RunOptions
 from src.application.performance.perf_metrics_store import PerfMetricsStore
@@ -28,7 +27,7 @@ from src.runtime.docker_resource_manager import DockerResourceManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
 from test_performance_docker_measurement import write_json
-from performance_live_fixture import wait_cleanup_receipts
+from performance_live_fixture import cached_jmeter_adapter, wait_cleanup_receipts
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_JMETER_DEPENDENCIES") != "1",
     reason="actual cached JMeter, owned HTTP and isolated MySQL/PG/RustFS/Redis")]
@@ -104,6 +103,8 @@ async def test_actual_jmeter_missing_dependencies_do_not_send_requests(tmp_path)
 
     class Docker(DockerResourceManager):
         async def _command(self, args, *, timeout):
+            if args[0] == "create":
+                args = [args[0], "--pull=never", *args[1:]]
             result = await super()._command(args, timeout=timeout)
             commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
             write_json(evidence / "docker-commands.json", commands)
@@ -134,7 +135,7 @@ async def test_actual_jmeter_missing_dependencies_do_not_send_requests(tmp_path)
                 session = response.json()
                 docker = Docker(settings)
                 runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)
-                adapter = JMeterEngineAdapter(image="sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7")
+                adapter = cached_jmeter_adapter()
                 base = f"http://127.0.0.1:{port}"
 
                 async def save_originals(variant, execution_evidence):
