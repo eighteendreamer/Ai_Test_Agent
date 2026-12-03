@@ -39342,3 +39342,35 @@ $env:RUN_LIVE_RUSTFS_TESTS='1'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F/H12；§14、§17.2 | §1037 | 原四边界恢复；scoped_storage只增SDK边界诊断；新增真实HTTP断连回归 | 四格选择仅1绿1红、2未运行；诊断1红→1绿；原权限/multipart消费者8绿 | RustFS断连首因及其余恢复；D/E3真实供应商/模式与F发布/排空 | 本节诊断独立提交，ID见Git历史 |
+
+## 1038. v4 D/C、H09/H10：代码审查CLI取消账本消费同步与结算诊断（2026-12-03）
+
+续接§1036/§1037；后者已提交`47df8efbe`。先读v4 §12.2/§15、原execution/stream/recovery_followup CLI及隔离资源finally，再开启原RUN_LIVE_EXECUTION_CLI_TESTS，本地共享bigdata-major PG5432/QA_Agent、Redis6379/15、MySQL/RustFS，全部业务资源为自有UUID。§984将17项skip统称“真实环境缺口”的判断过宽：其中CLI只是未开该门，不能据skip认定服务不可用；供应商费用/质量门仍单独保留。
+
+原三模块`tests/test_code_review_execution_cli.py tests/test_code_review_stream_cli.py tests/test_code_review_recovery_followup_cli.py -x -q -rs --tb=short`，`code-review-cli-current-step1038.xml`实际 **8 passed、1 failed／1686.98s，无skip；余3项因-x未运行**。七个complete/asset_gap/after_asset/after_snapshot/final_transaction/projected/snapshot_second_loss与正常stream通过；interrupt实际`completed,unknown`，旧断言要求`completed,invoking`。
+
+根因查证：`32cf25fb9c`已在`FrameworkTaskControl`同一中断事务调用`mark_interrupted_invocations_in_transaction`，撤销owner前将其在途调用标成`unknown / execution_interrupted`；原`test_agent_task_dispatch`已严格核验该契约，代码审查及受限包装漏同步。不是生产模型结算退化，不把unknown改回invoking。参考位置→问题→采用：公共task control/原dispatch模型账本断言→CLI消费旧状态→同步两取消场及受限包装，同时新增中断前全ledger抓取；中断后首已完成call完全相同，第二call除了phase/outcome_code/settled_at以外所有原字段逐项相同，必须unknown/execution_interrupted、无usage/settled_response/response_observation，原2调用占位及未测Token预留不释放。原EOF、后缀未释放、Task/owner终止、不产生完成消息、对象hash与5个原件、终态重投不加调用、后续输入一次/旧账本不变断言保留；中断前仍精确要求invoking，没有放宽到多状态集合。
+
+原interrupt定向 **1 passed／152.40s**（`code-review-cancel-target-step1038.xml`）。随后完整stream/recovery_followup＋两个受限取消参数共7项选择，`code-review-cancel-final-consumers-step1038.xml`实际 **3 passed、1 failed／525.15s**：正常流、interrupt、queued_followup通过；interrupting_followup在首SSE 60秒期限前失败，后三项尚未运行。没有增加期限/重试。沿原Worker堆栈发现首模型响应已保存，而`complete→_write→FrameworkModelCallRecord`因`Settled model response differs from its original observation`拒绝；首SSE超时是后果，不是模型延迟结论。该错误合并了observed_at>settled_at和response_observation_id不匹配，fixture已清理，现有日志不能判定究竟哪项触发。
+
+复用只读`src.cli.runtime_clock_observations`45秒、.01秒间隔采样（PG/Redis同端口，不改时钟/服务）：3451样本，4项超过100ms观测余量的服务端前跳（两次跳变各涉及Redis/PG），最大PG区间约3.988秒而宿主请求区间约15ms；PG负步数0。因此存在当时另一个窗口的时间异常，**不证明本次结算失败源于倒退，也不能据此改时间戳/删校验**。原JSONL/summary/stdout/stderr为`review-settlement-clock-step1038.*`。
+
+诊断TDD：新`test_framework_model_settlement_diagnostics.py`以原两拒绝谓词构造精确反例，先 **2 failed、1 passed／14.71s**（`model-settlement-diagnostic-red-step1038.xml`）；原schema仅将合并错误拆为“time precedes”与“identity differs”，同时间合法边界仍接受，两个拒绝条件原样保留；不新增格式/字段/配置，不改现有时间或身份。真实PG模型证据/预算/ledger与新诊断消费者 **74 passed／88.35s、无skip/deselect/warning**（`model-settlement-diagnostic-consumers-step1038.xml`）。错误文本在现有结构化失败日志/异常中可检索，无正文/凭据。
+
+带细分诊断后只运行此前失败/未运行的direct两个node：interrupting_followup＋整个recovery_followup模块，**2 passed／833.53s、无skip/deselect/warning**（`code-review-remaining-with-diagnostics-step1038.xml`），本次未触发模型结算拒绝，不称其根因已修复。三项前序绿色在最终诊断前运行，但其生产行为谓词相同；七项恢复只在本轮原组执行，未将有重叠target/consumer计数相加。受限包装两个取消参数已成对同步，实际完整独立环境验收下一步运行，不凭direct绿代替。
+
+命令均在Agent_Server、固定Agent Python，证据根为既有C盘enterprise-ai-qa-agent-20261201；相关命令：
+
+```powershell
+# 现有bigdata-major；RUN_LIVE_EXECUTION_CLI_TESTS=1，QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/15
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_code_review_execution_cli.py tests/test_code_review_stream_cli.py tests/test_code_review_recovery_followup_cli.py -x -q -rs --tb=short --basetemp=<C盘>/code-review-cli-current-step1038 --junitxml=<C盘>/code-review-cli-current-step1038.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_model_settlement_diagnostics.py tests/test_framework_model_evidence.py tests/test_framework_model_budget_projection.py tests/test_framework_model_calls.py -x -q -rs --tb=short --basetemp=<C盘>/model-settlement-diagnostic-consumers-step1038 --junitxml=<C盘>/model-settlement-diagnostic-consumers-step1038.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest 'tests/test_code_review_stream_cli.py::test_code_review_provider_prefix_is_persisted_and_replayed_before_completion[interrupting_followup]' tests/test_code_review_recovery_followup_cli.py -x -q -rs --tb=short --basetemp=<C盘>/code-review-remaining-with-diagnostics-step1038 --junitxml=<C盘>/code-review-remaining-with-diagnostics-step1038.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m compileall -q src/schemas/framework_model_call.py tests/test_framework_model_settlement_diagnostics.py tests/test_code_review_stream_cli.py tests/test_restricted_code_review_stream_cli.py
+```
+
+compileall/diff检查已通过，旧断言/错误引用全局核对；独立ruff/mypy未安装未运行。证据是实际生产main/API、独立CLI、官方SDK及PG/MySQL/Redis/RustFS；provider为受控loopback，不是审查独立发现质量/真实供应商。没有付费请求、外部业务目标、生产路由或共享配置变更；内存低时不关闭其它应用/放宽时限。恢复矩阵的后3项另在§1039追加，不把其进行中结果写成通过。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/C；§6.2、§11–13/H09/H10 | §1038 | 原CLI取消ledger消费/受限包装同步；原schema拒绝原因拆分及测试 | 原8绿1红；取消target1绿；消费者3绿1红；诊断2红→74绿；剩余direct2绿 | 两受限取消场；原结算失败首因仍未证实；供应商品质与F恢复/发布 | 本节独立提交，ID见Git历史 |

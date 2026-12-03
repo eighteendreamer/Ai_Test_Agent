@@ -1,3 +1,9 @@
+## v4 D/C、H09/H10：代码审查中断账本（§1038）
+
+`test_code_review_stream_cli.py`与受限包装共用公共`FrameworkTaskControl`契约：首增量时`completed + invoking`，中断事务后必须`completed + unknown`，未知调用为`execution_interrupted`，只允许phase/outcome_code/settled_at变化；原已完成调用、身份/请求/观察与Token预留保持不变。EOF、未释放后缀、5个原对象、重投不重发及后续输入一次仍必跑。受限包装需另跑，不用direct绿色代替。
+
+模型结算仍拒绝结算早于原观察及原观察身份不匹配；错误原因分开显示，不能钳制时间或删除校验。§1038记录原失败、只读时钟采样与当前74项消费者。受控provider证明链路，不构成供应商品质通过。
+
 ## v4 A2-2、§10.1：真实浏览器个人裁决（§1036）
 
 `test_framework_operator_browser.py`复用原未知POST响应丢失强杀样本，生产工作台经真实Vite proxy/loopback HTTP/中央个人鉴权/原Session裁决API提交一次，随后运行原重投、篡改、恢复和POST不重发断言。禁止浏览器API响应mock、Pinia状态注入；模型受控。1440/1024/768三视口卡片不越界；无效凭据不回退共享身份、只读个人不能裁决、确认前按钮禁用、凭据不入浏览器存储，页面读取服务器观察摘要。冷启动先等待固定Vue Router的isReady，再挂载可创建Session的App；原URL不得先创建无关会话。人工裁决记录与仍待图恢复的阶段分别显示，原观察始终非权威。

@@ -278,9 +278,11 @@ class FrameworkModelCallRecord(_ModelCallValue):
             or self.outcome_code is not None or len(matches) != 1):
             raise ValueError("Settled model response requires its completed attempt and unique observation")
         selected = matches[0]
-        if (selected.observed_at > self.settled_at or self.settled_response_id != response_observation_id(
-            self.binding_id, self.intent.attempt_id, selected.response_kind, selected.response.sha256)):
-            raise ValueError("Settled model response differs from its original observation")
+        if selected.observed_at > self.settled_at:
+            raise ValueError("Settled model response time precedes its original observation")
+        if self.settled_response_id != response_observation_id(
+            self.binding_id, self.intent.attempt_id, selected.response_kind, selected.response.sha256):
+            raise ValueError("Settled model response identity differs from its original observation")
         return self
 
     @model_validator(mode="after")

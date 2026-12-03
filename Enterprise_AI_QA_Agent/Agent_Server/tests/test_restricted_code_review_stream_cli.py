@@ -70,7 +70,7 @@ async def test_independent_stream_control_preserves_original_protocol_under_rest
             assert evidence["first_delta"]["payload"]["delta"] == streaming.FIRST
             if interrupted:
                 assert evidence["provider_connection_closed"] and not evidence["provider_suffix_released"]
-                assert evidence["model_phases"] == ["completed", "invoking"]
+                assert evidence["model_phases"] == ["completed", "unknown"]
                 assert evidence["terminal_replay_additional_calls"] == 0
             else:
                 assert sorted(evidence["model_phases_at_first_delta"]) == ["completed", "invoking"]
@@ -84,7 +84,7 @@ async def test_independent_stream_control_preserves_original_protocol_under_rest
                 future = json.loads((tmp_path / "review-followup-evidence.json").read_bytes())
                 assert future["current_input_count"] == 1 and future["model_calls"] == 4
                 assert future["original_binding"] != future["future_binding"]
-                assert future["original_phases"] == (["completed", "invoking"] if interrupted
+                assert future["original_phases"] == (["completed", "unknown"] if interrupted
                     else ["completed", "completed"])
                 assert len(future["future_ledger"]) == 2
                 assert all(row["phase"] == "completed" for row in future["future_ledger"])

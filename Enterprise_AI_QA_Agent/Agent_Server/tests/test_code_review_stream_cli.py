@@ -19,8 +19,10 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.postgres_runtime_owner import runtime_owner_table
+from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.model_config import ModelCapabilitiesOverride
+from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.settings import ModelConfigUpdateRequest
 from tests import test_framework_chat_models as providers
 from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, free_port, isolated_runtime, wait_api
@@ -270,9 +272,10 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                             persisted = await get(f"/sessions/{session['id']}/events/history?limit=500")
                             assert first_delta == next(row for row in persisted if row["id"] == first_delta["id"])
                             with postgres_connect(settings) as conn, conn.cursor() as cur:
-                                cur.execute(f"SELECT record->>'phase' AS phase FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s",
+                                cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",
                                     (task["runtime_binding"]["binding_id"],))
-                                phases = [row["phase"] for row in cur.fetchall()]
+                                inflight_ledger = [row["record"] for row in cur.fetchall()]
+                                phases = [row["phase"] for row in inflight_ledger]
                             assert sorted(phases) == ["completed", "invoking"]
                             if control in {"queued_followup", "interrupting_followup"}:
                                 timing["followup_started"] = monotonic()
@@ -322,7 +325,20 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                                         (queue.stream, task["id"]))
                                     delivery = cur.fetchone()["payload"]
                                 assert saved_task == {"status": "interrupted", "attempt_no": 1, "interrupt_requested": True}
-                                assert [row["phase"] for row in ledger] == ["completed", "invoking"], "Cancellation must preserve the unresolved physical call"
+                                assert [row["phase"] for row in ledger] == ["completed", "unknown"]
+                                assert ledger[0] == inflight_ledger[0], "Interrupt changed the completed physical call"
+                                interrupted_call = FrameworkModelCallRecord.model_validate(ledger[1])
+                                assert interrupted_call.outcome_code == "execution_interrupted"
+                                assert interrupted_call.settled_at is not None
+                                assert interrupted_call.usage is None and interrupted_call.settled_response_id is None
+                                assert interrupted_call.response_observations == []
+                                settlement_fields = {"phase", "outcome_code", "settled_at"}
+                                assert {key: value for key, value in ledger[1].items() if key not in settlement_fields} == {
+                                    key: value for key, value in inflight_ledger[1].items() if key not in settlement_fields}
+                                budget = await PostgresFrameworkModelCalls(settings).snapshot(
+                                    RuntimeBinding.model_validate(task["runtime_binding"]))
+                                assert budget.reserved_calls == 2 and budget.unknown_calls == 1
+                                assert budget.charged_tokens == budget.actual_tokens + interrupted_call.intent.reserved_tokens
                                 verified = {}
                                 for row in ledger:
                                     call = FrameworkModelCallRecord.model_validate(row)
