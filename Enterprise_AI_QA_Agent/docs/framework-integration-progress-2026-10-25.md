@@ -39606,3 +39606,15 @@ $env:QA_REVIEW_MODEL_KEY='grok-4.7'; $env:QA_REVIEW_MODEL_CONFIG_SHA256='ea63f80
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E；§6.2、§12.2、§13.4、§17.3 | §1047 | `max_calls_per_case`贯穿原质量入口；契约测试 | 本地7绿1skip；真实供应商1红235.04s；实际2/2 HTTP，预算拒绝第三次，Session interrupted | 供应商质量门永久保留失败；其它模式E3、F灰度/回滚/全系统剩余项 | 本节独立提交，ID见Git历史 |
+
+## 1048. v4 P0/C、§8.3/§10.1/§13.3：当前源码原生 messages 六参数恢复矩阵复验（2026-12-04）
+
+承接§54消息顺序根因修复与§1030当前审批暂停恢复实现，读取`test_framework_approval_recovery.py`及当前`framework_application_projection`/`postgres_session_store`改动，选择同一正式测试的6个参数：approved/denied × 原生终态后强杀阶段（none、reconcile_before_commit、reconcile_after_commit）。严格比较原生`messages`、state/snapshot、工具调用配对、审批决定、模型对象和恢复后终态；没有忽略messages、没有修改租约期限或恢复权限。
+
+首次六参数命令中第一个通过，第二个在控制门20秒内未收到Worker进入信号（Worker当时仍alive），pytest **1 passed、1 failed／104.82s**；失败堆栈在`wait_gate` Redis BLPOP超时，无业务messages差异或产品断言证据，临时目录被fixture清理，保留JUnit`p0-messages-all-step1048.xml`。同参数单独重跑 **1 passed／52.45s**；随后完整六参数重跑 **6 passed／236.72s，无failure/error/skip/deselect**，JUnit=`p0-messages-all-retry-step1048.xml`。另有最强`approved-after_native-reconcile_after_commit`单例 **1 passed／41.61s**，JUnit=`p0-messages-current-step1048.xml`。
+
+实际范围为固定Agent Python、现有bigdata-major PostgreSQL/Redis及独立Worker/官方LangGraph saver；模型／工具为原受控测试provider，不是供应商质量。当前P0原生messages严格恢复矩阵在这6个参数上已复验通过；共享时钟自然失租首因、其它H03/H07窗口、真实供应商（§1047已用完调用且质量失败）、其它模式E3及F发布仍开放。没有拉镜像、重启/改共享配置、付费请求或外部目标。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/C；§8.3、§10.1、§13.3、H05/H07/H11 | §1048 | 当前审批恢复／严格native terminal比较；本节无代码修改 | 首次1绿1环境门红→单例绿→完整6绿236.72s | P0其它故障窗口、供应商质量失败、其它E3模式与F发布 | 本节独立提交，ID见Git历史 |
