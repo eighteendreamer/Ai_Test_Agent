@@ -39666,3 +39666,19 @@ $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§6.3、§11、§13.3 H10 | §1051 | 既有取消/暂停/stream/activity消费者；本节无源码改动 | 99 passed、1 skip、1 warning／56.95s | 专用PG stream fixture、H07压力、D/E/F及发布门 | 本节独立提交，ID见Git历史 |
+
+## 1052. v4 C、§11/§13.3：补齐 PostgreSQL stream coalesced facts 参数（2026-12-04）
+
+§1051唯一skip来自`stores`参数化fixture的memory分支；按项目规则不删除历史skip，单独运行其真实PG参数：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest 'tests/test_assistant_stream_persistence.py::test_postgres_and_redis_publish_the_same_coalesced_facts[postgres]' -x -q -rs --tb=short --basetemp=C:/qa-1051-stream-pg --junitxml=$evidence/stream-pg-specific-step1051.xml
+```
+
+实际 **1 passed／13.72s，1 warning**（固定Starlette AnyIO弃用别名）。专用PG表与Redis热存储的coalesced facts逐项一致，fixture清理自有表/键；这关闭了§1051唯一PG专用参数，但不把原99+1机械改写成无skip单次命令，也不证明真实供应商流式、H07压力或D/E/F发布门。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§11、§13.3 H10 | §1052 | 既有PG/Redis stream persistence消费者；本节无源码改动 | PG参数1 passed／13.72s，1 warning；§1051原skip保留 | H07压力、真实供应商流式、D/E/F及发布门 | 本节独立提交，ID见Git历史 |
