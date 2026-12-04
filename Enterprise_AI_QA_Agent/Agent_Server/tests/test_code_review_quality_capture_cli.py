@@ -89,6 +89,7 @@ async def execute_frozen_review_case(
     tmp_path, current_source_release, *, case_index, model_payload, capture_kind,
     provider_scope, before_worker=None, validate_capture=None,
     review_content="Read the frozen file and review only its two catalogued sampling contracts.",
+    max_calls_per_case=4,
 ):
     """Use the original isolated API/Worker and read-only capture path.
 
@@ -134,7 +135,8 @@ async def execute_frozen_review_case(
                 settings.deep_agents.release_store = release_store
                 settings.deep_agents.release_reference = reference_path
                 settings.deep_agents.message_submission_policy = FrameworkMessageSubmissionPolicy(
-                    checkpoint_namespace='quality-cli:v2', max_calls=4, max_tokens=1_000_000, deadline_seconds=300)
+                    checkpoint_namespace='quality-cli:v2', max_calls=max_calls_per_case,
+                    max_tokens=1_000_000, deadline_seconds=300)
                 settings.orchestration.agent_task_v2_stream = 'qa:test:' + uuid4().hex + ':quality:v2'
                 settings.orchestration.agent_task_v2_consumer_group = 'quality-' + uuid4().hex[:16]
                 models = MySQLModelConfigStore(settings)

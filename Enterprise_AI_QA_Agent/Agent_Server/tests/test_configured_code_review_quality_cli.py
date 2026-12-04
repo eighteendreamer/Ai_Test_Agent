@@ -74,7 +74,7 @@ def prepare_configured_review_model(record, *, expected_sha256):
 
 
 async def execute_configured_review_case(tmp_path, release, *, case_index, record,
-    expected_sha256, capture_kind):
+    expected_sha256, capture_kind, max_calls_per_case=4):
     payload, execution_sha, declaration = prepare_configured_review_model(record,
         expected_sha256=expected_sha256)
     (tmp_path / "configured-review-declaration.json").write_text(
@@ -83,12 +83,14 @@ async def execute_configured_review_case(tmp_path, release, *, case_index, recor
     def validate_capture(capture):
         assert capture["configuration"]["model_config_sha256"] == execution_sha
         measured = capture["measurements"]
-        assert measured["model_calls"] is not None and 1 <= measured["model_calls"] <= 4
+        assert measured["model_calls"] is not None and 1 <= measured["model_calls"] <= max_calls_per_case
         assert measured["input_tokens"] is not None and measured["output_tokens"] is not None
 
+    declaration["max_calls_per_case"] = max_calls_per_case
     return await quality.execute_frozen_review_case(tmp_path, release, case_index=case_index,
         model_payload=payload, capture_kind=capture_kind, provider_scope=declaration["scope"],
-        review_content=REVIEW_CONTENT, validate_capture=validate_capture)
+        review_content=REVIEW_CONTENT, validate_capture=validate_capture,
+        max_calls_per_case=max_calls_per_case)
 
 
 @pytest.mark.asyncio
@@ -101,8 +103,11 @@ async def test_selected_configuration_produces_committed_review_capture(
 ):
     key = os.environ["QA_REVIEW_MODEL_KEY"]
     expected = os.environ["QA_REVIEW_MODEL_CONFIG_SHA256"]
+    max_calls = int(os.getenv("QA_REVIEW_MAX_CALLS_PER_CASE", "4"))
+    assert 1 <= max_calls <= 4
     # SELECT only. No shared initialize, activation, edits, or connection test.
     record = MySQLModelConfigStore(get_settings()).get_by_name(key)
     assert record.key == key
     await execute_configured_review_case(tmp_path, current_source_release, case_index=case_index,
-        record=record, expected_sha256=expected, capture_kind="external_capture")
+        record=record, expected_sha256=expected, capture_kind="external_capture",
+        max_calls_per_case=max_calls)

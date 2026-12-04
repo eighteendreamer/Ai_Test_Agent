@@ -39581,3 +39581,28 @@ TDD：新增`test_finalization_event_collection_writes_one_receipt_inside_origin
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E；§10.1–10.2、§12.1–12.2、H05/H06/H07 | §1046 | `postgres_session_store`事务内事件源复用、`record_application_commit`源参数、严格单次receipt回归 | TDD红1→52绿+暂停7绿；503红→当前1绿693.26s；仍有3次锁争用日志但无失租 | HTTP200/settlement窗口当前复验、其它模式E3、真实供应商、F发布与全系统剩余项 | 本节独立提交，ID见Git历史 |
+
+## 1047. v4 D/E、§6.2/§12–13/§17.3：供应商剩余调用硬封顶与新Key质量门失败（2026-12-04）
+
+本节先在本地契约层补齐“剩余调用”边界：原`execute_frozen_review_case`默认4次保持兼容；新增显式`max_calls_per_case`并传入`FrameworkMessageSubmissionPolicy.max_calls`，配置供应商入口读取`QA_REVIEW_MAX_CALLS_PER_CASE`且限制1–4。新契约测试验证调用上限2会完整传到原质量链路；本地配置选择／loopback消费者实际 **7 passed、1 skipped／25.27s**，skip是loopback场未开启本地门，不计全绿。编译检查随后通过。
+
+用户已确认新Key及“无上限”费用答复；原端点授权仍最多8次，前6次历史调用已消耗，因此本节只执行固定历史`sample-boundary-before`一例、最多2次请求，未运行第二例、未重试、未切换端点／模型。使用当前只读配置指纹`ea63f80f…bc5b6`、原grok-4.7/api.layso.ai配置；未输出Key，未修改共享MySQL配置。
+
+真实命令（Agent_Server、固定Agent Python、bigdata-major现有PG/MySQL/Redis/RustFS，自有UUID数据和Redis DB14）：
+
+```powershell
+$env:RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS='1'; $env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/14'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/14'
+$env:QA_REVIEW_MODEL_KEY='grok-4.7'; $env:QA_REVIEW_MODEL_CONFIG_SHA256='ea63f80fd89f77061e7d8b2582f34ed3e9047c1f63d8f29f216a682fba8bc5b6'; $env:QA_REVIEW_MAX_CALLS_PER_CASE='2'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest 'tests/test_configured_code_review_quality_cli.py::test_selected_configuration_produces_committed_review_capture[0]' -x -q -rs --tb=short --basetemp=C:/qa-1047-supplier --junitxml=$evidence/configured-quality-supplier-step1047.xml
+```
+
+实际 **1 failed／235.04s**，没有skip/deselect；证据在`C:/qa-1047-supplier/test_selected_configuration_pr0/`。端点两次HTTP均返回200并写入原wire/request/response对象（日志`framework_model_request_started=2`、`model_http_response_received=2`、`framework_model_response_observed=2`）；第二次之后第三个图内模型调用被本地根预算正确拒绝为`FrameworkModelBudgetExceeded: calls`，Session终态`interrupted`，没有capture或评分报告。原测试自有8个模型对象和PG/Redis/RustFS清理材料保留，`quality-cli-evidence.json`明确无成功capture。不能把HTTP200、Key可用或本地请求计数当作结构化质量通过。
+
+本节确认：供应商E3质量门仍未通过，剩余授权调用数为0；不再向api.layso.ai发请求，不使用Markdown解析、抬预算或fallback伪造结构化结果。其他本地模式与F发布验收继续推进，完整goal保持active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E；§6.2、§12.2、§13.4、§17.3 | §1047 | `max_calls_per_case`贯穿原质量入口；契约测试 | 本地7绿1skip；真实供应商1红235.04s；实际2/2 HTTP，预算拒绝第三次，Session interrupted | 供应商质量门永久保留失败；其它模式E3、F灰度/回滚/全系统剩余项 | 本节独立提交，ID见Git历史 |

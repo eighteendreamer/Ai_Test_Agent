@@ -85,6 +85,27 @@ def test_credential_refresh_is_outside_fixed_model_call_acceptance():
         configured().prepare_configured_review_model(record, expected_sha256=model_config_fingerprint(record))
 
 
+@pytest.mark.asyncio
+async def test_configured_execution_propagates_explicit_remaining_call_cap(tmp_path, monkeypatch):
+    module = configured()
+    record = source_model()
+    calls = []
+
+    async def shared(directory, release, **kwargs):
+        calls.append(kwargs)
+        assert kwargs["max_calls_per_case"] == 2
+        capped = ModelConfigRecord.model_validate({**record.model_dump(), "max_output_tokens": 2048})
+        capture = {"configuration": {"model_config_sha256": model_config_fingerprint(capped)},
+            "measurements": {"model_calls": 2, "input_tokens": 14, "output_tokens": 6}}
+        kwargs["validate_capture"](capture)
+        return capture
+
+    monkeypatch.setattr(module.quality, "execute_frozen_review_case", shared)
+    await module.execute_configured_review_case(tmp_path, (), case_index=0, record=record,
+        expected_sha256=model_config_fingerprint(record), capture_kind="external_capture", max_calls_per_case=2)
+    assert len(calls) == 1
+
+
 def test_incompatible_capped_reasoning_reports_no_credential_values():
     record = source_model(provider="anthropic", transport="anthropic_messages",
         request_profile=ModelRequestProfile(reasoning_style="budget",
