@@ -39650,3 +39650,19 @@ $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/C；§4–6、§9、§13.3 H08/H09/H11 | §1050 | 既有上下文/transcript/model policy/calls；本节无源码改动 | 146 passed／80.67s，无skip | C其它故障窗口、D/E未完成模式、供应商失败、F发布门 | 本节独立提交，ID见Git历史 |
+
+## 1051. v4 C、§6.3/§11/§13.3：取消、暂停、流式与 Worker activity 当前复验（2026-12-04）
+
+承接§1026，复用现有 AgentLoop／RuntimeControl／Session stream／Worker activity 唯一链路；本节无源码改动，不新增取消分支或调度层。实际命令启用PG/Redis live门并连接bigdata-major现有服务：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_agent_loop_pause.py tests/test_runtime_interrupt_tool_calls.py tests/test_framework_assistant_stream.py tests/test_assistant_stream_persistence.py tests/test_framework_worker_activity.py -x -q -rs --tb=short --basetemp=C:/qa-1051-c --junitxml=$evidence/c-public-fault-stream-current-step1051.xml
+```
+
+实际 **99 passed、1 skipped、1 warning／56.95s**。warning为固定Starlette AnyIO弃用别名；skip为`test_assistant_stream_persistence.py:346`显式要求专用PostgreSQL fixture与live Redis，本轮没有把skip算通过。其余覆盖用户取消、暂停边界、流式事件持久化、工具调用中断和Worker activity journal。此前§1026已单独验证PG专用参数1 passed；本节保留当前整组skip事实，不扩大为全C/H10或真实供应商流式通过。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§6.3、§11、§13.3 H10 | §1051 | 既有取消/暂停/stream/activity消费者；本节无源码改动 | 99 passed、1 skip、1 warning／56.95s | 专用PG stream fixture、H07压力、D/E/F及发布门 | 本节独立提交，ID见Git历史 |
