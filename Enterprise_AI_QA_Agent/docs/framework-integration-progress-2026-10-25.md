@@ -39682,3 +39682,19 @@ $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§11、§13.3 H10 | §1052 | 既有PG/Redis stream persistence消费者；本节无源码改动 | PG参数1 passed／13.72s，1 warning；§1051原skip保留 | H07压力、真实供应商流式、D/E/F及发布门 | 本节独立提交，ID见Git历史 |
+
+## 1053. v4 E/F、§13–15：release binding 与 submission loading 真实存储消费者复验（2026-12-04）
+
+先前未设live门的诊断命令实际 **46 passed、73 skipped／537.84s**，skip均由真实PG/Redis门触发，不能作为完整消费者结果；该JUnit与skip事实保留。随后启用正确`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，复跑同一`test_framework_release_binding.py`与`test_framework_submission_loading.py`：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_release_binding.py tests/test_framework_submission_loading.py -x -q -rs --tb=short --basetemp=C:/qa-1053-release-live --junitxml=$evidence/release-binding-submission-live-step1053.xml
+```
+
+当前源码实际 **119 passed／4245.64s（1:10:45），无failure/error/skip/deselect**。证据覆盖不可变release archive／能力与格式清单、提交加载、旧读者兼容、PG/Redis真实资源和边界拒绝；没有真实供应商请求、没有拉镜像或改共享服务。该子步关闭当前制品绑定／submission loading消费者出口，不等于F双制品部署、跨主机滚动、生产灰度/回滚或全系统发布门。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F；§13–15、H11/H12 | §1053 | 既有release binding/submission loading；本节无源码改动 | live门正确后119 passed／4245.64s，无skip | 双制品部署/回滚/排空、其它E3模式、供应商失败、生产发布 | 本节独立提交，ID见Git历史 |

@@ -1977,6 +1977,8 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 §1052已单独运行该 fixture 的 `[postgres]` 参数：**1 passed／13.72s，1 warning**，PG持久事件与Redis hot facts一致；§1051原始memory skip仍保留，不改写历史JUnit。
 
+§1053 release binding/submission loading 在正确PG/Redis live门下 **119 passed／4245.64s，无skip**；未设门的46绿73skip仅作环境诊断，不可计作完整E/F消费者通过。
+
 ## v4 C/E、§10–13：最终收尾事件源复用与兼容性租约回归（§1046）
 
 最终 Session 投影现在复用已有事务内事件集合 writer：原事件逐项校验、单次 receipt、末尾 owner／turn／RunItem fence 保持；同一事务不再因每个 event 重新锁定完整审批历史。真实目标红测先捕获到 3 次 receipt 写入，修复后目标测试保留单次写入证据。受影响事件批量／最终收尾／正式用例／审批最终收尾 **52 passed／240.77s**，暂停三场 **7 passed／120.76s**；未设 live 门的前置命令 **1 passed／51 skipped** 单独保留，不计入绿。
