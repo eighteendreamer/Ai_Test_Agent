@@ -39618,3 +39618,19 @@ $env:QA_REVIEW_MODEL_KEY='grok-4.7'; $env:QA_REVIEW_MODEL_CONFIG_SHA256='ea63f80
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/C；§8.3、§10.1、§13.3、H05/H07/H11 | §1048 | 当前审批恢复／严格native terminal比较；本节无代码修改 | 首次1绿1环境门红→单例绿→完整6绿236.72s | P0其它故障窗口、供应商质量失败、其它E3模式与F发布 | 本节独立提交，ID见Git历史 |
+
+## 1049. v4 A3/B、§6/§9/§11/§15：Memory 与资源清理当前源码复验（2026-12-04）
+
+承接§1025及当前`b72bc7cf3`投影事务改动，复用已有生产 Memory／资源清理模块和原断言，不启动 RediSearch、外部 Runner 或新增容器。实际命令在Agent_Server、固定Agent Python，启用`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，连接bigdata-major现有PG/Redis，fixture只使用自有UUID数据：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_turn_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_resource_cleanup_result_commit.py tests/test_resource_cleanup_worker.py tests/test_agent_loop_pause.py -x -q -rs --tb=short --basetemp=C:/qa-1049-a3 --junitxml=$evidence/a3-memory-resource-current-step1049.xml
+```
+
+实际 **111 passed／24.72s，无failure/error/skip/deselect**。覆盖 Memory 请求／计划／执行回执、资源清理 receipt/CAS/未知外部效果、失败不重执行、暂停时资源释放及应用提交边界；没有调用真实供应商、没有新镜像/容器、没有改共享配置或时钟。RediSearch DB0、真实外部 Runner、A3其它资源长时/并发仍不是本节结论；完整A3/B/C/D/E/F与发布门继续开放。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/B；§6、§9、§11、§15、H06/H11 | §1049 | 既有Memory/资源清理/暂停消费者；本节无代码修改 | 111 passed／24.72s，无skip | RediSearch/外部Runner与其它A3资源、B/C/D/E/F及发布 | 本节独立提交，ID见Git历史 |

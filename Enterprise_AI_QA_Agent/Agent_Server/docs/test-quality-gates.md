@@ -1969,6 +1969,8 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 §1048当前源码复验了原生消息严格恢复矩阵：approved/denied × none、reconcile_before_commit、reconcile_after_commit 六参数 **6 passed／236.72s**；首次一项控制门超时后单独重跑和完整重跑均通过。messages、state、snapshot、native/tool 配对及终态断言保持严格，不得在后续回归中忽略 messages 或把控制门超时算成业务通过。
 
+§1049复验A3 Memory／资源清理当前消费者 **111 passed／24.72s，无skip**；覆盖回执、未知外部效果、失败重投保护和暂停资源释放。该命令不证明RediSearch DB0、外部Runner或A3总体长时/并发能力。
+
 ## v4 C/E、§10–13：最终收尾事件源复用与兼容性租约回归（§1046）
 
 最终 Session 投影现在复用已有事务内事件集合 writer：原事件逐项校验、单次 receipt、末尾 owner／turn／RunItem fence 保持；同一事务不再因每个 event 重新锁定完整审批历史。真实目标红测先捕获到 3 次 receipt 写入，修复后目标测试保留单次写入证据。受影响事件批量／最终收尾／正式用例／审批最终收尾 **52 passed／240.77s**，暂停三场 **7 passed／120.76s**；未设 live 门的前置命令 **1 passed／51 skipped** 单独保留，不计入绿。
