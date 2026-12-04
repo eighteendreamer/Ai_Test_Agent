@@ -39634,3 +39634,19 @@ $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/B；§6、§9、§11、§15、H06/H11 | §1049 | 既有Memory/资源清理/暂停消费者；本节无代码修改 | 111 passed／24.72s，无skip | RediSearch/外部Runner与其它A3资源、B/C/D/E/F及发布 | 本节独立提交，ID见Git历史 |
+
+## 1050. v4 B/C、§4–6/§9/§13：上下文、transcript 与模型预算当前源码复验（2026-12-04）
+
+承接§1001、§1025及当前最终投影事务复用改动，复用原`test_framework_turn_context.py`、`test_framework_context_transcript.py`、`test_framework_model_policy.py`、`test_framework_model_calls.py`，不修改PromptAssembly、transcript发布或预算规则。实际命令启用PG/Redis live门，连接bigdata-major现有服务，测试数据按原fixture隔离：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_model_policy.py tests/test_framework_model_calls.py -x -q -rs --tb=short --basetemp=C:/qa-1050-b --junitxml=$evidence/b-context-consumers-current-step1050.xml
+```
+
+实际 **146 passed／80.67s，无failure/error/skip/deselect**。覆盖跨Turn原生transcript、legacy夹层消息、当前输入一次性装配、发布保护、隐私边界、模型请求参数、根预算／物理调用账本及并行分支预算；provider为受控本地测试实现，不代表真实供应商或容量。没有新镜像、共享配置变更、外部目标或付费请求。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/C；§4–6、§9、§13.3 H08/H09/H11 | §1050 | 既有上下文/transcript/model policy/calls；本节无源码改动 | 146 passed／80.67s，无skip | C其它故障窗口、D/E未完成模式、供应商失败、F发布门 | 本节独立提交，ID见Git历史 |
