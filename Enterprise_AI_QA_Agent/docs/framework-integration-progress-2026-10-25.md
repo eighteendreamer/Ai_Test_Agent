@@ -40268,3 +40268,48 @@ TDD历史均保留在私有证据根：
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§10.1/H11 | §1072 | 新pending message只读关联、原native read时间/前缀、共用前缀校验、新5测试；无准入/调用入口 | 新行为红、异常类型红、I/O后真实PG漂移红→最终126绿222.43s；compile/diff通过 | 原message_recover版本/准入/claim/原图续跑/统一投影及独立强杀，全部原D/E/F出口 | 本节独立提交，ID见Git历史 |
+
+## 1073. v4 C、§10.1/H07/H11：同连接最新原生待办复核与迟到写入拒绝（2026-12-05）
+
+§1072只读关联仍不能供后续准入直接信任先前Python对象。继续前检查native_terminal同连接原件读取、SQLAlchemyCursor.postgres_driver_connection、BoundPostgresReader物理namespace映射、native_graph_schema及固定SDK的checkpoint/writes表定义；本步将其同连接作用域提取复用，补当前头/tasks/pending writes事务内复核并让§1072读取入口实际消费。没有新增Task调度或普通消息恢复执行分支。
+
+参考位置→问题→采用：①native_terminal.read_native_terminal_original→新pending分支不能复制连接/事务实现→提取native_source_graph，原terminal调用同一helper，原受控图冻结输入marker/终态/messages核对保持；②SQLAlchemyCursor.postgres_driver_connection（sqlalchemy_runtime.py）→SDK不可用第二条连接丢掉调用者的未提交事实/锁范围→沿原driver_connection＋begin_nested借出同一连接，不commit/rollback外层；③BoundPostgresReader→schema/thread/物理namespace必须仍受原source限制→同source-only saver，不setup/pool/owner；④固定LangGraph1.2.12 latest pending-write语义→不能历史checkpoint获取继续权→只读最新头，显式ID作预期值，原同步/异步读取共用_pending_config/_pending_read的完整物化规则。
+
+新增read_native_pending_original重解析schema-1 proof，核对原binding/thread/root，使用调用者事务中的官方get_state(latest)/get_tuple重算全部原件、snapshot/tasks/错误/interrupt和pending writes摘要、计数、next及serializer；任一差异拒绝。返回完整原件仍execution_authority=false。§1072的_read_originals在原应用复核事务中实际调用它，比较先前完整NativePendingRead，不能仅以应用Job未变接受迟到原生写入。两类读取均只复用原SDK/schema，未造另一种恢复物化算法。原生pending当前正例为Deep Agents普通root tools；受控LangGraph覆盖的是原terminal/source读取，不冒称受控图pending继续已完成。
+
+TDD/失败原件均保留：
+
+| 私有证据根JUnit | 实际结果 | 事实 |
+| --- | --- | --- |
+| native-pending-transaction-red-step1073.xml | 1 failed/25.21s | 同一实际待办已产生，尚无事务内原件复核入口 |
+| native-pending-transaction-first-step1073.xml | 4 passed/31.69s | 同backend/search_path/14负proof，以及真实未提交write/metadata/new-head变化拒绝；后增上层入口目标未含在内 |
+| native-pending-transaction-integration-red-step1073.xml | 1 failed/20.85s | 新测试未限定checkpoint_id，误命中同fixture历史3条messages，rowcount断言3!=1；不是目标红。限定当前头，不改产品或放宽断言；审阅同时将误放的事实保存段归回原测试，未执行到错误保存分支 |
+| native-pending-transaction-integration-exact-red-step1073.xml | 1 failed/25.49s | 精确一条当前pending write在native I/O退出后改变，旧上层入口DID NOT RAISE；接入同连接复核修复，原件未忽略 |
+| native-pending-transaction-final-step1073.xml | **157 passed/195.19s** | 新事务5＋pending message5＋pending5＋event66＋message result18＋terminal32＋controlled native26，无skip/deselect |
+| native-pending-transaction-consumers-step1073.xml | **62 passed/1 failed/405.69s** | approval result27全绿；unsealed35绿（含前两个独立强杀参数），第三强杀reconcile_after_commit-None失租失败，后续因-x未运行 |
+| native-pending-transaction-input-step1073.xml | **60 passed/48.92s** | 前一命令未执行的受控图冻结输入整模块，无skip/deselect |
+| native-pending-transaction-unsealed-recheck-step1073.xml | **16 passed/43.71s** | 未运行的6函数：plan前缀、search_path/外层事务、重算hash伪造native messages、8类原件反例、缺原plan、4种审批原件读取 |
+| native-pending-transaction-unsealed-admission-step1073.xml | **12 passed/35.00s** | 未运行的3函数：4事务回滚、7原件再核对、并发唯一seal/后继；没有重跑失败独立Worker场 |
+
+同连接正例以实际pg_backend_pid比较确认SDK与调用者backend完全相同；正常与14种负proof后search_path均复原。3个真实PG反例在外层事务中尚未提交时改变fixture原pending write、metadata或插入新checkpoint头，同连接SDK能看见并拒绝；如果另开连接会漏掉这些未提交变化。拒绝后外层查询仍可用、原变化逐行不被修复/覆盖。第一组另有真实I/O退出后迟到write拒绝；模型请求仍1、marker效果仍2，Task/Job/stage不被读取改写。事实C:/qa-1073-pending-final/test_pending_original_recheck_0/same-connection-pending.json及原pending message事实均保留。
+
+直接消费者真实失败：SpawnProcess-12（34220）在原finalize Worker中exit1，resource_lease_seconds=3，since_resource_renew_seconds=0.0628433、renew操作0.0019171秒，PTTL前后-2、lease_missing，随后ContinuationLeaseLostError/processed断言失败。没有到该场完整收尾比较，未削弱messages/原件或强杀断言。§1067另有时钟跳跃原件；本次日志只证明租约已丢，不能单独断言它的唯一根因。原-x命令真实失败永久保留，没有调TTL/超时、改共享服务或重复该场取绿。
+
+为避免连续重复短租约独立进程路径，后续只补原命令未执行的确定性直接消费者，不把子集绿替代必跑强杀。实际collect-only记录unsealed共69节点；三批去重后**63通过/1失败/5未运行**。余5节点为原approval强杀after_snapshot/after_application_commit、API Runner approval ToolJob、已结算写复用、未知写不重发三个独立Worker场。全组当前源码去重为**307通过/1失败/5未运行**，不是一个307绿命令；157/62/60/16/12各批互不重复，先前4绿/历史§1071和§1072不混算。精确未运行node清单与307去重核验在native-pending-transaction-verified-step1073.json。
+
+```powershell
+# Agent_Server；固定Agent Python；RUN_LIVE_POSTGRES_TESTS=1、RUN_LIVE_REDIS_TESTS=1；PG127.0.0.1:5432/QA_Agent、Redis127.0.0.1:6379/15，QA_ISOLATED_RUNTIME_REDIS_URL同Redis。
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_native_pending_transaction.py tests/test_framework_message_pending_reader.py tests/test_framework_native_pending.py tests/test_framework_event_completion.py tests/test_framework_message_result_reconstruction.py tests/test_framework_native_terminal.py tests/test_controlled_case_native_reader.py -x -q -rs --tb=short --basetemp=C:/qa-1073-pending-final --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/native-pending-transaction-final-step1073.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_approval_result_reconstruction.py tests/test_framework_unsealed_result_reconstruction.py tests/test_controlled_case_graph_input.py -x -q -rs --tb=short --basetemp=C:/qa-1073-original-consumers --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/native-pending-transaction-consumers-step1073.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_controlled_case_graph_input.py -x -q -rs --tb=short --basetemp=C:/qa-1073-input-consumer --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/native-pending-transaction-input-step1073.xml
+```
+
+16/12两批精确函数名、完整argv/退出码/耗时见同私有证据根native-pending-transaction-{unsealed-recheck,unsealed-admission}-command-step1073.json；collect-only 69节点亦保存原双流/命令，无skip或deselect伪绿。所有wrapper外层stderr0不代表pytest捕获日志无错；独立Worker失败stderr保存在原JUnit/stdout。其余通过批次无pytest warning；预期waiting/rejection日志未隐去。
+
+5源/测试文件compile与scoped diff check实际通过，ruff/mypy未安装未运行。全局引用已核对，原terminal/current message读取均消费同连接作用域，尚无普通恢复ensure/claim消费方。无依赖升级、pull镜像/新服务部署、共享服务重启/配置/时钟写入、付费模型或生产路由变更；所有PG修改仅fixture自建UUID表/schema，Redis键与本机目标亦属fixture。用户v3草稿、55260项历史删除和私有日志不入提交。原§1068制品证据早于本次源码，不能冒称已覆盖新制品。
+
+本节是已提交且局部验证的准入前置内核，集成失租失败及5项未运行仍保留。下一步必须进入原message_recover的新格式读者/能力兼容、原件准入与claim、原图继续和正常/恢复唯一投影，不将此readonly核验当执行资格；原§1069整体None缺口未关闭。供应商质量、自然短租约及原D/E/F完整出口继续保留，goal active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H07/H11 | §1073 | 共享native_source_graph、同规则pending物化/事务复核、上层读取接入、新5测试；终态规则不改 | 真正迟到write红→157绿；消费者分批去重307绿/1失租红/5未运行；compile/diff通过 | 原message_recover读者/版本/准入/claim/原图执行与投影、失败强杀及全部原D/E/F门 | 本节独立提交，ID见Git历史 |

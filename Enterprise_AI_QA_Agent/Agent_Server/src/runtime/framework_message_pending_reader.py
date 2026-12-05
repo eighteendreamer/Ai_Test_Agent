@@ -15,7 +15,9 @@ from typing import Literal
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import ValidationError
 
-from src.application.deep_agents.native_pending import NativePendingRead, collect_native_pending
+from src.application.deep_agents.native_pending import (
+    NativePendingRead, collect_native_pending, read_native_pending_original,
+)
 from src.application.deep_agents.native_terminal import _require
 from src.application.models.framework_model_budget_projection import read_model_budget_material
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -118,6 +120,8 @@ def _read_originals(tasks, binding, task_id, before, native):
         current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True)
         _require(current == before, "Ordinary pending original materials changed during native read")
         original, source, completion, jobs, model_hash, tool_hash, _, _, budget = current
+        checked_native = read_native_pending_original(cur, tasks._settings, source, native.proof, original)
+        _require(checked_native == native, "Ordinary pending native originals changed after native I/O")
         _require(completion is None and all(call.phase == "completed" for call in budget.calls),
             "Ordinary pending model attempts are unresolved or already completed as a graph")
         events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)

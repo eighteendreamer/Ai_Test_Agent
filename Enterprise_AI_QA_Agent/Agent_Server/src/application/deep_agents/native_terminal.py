@@ -110,11 +110,7 @@ def read_native_terminal_original(cur, settings, source, proof, preparation):
     v4 §9/§12.1): a lost process cannot supply its old Python state object. This
     same source-only SDK read grants neither execution nor application authority.
     """
-    from psycopg import sql
-    from psycopg.rows import dict_row
-    from src.application.deep_agents.fenced_postgres_saver import BoundPostgresReader
-    from src.application.runtime.framework_native_schema import native_graph_schema
-    from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
+    from src.application.runtime.framework_native_schema import native_source_graph
     from src.runtime.framework_event_completion import CHECKPOINT_PREFIX_KEY
 
     proof = NativeTerminalProof.model_validate(proof)
@@ -131,18 +127,11 @@ def read_native_terminal_original(cur, settings, source, proof, preparation):
     # Use the SAME application connection. A nested savepoint restores the
     # transaction-local search_path even if an SDK query fails; no pool/setup,
     # checkpoint-table mutation or second materialization algorithm is needed.
-    with cur.postgres_driver_connection() as connection, connection.cursor(row_factory=dict_row) as native_cur:
-        native_cur.execute("SELECT current_setting('search_path') AS path")
-        path = native_cur.fetchone()["path"]
-        native_cur.execute("SELECT set_config('search_path', %s, true)",
-            (sql.Identifier(settings.deep_agents.checkpoint_schema).as_string(connection),))
-        reader = BoundPostgresReader(connection, source=source, serde=checkpoint_serializer())
+    with native_source_graph(cur, settings, source, preparation) as (graph, reader):
         config = {"configurable": {"thread_id": source.binding.thread_id,
             "checkpoint_id": proof.checkpoint_id}}
-        graph = native_graph_schema(preparation, source=source, saver=reader)
         checkpoint = reader.get_tuple(config)
         snapshot = graph.get_state(config, subgraphs=True)
-        native_cur.execute("SELECT set_config('search_path', %s, true)", (path,))
     if frozen_input is not None:
         try:
             frozen_input.require_checkpoint(checkpoint)
