@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import observed from "../../../../../docs/upgrade_2026-10-03/p4-coverage-product-app-verified/generation-product.json";
-import retries from "../../../../../docs/upgrade_2026-10-03/p4-coverage-product-app-verified/generation-retry-product.json";
+import observed from "../../../test-fixtures/recorded/p4-coverage-product-app-verified/generation-product.json";
+import retries from "../../../test-fixtures/recorded/p4-coverage-product-app-verified/generation-retry-product.json";
 import CaseGenerationTask from "./CaseGenerationTask.vue";
 import { HttpError } from "../../../services/http";
 import type { GenerationGroupView } from "../../../services/caseGeneration.types";

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import recordedFixture from "../../../docs/upgrade_2026-10-03/p5-recording-scene-product-first/version2.json";
+import recordedFixture from "../test-fixtures/recorded/p5-recording-scene-product-first/version2.json";
 import { flushPromises, mount } from "@vue/test-utils";
 import { reactive } from "vue";
 import { beforeEach, expect, it, vi } from "vitest";

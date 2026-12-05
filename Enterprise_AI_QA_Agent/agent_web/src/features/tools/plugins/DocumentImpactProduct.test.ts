@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import actual from "../../../../../docs/upgrade_2026-10-03/p4-production-validated/md-native-finish/snapshot-view.json";
-import verification from "../../../../../docs/upgrade_2026-10-03/p4-production-validated/md-native-finish/verification.json";
-import interrupted from "../../../../../docs/upgrade_2026-10-03/p4-production-validated/md-native-restart/snapshot-view.json";
-import grouped from "../../../../../docs/upgrade_2026-10-03/p4-grouped-live-fixed/grouped/md-False/verification.json";
+import actual from "../../../test-fixtures/recorded/p4-production-validated/md-native-finish/snapshot-view.json";
+import verification from "../../../test-fixtures/recorded/p4-production-validated/md-native-finish/verification.json";
+import interrupted from "../../../test-fixtures/recorded/p4-production-validated/md-native-restart/snapshot-view.json";
+import grouped from "../../../test-fixtures/recorded/p4-grouped-live-fixed/grouped/md-False/verification.json";
 import { assertImpactSnapshot } from "./documentImpactIdentity";
 import type { DocumentImpactSnapshotView, DocumentImpactTaskRecord } from "../../../services/documentImpacts.types";
 import DocumentImpactTask from "./DocumentImpactTask.vue";

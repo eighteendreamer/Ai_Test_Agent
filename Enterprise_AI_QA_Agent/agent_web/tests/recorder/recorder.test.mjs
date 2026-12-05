@@ -92,7 +92,7 @@ describe("操作后的有限DOM观察", () => {
 
   it("保留实际反例中的延迟新增按钮并关联本地操作身份", async () => {
     const {win, doc} = await setup();
-    const original = readFileSync(resolve(process.cwd(), '../docs/upgrade_2026-10-03/p0-recording-response-reproduction/cdp-attach/response-dom/root.html'), 'utf8');
+    const original = readFileSync(resolve(process.cwd(), 'src/test-fixtures/recorded/p0-recording-response-reproduction/cdp-attach/response-dom/root.html'), 'utf8');
     expect(original).toContain('操作后新增按钮');
     click(win, doc.querySelector('#action'));
     const action = events.at(-1);
@@ -212,7 +212,7 @@ afterEach(() => {
 
 describe("recorder.js 安装与控制", () => {
   it.each([true, false])("缓存恢复按当前宿主开关%s重投原身份，旧确认晚到不再入队", async enabled => {
-    const failedStates = JSON.parse(readFileSync(resolve(process.cwd(), '../docs/upgrade_2026-10-03/p0-recording-lifecycle-cache-state/cache-back/states.json'), 'utf8'));
+    const failedStates = JSON.parse(readFileSync(resolve(process.cwd(), 'src/test-fixtures/recorded/p0-recording-lifecycle-cache-state/cache-back/states.json'), 'utf8'));
     const documentId = failedStates.at(-1).state.document_id;
     const { win, doc } = createWindow({scopeRegistration: {document_id: documentId, enabled: true}});
     await win.__qaRecorderReady;

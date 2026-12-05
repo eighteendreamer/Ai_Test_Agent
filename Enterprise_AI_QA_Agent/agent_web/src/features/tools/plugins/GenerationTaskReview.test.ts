@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import report from "../../../../../docs/upgrade_2026-10-03/p1-alternate-document-recovery-current-20261022-01/generation-result.json";
-import scope from "../../../../../docs/upgrade_2026-10-03/p1-alternate-document-recovery-current-20261022-01/fixed-scope.json";
-import observedDraft from "../../../../../docs/upgrade_2026-10-03/p1-alternate-document-recovery-current-20261022-01/draft-version-0.json";
+import report from "../../../test-fixtures/recorded/p1-alternate-document-recovery-current-20261022-01/generation-result.json";
+import scope from "../../../test-fixtures/recorded/p1-alternate-document-recovery-current-20261022-01/fixed-scope.json";
+import observedDraft from "../../../test-fixtures/recorded/p1-alternate-document-recovery-current-20261022-01/draft-version-0.json";
 import CaseGenerationTask from "./CaseGenerationTask.vue";
 import type { TestCaseRecord, TestCaseVersionRecord } from "../../../types";
 import { NInput, NSelect } from "naive-ui";

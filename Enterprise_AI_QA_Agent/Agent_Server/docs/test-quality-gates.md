@@ -1992,3 +1992,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1056：真实正式跨引擎场暴露启动失租后的裸CancelledError。启动先清理移除了Session，外层再查原因已丢失；现有两个取消处理提取共用_close_failed_session，启动传原句柄，在清理前保留原因。用户取消不变，原receipt唯一。目标1红→生命周期/诊断22绿，真实PG/Redis消费者70绿，录制替身12绿。正式8参数命令最终1绿1红、后6未跑：失败原件保留waiting_resource/browser_lease_lost，不再裸取消；采样显示0.106366宿主秒内RedisTIME前跳4.035587秒，最后续租成功到失效仅0.171652秒，2s TTL环境仍红。私有观察器曾因取消后采样任务未退出而挂teardown，已单独取栈/结束本轮进程、加停止事件并自检；该次不算产品绿色。无共享时钟/配置改动，不靠加TTL或忽略缺证据获取绿。
 
 §1057按原test_framework_independent_install完成当前80f3dbcdf/bc3340ec4真实源码归档的两个干净依赖环境验收：1 passed／477.79s，无skip；全程原锁hash、离线115 wheel、两次pip check、consumer恢复/完整capability/src与distribution来源及官方合成回复通过。临时venv正常移除，源制品/双流保留；不是服务生命周期、供应商、领域Runner或生产灰度。前端原npm build另因历史docs JSON被删除而红（14测试/29导入/27唯一样本），未跳过typecheck，另立§1058处理。
+
+§1058修复前端测试资产依赖已删除历史输出目录的构建红灯：17个测试仅改读取路径，33份自有recorded fixture及manifest/README；31份Git原字节，2份仅投影原测试所读完整PG snapshot并记录双hash/选择规则。原断言/strict不变，历史目录不恢复。14套未加载→199绿；全量先3套红（5业务失败＋1套未加载），补齐fs读取后48绿，最终85套646绿/168.55s；完整npm build含vue-tsc通过、构建stderr空。保留Vue挂载警告与预期负例日志；不是本轮真实模型/PG/浏览器验收。所有源件/快照字段与路径外不变已核，用户历史删除不暂存。

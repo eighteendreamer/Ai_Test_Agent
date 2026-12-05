@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import actual from "../../../../../docs/upgrade_2026-10-03/p3-document-difference-production-verified/docx/summary.json";
+import actual from "../../../test-fixtures/recorded/p3-document-difference-production-verified/docx/summary.json";
 import type { ApiDocRecord, ApiDocVersionRecord, DocumentParseSnapshot, DocumentDifferenceSettingsRecord, DocumentDifferenceTaskRecord } from "../../../types";
 import ApiDocDifferences from "./ApiDocDifferences.vue";
 import DocumentSnapshotSelector from "./DocumentSnapshotSelector.vue";

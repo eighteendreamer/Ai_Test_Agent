@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import saved from "../../../../../docs/upgrade_2026-10-03/p4-generation-entry-production-first/md-native-finish/generation.json";
-import savedView from "../../../../../docs/upgrade_2026-10-03/p4-generation-entry-production-first/md-native-finish/snapshot-view.json";
-import retirement from "../../../../../docs/upgrade_2026-10-03/p4-generation-entry-retirement/api-retirement/verification.json";
-import observed from "../../../../../docs/upgrade_2026-10-03/p4-generation-product-browser-fixed/generation-product.json";
-import observedView from "../../../../../docs/upgrade_2026-10-03/p4-generation-product-browser-fixed/downloaded-history.json";
-import observedRetirement from "../../../../../docs/upgrade_2026-10-03/p4-generation-product-browser-fixed/downloaded-generation-scope-after-restart.json";
+import saved from "../../../test-fixtures/recorded/p4-generation-entry-production-first/md-native-finish/generation.json";
+import savedView from "../../../test-fixtures/recorded/p4-generation-entry-production-first/md-native-finish/snapshot-view.json";
+import retirement from "../../../test-fixtures/recorded/p4-generation-entry-retirement/api-retirement/verification.json";
+import observed from "../../../test-fixtures/recorded/p4-generation-product-browser-fixed/generation-product.json";
+import observedView from "../../../test-fixtures/recorded/p4-generation-product-browser-fixed/downloaded-history.json";
+import observedRetirement from "../../../test-fixtures/recorded/p4-generation-product-browser-fixed/downloaded-generation-scope-after-restart.json";
 import type { DocumentImpactSnapshotView } from "../../../services/documentImpacts.types";
 import type { RequirementReview } from "../../../services/requirements.types";
 import type { GenerationGroupView } from "../../../services/caseGeneration.types";

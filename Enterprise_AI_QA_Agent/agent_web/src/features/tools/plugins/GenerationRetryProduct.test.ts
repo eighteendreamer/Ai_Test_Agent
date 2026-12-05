@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import observed from "../../../../../docs/upgrade_2026-10-03/p4-generation-retry-production-first/docx-native-finish/generation-retries.json";
-import unknown from "../../../../../docs/upgrade_2026-10-03/p4-generation-retry-delivery/unknown-retry/verification.json";
+import observed from "../../../test-fixtures/recorded/p4-generation-retry-production-first/docx-native-finish/generation-retries.json";
+import unknown from "../../../test-fixtures/recorded/p4-generation-retry-delivery/unknown-retry/verification.json";
 import type { GenerationGroup, GenerationScope, GenerationTask, GenerationRetryView } from "../../../services/caseGeneration.types";
 import { HttpError } from "../../../services/http";
 import GenerationRetryPanel from "./GenerationRetryPanel.vue";

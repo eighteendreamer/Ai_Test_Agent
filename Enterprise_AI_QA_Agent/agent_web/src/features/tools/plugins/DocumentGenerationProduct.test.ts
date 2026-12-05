@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import observed from "../../../../../docs/upgrade_2026-10-03/p1-document-generation-verified/summary.json";
+import observed from "../../../test-fixtures/recorded/p1-document-generation-verified/summary.json";
 import DocumentGenerationPanel from "./DocumentGenerationPanel.vue";
 import CaseGenerationTask from "./CaseGenerationTask.vue";
 import { assertGenerationScope } from "./caseGenerationProduct";

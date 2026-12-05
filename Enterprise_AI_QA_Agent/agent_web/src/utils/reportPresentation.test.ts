@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import fixture from "../../../docs/upgrade_2026-10-03/p5-security-report-verified/report-record.json";
-import stale from "../../../docs/upgrade_2026-10-03/p5-perf-report-before/report-product-observations.json";
+import fixture from "../test-fixtures/recorded/p5-security-report-verified/report-record.json";
+import stale from "../test-fixtures/recorded/p5-perf-report-before/report-product-observations.json";
 import type { SessionSummary, ToolArtifactRecord, VerificationResult } from "../types";
 import { primaryReportArtifact, reportExecutionStatus, reportGrade } from "./reportPresentation";
 

@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import { ElectronRecordingScopes } from "../../electron/recording-scopes.mjs";
 
-const evidence = resolve(process.cwd(), "../docs/upgrade_2026-10-03/p0-recording-lifecycle-electron-diagnostic/frame-remove");
+const evidence = resolve(process.cwd(), "src/test-fixtures/recorded/p0-recording-lifecycle-electron-diagnostic/frame-remove");
 const contexts = readFileSync(resolve(evidence, "native-contexts.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
 const bindings = readFileSync(resolve(evidence, "native-binding.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
 const created = contexts.find(row => row.method === "Runtime.executionContextCreated" && row.session_id && row.params.context.auxData.isDefault);

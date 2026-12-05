@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import saved from "../../../../../docs/upgrade_2026-10-03/p4-requirement-execution-production-identity/md-native-finish/requirement-execution.json";
-import cleanup from "../../../../../docs/upgrade_2026-10-03/p4-requirement-execution-md-fixed/execution-md/verification.json";
+import saved from "../../../test-fixtures/recorded/p4-requirement-execution-production-identity/md-native-finish/requirement-execution.json";
+import cleanup from "../../../test-fixtures/recorded/p4-requirement-execution-md-fixed/execution-md/verification.json";
 import type { RequirementMatrix as Matrix, RequirementExecutionReview as Review, RequirementExecutionRequest as Payload } from "../../../services/requirements.types";
 import type { TestRunDetail } from "../../../types";
 import { HttpError } from "../../../services/http";

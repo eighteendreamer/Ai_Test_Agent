@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import saved from "../../../../../docs/upgrade_2026-10-03/p4-requirement-execution-md-fixed/execution-md/verification.json";
+import saved from "../../../test-fixtures/recorded/p4-requirement-execution-md-fixed/execution-md/verification.json";
 import type { RequirementMatrix as Matrix } from "../../../services/requirements.types";
 import RequirementMatrix from "./RequirementMatrix.vue";
 import { assertExecutionMatrix } from "./requirementExecutionProduct";

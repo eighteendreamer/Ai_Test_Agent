@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import saved from "../../../../../docs/upgrade_2026-10-03/p4-requirement-coverage-production-first/docx-native-finish/requirement-coverage.json";
+import saved from "../../../test-fixtures/recorded/p4-requirement-coverage-production-first/docx-native-finish/requirement-coverage.json";
 import type { RequirementCoverageRequest, RequirementCoverageReview, RequirementMatrix as Matrix } from "../../../services/requirements.types";
 import { HttpError } from "../../../services/http";
 import RequirementCoveragePanel from "./RequirementCoveragePanel.vue";

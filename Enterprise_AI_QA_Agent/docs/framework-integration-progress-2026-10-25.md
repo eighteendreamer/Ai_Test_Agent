@@ -39803,3 +39803,33 @@ $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F；§14.1、§15 | §1057 | 原不可变归档/双独立依赖安装测试，未改测试或生产代码 | 当前两源码归档1 passed／477.79s；原锁/导入/合成图及临时环境清理均验 | 前端完整构建红灯；§1056自然短租约；供应商最终质量及生产切换窗口 | 本节独立提交，ID见Git历史 |
+
+## 1058. v4 F／跨层消费者、§13.1/§13.4/§14：前端测试夹具脱离历史输出目录（2026-12-05）
+
+§1057后运行agent_web原`npm.cmd run build`（包含vue-tsc严格检查）实际exit1，TS2307与派生TS7006；原日志保留frontend-build-red-step1058.txt。源码/当前Git事实：已有55260个历史tracked删除；14个src测试通过29个import直接依赖docs/upgrade_2026-10-03下27个JSON。归档输出被当成测试必需输入，是多处同类测试资产耦合，不是App字段错误。读取原调用点/断言、tsconfig、实际Vitest CLI help及本项目版本化评测课程后，采用“原固定捕获 → 前端自有recorded fixture目录＋来源清单 → 原消费断言”。不恢复整份历史目录、不排除测试或关闭strict/resolveJsonModule，不新增Git回退读取机制。
+
+TDD：先运行原14套测试，14套全部因缺模块未加载（0断言执行，JUnit以14个suite伪case记录失败，不称14个业务用例失败）；迁移后原14套199 passed／32.32s。首次全组85套进一步发现src之外的3个readFileSync消费者，同一历史目录缺失导致3套失败（5个业务用例失败、635 passed，另native-scopes套件未加载；JUnit含1个suite伪case，合计641/6不能冒充业务统计），耗157.34s。继续按同一夹具机制覆盖SnapshotTracePanel、recorder与native-scopes；原3套48 passed／3.53s。最终原全组 **85 suites、646 tests passed／168.55s，无failed/skipped/unhandled error**。199/48均包含于646，不机械相加。
+
+代码范围：17个测试文件只改34处历史输入路径（29 import＋5 fs目录/文件字符串），不改变任何断言、替身、计时器或业务逻辑。新增`agent_web/src/test-fixtures/recorded/`：33份固定输入、manifest、README、本目录.gitattributes，共4584894字节输入。31份逐字复制原Git源件；2份PG大导出仅提取原测试已选择的完整snapshot（first stage=completed、最后历史snapshot），保留原表包装与快照全部字段，来源总23MB没有全部重新复制。manifest分别保留原导出source_sha256/size、source_selection以及实际夹具sha256/size；逐字段相等已从原Git JSON独立核验，不改原模型调用次数、消息或预算事实。原27份JSON全部raw SHA一致。所有源件锚定bc3340ec449b93c0a6c23f7e179799513a1ba4a6与原路径；缺少历史模型/Prompt/Skill信息保持未知，不伪造当前E3证据。
+
+初始凭据字段/模式检查与新增源件的嵌套JSON检查后未发现实际敏感值；新增PG源件命中的password是工具input_schema定义、authorization字段是安全枚举，未把凭据写入新夹具。新目录README明确历史测试自有数据/当前live质量边界；本地.gitattributes固定JSON/JSONL/HTML原字节，不改Git全局配置。源快照选择/哈希、17消费者除路径外不变均另行验证，未还原docs/upgrade_2026-10-03目录，也不把用户原删除暂存。
+
+实际命令（agent_web，Node v22.22.1/npm10.9.4/Vitest4.1.11，已有node_modules，无安装/升级）：
+
+```powershell
+# 原14文件完整argv已记录frontend-fixtures-{red,green}-command-step1058.json，逐文件显式选取，无-k/deselect
+node node_modules/vitest/vitest.mjs run src/features/tools/plugins/ApiDocDifferences.test.ts src/features/tools/plugins/CaseGenerationProduct.test.ts src/features/tools/plugins/DocumentDifferenceTask.test.ts src/features/tools/plugins/DocumentGenerationProduct.test.ts src/features/tools/plugins/DocumentImpactProduct.test.ts src/features/tools/plugins/GenerationRetryProduct.test.ts src/features/tools/plugins/GenerationTaskProduct.test.ts src/features/tools/plugins/GenerationTaskReview.test.ts src/features/tools/plugins/RequirementCoverageProduct.test.ts src/features/tools/plugins/RequirementExecutionPanel.test.ts src/features/tools/plugins/RequirementExecutionProduct.test.ts src/features/tools/plugins/RequirementProduct.test.ts src/utils/reportPresentation.test.ts src/views/RecordingScenesView.test.ts --maxWorkers=1 --reporter=default --reporter=junit --outputFile.junit=C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261201\frontend-fixtures-green-step1058.xml
+node node_modules/vitest/vitest.mjs run tests/SnapshotTracePanel.test.ts tests/recorder/recorder.test.mjs tests/recorder/native-scopes.test.mjs --maxWorkers=1 --reporter=default --reporter=junit --outputFile.junit=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/frontend-extra-fixtures-green-step1058.xml
+node node_modules/vitest/vitest.mjs run --maxWorkers=1 --reporter=default --reporter=junit --outputFile.junit=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/frontend-full-final-step1058.xml
+npm.cmd run build
+```
+
+最终完整build exit0，vue-tsc检查全部src与e2e仍strict，Vite11.83s，stderr0字节；没有用单独vite绕过typecheck。全组测试stderr仍有RouterLink与n-config-provider测试挂载警告及预期history_open_failed负例日志，未宣称无日志警告、不顺手改无关组件。构建产物dist共144文件，逐文件大小/SHA保存于frontend-fixtures-verified-step1058.json；stdout/stderr、每阶段argv/退出/耗时、全部JUnit和Git源件清单均在C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201。当前行为为Node/Vitest/JSDOM与受控Electron/原历史快照重放，不是本轮真实浏览器、PG、供应商或生产部署验收。
+
+暂存后完整diff-check首次exit2：23份原payload含CRLF，-text保留原字节后Git默认把CR识别为trailing whitespace；独立字节检查无空格/Tab位于换行前。依据本机Git官方gitattributes/core.whitespace文档，在本夹具目录显式保留blank-at-eol/blank-at-eof/space-before-tab三项默认检查，并加cr-at-eol识别真实行结束；未关闭检查、未改原件字节或Git全局配置。首次完整双流已保留frontend-fixture-crlf-precheck-step1058.*，修正后再跑完整暂存检查并复核全部33份blob哈希。
+
+本步关闭当前前端完整构建与已存在消费回归的实际红灯，不影响§1057后端两归档源码；未新增付费调用/拉镜像/改共享服务或时钟。供应商新增调用仍待上轮问题回答，§1056自然失租环境/剩余正式参数与生产窗口保留。全部本步文件在提交前按manifest/源码diff核对暂存，原v3草稿与55260个历史删除保持未提交。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F／跨层消费者；§13–14 | §1058 | 17测试自有33固定夹具/来源；只有读取路径变化 | build红＋14套未加载→199绿；全组3套红→48绿→全组646绿/85套；最终typecheck+build绿；hash/完整snapshot核对 | 真实供应商质量、自然短租约及正式剩余参数、安全目标/生产窗口等独立验收，不外推全系统完成 | 本节独立提交，ID见Git历史 |
