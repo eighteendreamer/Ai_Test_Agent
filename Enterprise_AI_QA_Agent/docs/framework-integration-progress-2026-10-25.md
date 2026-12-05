@@ -39723,3 +39723,31 @@ $evidence='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E；§11–13、H07/H11 | §1054 | 原BrowserResourceManager直接校验日志与诊断测试 | 日志1红→5绿；原矩阵3绿/88.05s；消费者6绿/11.35s；警告如上 | 首次自然失租未复现/首因未证实；D/E最终质量及F生产发布 | 本节独立提交，ID见Git历史 |
+
+## 1055. v4 D/E、§13.4/§17.3：修复冻结调用上限声明并核正新Key原始响应（2026-12-05）
+
+G盘恢复约102GiB可用后，首先逐字比较§1054四文件diff与C盘备份，确认一致；复读其JUnit并仅提交原四文件为`80f3dbcdf`。恢复时Git另有55260个tracked删除及既有v3草稿/私有日志，全部留在原工作区，未暂存或还原。磁盘阻塞解除，不将其当成产品失败。
+
+本步依据：`test_configured_code_review_quality_cli.execute_configured_review_case`先序列化declaration、后覆盖max_calls_per_case，而原质量CLI已按调用方参数设置FrameworkMessageSubmissionPolicy。真实§1047运行声明因此写4，实际预算2。参考“本地课程《评测工程化与CICD》版本化/可追溯基线 → 原质量声明与执行政策 → 本项目先冻结再写盘”；根因是辅助入口的写入顺序，不是模型预算架构缺失。只把原赋值前移到写盘前，不增加预算、解析fallback、生产设置或模型请求。
+
+TDD保留：磁盘满时C盘独立红测首次因缺tests导入路径1 failed／9.71s（不是目标红）；补路径后实际1 failed／10.35s，`assert 4 == 2`。恢复后把断言迁入原`test_configured_execution_propagates_explicit_remaining_call_cap`，工作区目标再次1 failed／16.53s，仍为4 != 2；最小修复后整个原契约模块7 passed／10.20s，无skip/warning。原loopback CLI同时显式传2并读取声明核对，保留全部capture/scorer/原始数据不变断言。
+
+```powershell
+# Agent_Server；固定 E:/MiniConda3/envs/Agent/python.exe
+$evidence='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_configured_review_quality_contract.py::test_configured_execution_propagates_explicit_remaining_call_cap -x -q --tb=short --basetemp=C:/qa-1055-workspace-red --junitxml="$evidence/review-declaration-workspace-red-step1055.xml"
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_configured_review_quality_contract.py -x -q -rs --tb=short --basetemp=C:/qa-1055-contract-green --junitxml="$evidence/review-declaration-contract-green-step1055.xml"
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/14'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL=$env:QA_ISOLATED_RUNTIME_REDIS_URL
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_configured_review_quality_loopback_cli.py -x -q -rs --tb=short --basetemp=C:/qa-1055-loopback --junitxml="$evidence/review-declaration-loopback-step1055.xml"
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m compileall -q tests/test_configured_code_review_quality_cli.py tests/test_configured_review_quality_contract.py tests/test_configured_review_quality_loopback_cli.py
+```
+
+原CLI链实际1 passed／154.77s，无skip/deselect/warning。执行前已只读确认Redis DB14为空且无其它连接；复用bigdata-major PostgreSQL/MySQL/Redis/RustFS，fixture仅建/清自有UUID数据库、配置表、对象桶/前缀和独立进程。声明max_calls=2/max_output=2048，独立API/Worker与官方SDK实际2次合成本机响应，capture实测model_calls=2/input_tokens=14/output_tokens=6；声明SHA256=`81746d627943e868b68b63189138b65d0c98d6dfa6450fe4b8e5fea4176c570d`，quality-cli-evidence SHA256=`50ae405a2fe1cf297166cda187fa69d235f393708649e15bd275a9290255e384`。capture CLI两次读取不改原件、评分器仍为partial/pending_adjudication/release_ready=false；不是独立质量评分通过。API/Worker日志均0 ERROR/Traceback。证据`C:/qa-1055-loopback/test_configured_selection_reac0/`；制品来自current_source_release原可信源码快照，不称用户HEAD归档或独立安装。compileall/scoped diff通过；ruff/mypy实际未安装，未运行。
+
+另已对§1047供应商8个原对象按manifest逐一SHA256/长度核验：按请求消息链，首次`glob`+`grep`，下次收到这两条tool结果后返回`read_file`；两响应finish_reason均tool_calls、invalid_tool_calls均0。上轮口头先后顺序应以此更正。第三次模型调用被本地剩余2次预算拦截；没有最终structured_response/capture，不能据此认定新Key协议无效，也不能把历史文本标记故障沿用为新响应事实。§1047原1红与declaration=4原件不改写，不称“永久无法通过”。用户“无上限”已解决费用上限确认；原最多8次总调用实际已用满，未授权新增次数，本节新增供应商调用0。只读核验文件`$evidence/supplier-response-readback-step1054.json`保留。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E；§13.4、§17.3 | §1055 | configured质量辅助入口先冻结再序列化；原契约+CLI显式cap2 | 工作区1红→7绿；官方SDK/独立API/Worker/真实四存储+本机合成模型1绿154.77s | 真实供应商最终质量仍未验证（新增调用须另授权），自然失租首因与其它领域/生产发布门保留 | 本节独立提交，ID见Git历史 |

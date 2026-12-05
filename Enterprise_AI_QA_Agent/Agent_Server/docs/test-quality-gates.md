@@ -1986,3 +1986,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 原兼容性 HTTP 503 场首次失败证据：结果为空，日志显示 `original_run_item_lease_inactive`，租约剩余约 `-2.5s`，此前 `agent_task_owner_refresh_contended`。应用路径确认锁持有期间重复读原件是长临界区。修复后同一生产 main／独立 v2 Worker／Runner／真实四存储命令 **1 passed／693.26s**，正式结果为 `failed`，4 次模型请求、目标 1 次、原生消息 6 条、重投新增调用 0，模型对象 12、Runner 对象 1，完整原件与清理断言通过。新日志仍出现 3 次 owner row lock busy（最长约5.49s），但未再造成 RunItem 失租；因此结论是消除本次失败结果并缩短重复投影路径，不是所有锁争用消失。
 
 §1054：原跨浏览器矩阵首次Firefox调用因browser_lease_lost未完成，第二次原生Firefox153.0成功；默认runtime_backend标签不能作为未选Firefox的依据。原validate直接失租现在记录既有原子续租诊断和allocation/resource/fence，无token；日志红测→绿测，错误/清理/TTL不变。附只读观测的原矩阵三场3 passed（2 warnings），消费者6 passed（1 warning）；10个真实原生执行/cleanup覆盖正常、差异和缺证据裁决。后续采样未复现不证明历史失租根因修复；原失败与首因待查保留。
+
+§1055纠正§1047的声明一致性缺陷：实际cap2原已约束服务端，但declaration原件因赋值晚于写盘而记4。目标1红4!=2→契约7绿；赋值前移后，原独立API/Worker/真实四存储与合成loopback CLI显式cap2，1绿154.77s，声明和实际2请求一致，评分仍pending_adjudication。历史declaration=4原件不改。新Key两次原始响应是有效glob/grep→read_file工具调用，第三调用被预算拒绝，不据此称供应商协议失败；真实最终质量仍未验证。费用“无上限”已确认，但原总8次已用满，本节没有新增付费调用。磁盘恢复后§1054四文件原diff一致，已提交80f3dbcdf。

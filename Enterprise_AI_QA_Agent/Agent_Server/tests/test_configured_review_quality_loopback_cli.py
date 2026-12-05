@@ -55,7 +55,9 @@ async def test_configured_selection_reaches_original_cli_capture_with_capped_act
         before = record.model_dump_json()
         capture = await configured.execute_configured_review_case(tmp_path, current_source_release,
             case_index=0, record=record, expected_sha256=model_config_fingerprint(record),
-            capture_kind="external_capture")
+            capture_kind="external_capture", max_calls_per_case=2)
+        declaration = json.loads((tmp_path / "configured-review-declaration.json").read_text(encoding="utf-8"))
+        assert declaration["max_calls_per_case"] == 2
         assert record.model_dump_json() == before and len(requests) == 2
         assert capture["result"] == guidance and capture["configuration"]["capture_kind"] == "external_capture"
         assert capture["measurements"]["model_calls"] == 2

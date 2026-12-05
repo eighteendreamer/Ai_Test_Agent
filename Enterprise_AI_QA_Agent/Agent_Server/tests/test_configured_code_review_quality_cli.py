@@ -77,6 +77,7 @@ async def execute_configured_review_case(tmp_path, release, *, case_index, recor
     expected_sha256, capture_kind, max_calls_per_case=4):
     payload, execution_sha, declaration = prepare_configured_review_model(record,
         expected_sha256=expected_sha256)
+    declaration["max_calls_per_case"] = max_calls_per_case
     (tmp_path / "configured-review-declaration.json").write_text(
         json.dumps(declaration, indent=2), encoding="utf-8")
 
@@ -86,7 +87,6 @@ async def execute_configured_review_case(tmp_path, release, *, case_index, recor
         assert measured["model_calls"] is not None and 1 <= measured["model_calls"] <= max_calls_per_case
         assert measured["input_tokens"] is not None and measured["output_tokens"] is not None
 
-    declaration["max_calls_per_case"] = max_calls_per_case
     return await quality.execute_frozen_review_case(tmp_path, release, case_index=case_index,
         model_payload=payload, capture_kind=capture_kind, provider_scope=declaration["scope"],
         review_content=REVIEW_CONTENT, validate_capture=validate_capture,

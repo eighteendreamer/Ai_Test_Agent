@@ -94,6 +94,8 @@ async def test_configured_execution_propagates_explicit_remaining_call_cap(tmp_p
     async def shared(directory, release, **kwargs):
         calls.append(kwargs)
         assert kwargs["max_calls_per_case"] == 2
+        declaration = json.loads((directory / "configured-review-declaration.json").read_text(encoding="utf-8"))
+        assert declaration["max_calls_per_case"] == kwargs["max_calls_per_case"]
         capped = ModelConfigRecord.model_validate({**record.model_dump(), "max_output_tokens": 2048})
         capture = {"configuration": {"model_config_sha256": model_config_fingerprint(capped)},
             "measurements": {"model_calls": 2, "input_tokens": 14, "output_tokens": 6}}
