@@ -2012,3 +2012,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1066另获4次协议诊断授权后，流式/非流式×两种Token字段全部请求64，实际各HTTP200/1attempt；wire自报164/171/172/152，两流重复usage→SDK342/304。诊断exit2，不能当作质量通过，也不能从usage自报推定实际生成量/账单；四场可见文本87字符/32行且length。流原件有DONE、无截断但未见HTTP EOF，边界如实保留。原映射/重试/取证消费者11绿，本机4场预检通过；4次授权用尽，不修改共享profile/SDK/旧账本。详细命令与原件hash见原记录§1066。
+
+
+§1068复用原worker retirement单场验当前8ff不可变制品（src与441相同）/旧bc制品：两原锁离线依赖环境，1 passed969.89s，无skip；原绑定完成后旧6进程退出，当前停新Turn待命，旧精确投递由当前defer/兼容制品终态ACK，11进程证明、6份完整PG快照SHA相同。API预期terminate exit1如实保留，14份子进程stderr无ERROR词/Traceback。迟到ACK阶段无新增模型调用/工具效果；无自动兼容路由/生产退役声明；不是供应商/自然2秒TTL/其它模式质量或全部F。详细命令、归档hash与原件见实施记录§1068。

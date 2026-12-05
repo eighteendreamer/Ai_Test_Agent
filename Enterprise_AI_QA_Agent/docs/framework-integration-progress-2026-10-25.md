@@ -40101,3 +40101,42 @@ D供应商§1066四场协议诊断已用尽独立授权，内部usage口径/最�
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E/F；H07、§11–14 | §1067 | 原只读采样器/原恢复与迟到观察契约，无行为修改 | 45秒3512样本、8条异常、双服务同步倒退/前跳；命令成功不等于环境绿 | 计时稳定后原2秒参数/UI矩阵；真实模式及供应商、F发布/回滚/存量 | 本节独立提交，ID见Git历史 |
+
+
+## 1068. v4 F、§14.1–14.3/§15：当前不可变制品的旧工作退役、待命与迟到投递（2026-12-05）
+
+§1042的旧工作退役证据早于§1059等待控制流修复，§1063只证明独立安装/导入，不能沿用两者声称当前运行制品的服务退役已验证。本节先完整检查test_framework_worker_retirement、原installed approval/main harness、scoped_installed_releases及独立安装和isolated_runtime的调用链；复用原单场，不改生产/测试源码、断言、timeout或lease，不重复实现调度。bigdata-major的PG/MySQL/Redis/RustFS只连接既有服务，仅fixture自建UUID数据库/配置表/键/对象/本机进程。模型为本机受控HTTP/SSE，领域负载为原AI Stream SDK入口；无真实供应商/安全扫描，不pull镜像或部署基础服务。
+
+```powershell
+# Agent_Server；固定Agent Python
+$env:RUN_OFFLINE_RELEASE_INSTALL='1'
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='5432'
+$env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL=$env:DATABASE__REDIS_URL
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_worker_retirement.py -x -q -rs --tb=short --basetemp=C:/qa-1068-retirement --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/current-worker-retirement-step1068.xml
+```
+
+实际 **1 passed/969.89秒，无failure/error/skip/deselect/pytest warning**，外层972.58秒、stderr0字节。独立producer/consumer各按原115锁包离线/强hash安装，两次pip check均No broken requirements found；117 distributions包括原venv内置pip/setuptools，不是新增依赖。两版源码restore/import/能力及来源证明在服务前完成；两临时prefix结束后均不存在。
+
+- 旧制品源码bc3340ec449b93c0a6c23f7e179799513a1ba4a6，archive SHA256=b1484117d7c0088495661386ce4c3051bfe766219daea413722c16f01059d2fc，3677515字节。
+- 本轮当前制品从真实HEAD 8ff11c0afd54440e068f85b7bd6648bd01e53d3b归档，SHA256=0acf1f9e8c6a3d9261ebdb601a011844d38b55361da0eb8cf2226b96952b5283，3677834字节；git diff --exit-code 441bebcc6 8ff11c0af -- src（Agent_Server）实际为空，包含§1059生产修复。它与§1063的441源码制品代码相同，但版本身份/archive hash不同，不冒充同一归档。
+- 原锁不变，两zip再次核对SHA/大小；用户v3草稿和历史docs删除不入制品或本次暂存。
+
+原正式运行先由旧制品受理、持久审批。当前制品在原case_approval投递上因framework_release_artifact_unavailable defer；87张表逐行未变，原投递保留、pending1，此时本机provider requests2。兼容旧Worker沿原批准决定完成Run，Run completed/条目passed、原ToolJob completed，5个原生模型调用均completed，总本机provider requests6（含原规划），原生messages4。两个原Task保持completed，其中case_execute的waiting_approval历史result_status保留；原receipt delivered/applied、原native decision/result/application proof核对通过。
+
+原6个进程完成后才退役：API按原fixture terminate返回1，其余5个返回0；六PID现均不存在，不把API预期退出1当崩溃或伪称全0。随后当前制品的独立API在new_turns_enabled=false/两submission policy为空时读取原结果，原队列空待命Worker退出，业务/native全行不变。最后把原outbox的精确旧投递放回测试自有stream：当前制品仍defer且不改PG/原stream entry；保留的兼容制品按原Redis idle门领取，仅记录终态ACK，无新attempt、模型、工具或执行，pending0，原stream entry仍保留。没有自动选择兼容Worker的路由，本场显式运行对应制品。
+
+本轮11份release.json覆盖原6进程、当前拒领进程、当前待命2进程、迟到投递2进程；全为独立安装/原src来源、>100 src modules、117 distributions，API phase仍按原规范imports_checked，不能要求终止API写returned。6份完整数据库原件（completed、standby before/after、late before/deferred/acknowledged），每份6435988字节，SHA256全为1c062e567484798325a7fac2d60ae740926a8edca59d56c5ff2104e51d39917e；不是只比较状态或行数。14份顶层子进程stderr逐一检查，ERROR级词/Traceback均0，不能由此推断无warning或生产日志无错。
+
+原件保留C:/qa-1068-retirement/test_bound_old_workload_finish0/及同根scoped-installed-sdk0/；私有证据根current-worker-retirement-{command,verified,log-review}-step1068.json、JUnit和双流绑定命令/21份证明文件hash。初次读回脚本错用owned-worker-retirement-late-delivery-result.json导致查找assert失败；查原测试确认为owned-worker-late-delivery-result.json后正确读回，无重跑、改名或覆盖原件；这是读回脚本错误，不是产品或测试失败。测试自有资源按原fixture正常清理，无遗留子进程，不操作共享开发业务数据。
+
+本节验证当前制品的本机旧工作完成→显式退役→停新Turn待命→迟到兼容ACK子步；production_wide_retirement_proven和automatic_compatibility_routing_proven均false，不冒称生产E4/自动兼容路由或整个F完成。未改生产路由、时钟、自然2秒TTL或依赖，不补跑§1067异常环境下的浏览器矩阵。没有源码行为变更，复用已有验收而非伪造TDD红。供应商质量、自然短租约、逐模式E3和F实际有限发布/回滚/存量处置继续按原出口保留，goal active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F；§14.1–14.3/§15 | §1068 | 原独立安装/retirement/main/Worker入口，当前8ff制品含441源码修复；无源码修改 | 1绿969.89s、2全新依赖环境、11独立进程证明、6份完整PG原件SHA一致、旧投递defer/兼容ACK | 有限发布范围/窗口、兼容消费者保留与旧存量处置；D/E模式和自然计时门 | 本节独立提交，ID见Git历史 |
