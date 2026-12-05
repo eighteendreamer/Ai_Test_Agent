@@ -40140,3 +40140,37 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL=$env:DATABASE__REDIS_URL
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F；§14.1–14.3/§15 | §1068 | 原独立安装/retirement/main/Worker入口，当前8ff制品含441源码修复；无源码修改 | 1绿969.89s、2全新依赖环境、11独立进程证明、6份完整PG原件SHA一致、旧投递defer/兼容ACK | 有限发布范围/窗口、兼容消费者保留与旧存量处置；D/E模式和自然计时门 | 本节独立提交，ID见Git历史 |
+
+
+## 1069. v4 C、§10.1/H07/H11：非审批等待的真实恢复缺口与只读待办原件内核（2026-12-05）
+
+§1067的两项外部条件不是全部剩余工作。本节按v4“图未完成、非审批位置崩溃”核查现有FrameworkMessageRecovery、原message result reader/原生终态、GraphInput、ToolJob及官方状态材料。当前runtime_submitted无结果资产时只走read_completed_message；不是已有非终态继续能力。本节先用实际框架/模型账本/Job/原输入复现，再补原件读取子步，**普通消息自动继续仍待接入，不能把读出pending当功能恢复完成**。
+
+真实反例复用原projection/正式message admission/原GraphInput/SessionEventSink、root_budget_provider和FrameworkModelCallPolicy；OpenAI Chat Completions为本机合成HTTP，真实bigdata-major PG/Redis、官方Deep Agents。inspect_value被设为safe而非审批工具：A/B受控marker各1（非真实浏览器/领域Runner）、只有1次模型请求且账本completed；B返回原§1056waiting_resource/browser_lease_lost。§1059守住模型不提前推进，原node无ERROR。测试原领域在旧owner有效时将B结算completed空结果{}，之后只撤销本fixture自己的租约，原Task recovery_required。ensure_framework_message_recovery(native_reader=原inert schema入口)返回None，目标断言失败：**ordinary-wait-red-step1069.xml 1 failed/15.49s**。随后为定位保存原native结构另跑一次，**ordinary-wait-native-red-step1069.xml 1 failed/20.10s**，同一目标红，不作为绿色重复。root next=('tools',)，2个原native task均无error/interrupt，A有result、B无result，A的messages和branch:to:framework_pause.before_model两条pending writes保留。证据C:/qa-1069-ordinary-native/，原工具输出、后续双流/JUnit与私有诊断脚本不覆盖。
+
+根因是非终态原件/准入链缺失，不是审批决定重发，也不是供应商/自然时钟。本独立子步新增src/application/deep_agents/native_pending.py：只通过原source-only reader读取原schema；proof冻结binding/thread、当前checkpoint、完整snapshot/tasks/嵌套状态及原pending writes的官方codec摘要，记录UntrackedValue通道身份，execution_authority固定false。它保留错误/interrupt作观察，不将其判为可执行；不签发Task/owner、不补Job、不调用图/模型/工具、不生成终态或应用资产。现有terminal/interrupt消费者未改，messages闭合规则未弱化。本步proof仅内存/测试证据，不写入旧stage/manifest，不擅自给旧读者增加新格式写入。
+
+参考位置→问题→采用：①native_terminal._native_hash/原BoundPostgresReader→原件摘要/来源而非展示文本→同固定serializer/源身份，不另造存储；②native_approval_batch“LATEST root”规则→历史checkpoint不能授予当前继续资格→同一最新读取，再对传入checkpoint ID作预期头核对；③固定LangGraph1.2.12 Pregel.aget_state→带checkpoint_id时不apply_pending_writes，无ID才应用→所有读取统一无ID物化，显式旧ID拒绝，不能把未应用pending writes的历史读等同当前读；④原官方StateSnapshot/PregelTask字段→子任务/错误不能被摘要省略→完整字段及嵌套state入官方codec摘要，业务资格留给下一步。源码路径/hash/固定四包版本保存在native-pending-upstream-step1069.json，无依赖升级。
+
+TDD与保留结果：
+
+| JUnit名（私有证据根） | 实际结果 | 事实 |
+| --- | --- | --- |
+| native-pending-reader-red-step1069.xml | 1 failed/14.51s | 新行为尚无reader模块；fixture已产生真实非审批待办 |
+| native-pending-reader-first-step1069.xml | 1 failed/12.79s | 初版将latest与带ID读混用；固定SDKpending-write语义造成完整snapshot不等，未删断言；按上游统一最新物化修复 |
+| native-pending-final-step1069.xml | 51 passed/41.02s | 第一版reader/原消费者通过；不作为最终新增负例后的结果 |
+| native-pending-verified-step1069.xml | 1 failed/15.19s | 扩展pending-write注入替身复用可变checkpoint，SDK内存物化改变替身引用；真实saver每次反序列化，改替身每读deepcopy，原DB/快照不变断言不改；不是生产写入 |
+| native-pending-validated-step1069.xml | **51 passed/43.65s** | 当前最终源码，5新测试＋terminal32＋interrupt14，无error/failure/skip/deselect/pytest warning |
+
+```powershell
+# Agent_Server；与§1065相同RUN_LIVE_POSTGRES_TESTS=1/RUN_LIVE_REDIS_TESTS=1及PG5432/QA_Agent、Redis6379/15环境；固定Agent Python
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_native_pending.py tests/test_framework_native_terminal.py tests/test_framework_native_interrupts.py -x -q -rs --tb=short --basetemp=C:/qa-1069-pending-validated --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/native-pending-validated-step1069.xml
+```
+
+最终wrapper退出0、stderr0；预期原waiting和负例拒绝日志保留，不能声称运行无warning日志。正例的官方snapshot全量相等、pending writes全量不变、重复读取等价；thread/ns/旧头/终态伪装/缺checkpoint拒绝；错误/interrupt、嵌套state、ERROR write变化均改变相应摘要且execution_authority始终false；新schema/未知字段/改scope/提权反例拒绝。原Task/stage/全部Job逐字段不变，模型仍1、效果仍2，没有读出终态资产。事实文件C:/qa-1069-pending-validated/test_original_nonapproval_pend0/pending-reader-evidence.json；native-pending-verified-evidence-step1069.json绑定7份历史JUnit、最终命令、固定SDK、3份源码与事实hash。AST/compile实际通过；ruff/mypy仍未安装未运行。全局引用只在新模块与新测试，尚无运行时消费方；不伪称已接线。
+
+下一必需子步：在原message_recover体系中用原冻结输入、当前checkpoint及原pending写入/任务、已结算模型账本、原ToolJob结果/身份和当前owner核对共同建立继续资格；最新头/任务/写入变化须拒绝，未知效果不得重执，再复用原唯一执行与投影链。当前真实反例的None出口尚未关闭，普通非审批图内恢复仍待实现/端到端验证。不得以此reader proof直接invoke，不新增并行调度或拿终态读取失败做宽松fallback。供应商D/E质量、自然2秒UI租约、其余模式和F发布/存量门仍保留；goal active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H07/H11 | §1069 | 新native_pending只读proof、真实非审批待办fixture/测试；原正常执行/终态/审批链不改 | 原整体2次真实红；reader TDD/SDK语义红→最终51绿43.65s；业务/Task/stage不变 | 原message_recover非终态资格/续跑/唯一投影与独立Worker回归；全部原D/E/F门 | 本节独立提交，ID见Git历史 |

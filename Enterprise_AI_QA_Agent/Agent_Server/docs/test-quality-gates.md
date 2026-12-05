@@ -2015,3 +2015,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1068复用原worker retirement单场验当前8ff不可变制品（src与441相同）/旧bc制品：两原锁离线依赖环境，1 passed969.89s，无skip；原绑定完成后旧6进程退出，当前停新Turn待命，旧精确投递由当前defer/兼容制品终态ACK，11进程证明、6份完整PG快照SHA相同。API预期terminate exit1如实保留，14份子进程stderr无ERROR词/Traceback。迟到ACK阶段无新增模型调用/工具效果；无自动兼容路由/生产退役声明；不是供应商/自然2秒TTL/其它模式质量或全部F。详细命令、归档hash与原件见实施记录§1068。
+
+
+§1069确认非审批图未完成/Job可信终态的原message恢复返回None，整体真实反例两红保留。新增native_pending仅采集当前头、完整task/state及pending writes的官方codec证据，execution_authority=false，未接入运行时准入/Task/投影；不能直接授予继续权。固定SDK带checkpoint_id不apply pending writes，reader统一latest物化并核对预期头；保留兄弟结果、错误、interrupt和嵌套状态。TDD历史及替身可变对象红均留存，最终新5＋terminal32＋interrupt14共51 passed43.65s；原messages/终态断言不改。下一步必须完成原message_recover安全准入/续跑，不能用本读内核宣称C完成。
