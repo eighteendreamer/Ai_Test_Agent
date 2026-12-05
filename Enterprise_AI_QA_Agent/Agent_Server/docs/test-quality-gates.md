@@ -2006,3 +2006,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1063在§1059源码修复后重新执行原独立安装入口：当前441bebcc6与前版bc3340ec4两真实Git归档，两干净venv按原hash锁离线安装/pip check，consumer恢复/全能力/导入来源与官方合成图均通过，1 passed571.11s。原115锁包不升级、未启动服务；新归档SHA e8a900e1280d387ea40dbed5a95f01caa51d21fff581505d76b7ab4cba210424。不能用此前§1057制品绿色冒充本版本，也不能用本场import证明E4或真实供应商/领域恢复已验收。
+
+
+§1065补齐等待结果的owner交接：历史格式的自有租约撤销、当前prepared策略3/schema2的真实SessionService失败退出，各成功/失败/未知三场；加原两参数与2恢复回归，最终10 passed155.08s。10独立替代Worker，原效果一次、无重执，未知不产生继续任务；4已知场snapshot完整messages/native proof与原生返回oracle严格相等。可靠终态由受控原领域在owner失效前提交，非真实Runner迟到接纳/自然2s租约/供应商或生产E4。9次测试装配失败和正确guard拒绝全部保留，不算生产缺陷红；完整命令/范围见原记录§1065。

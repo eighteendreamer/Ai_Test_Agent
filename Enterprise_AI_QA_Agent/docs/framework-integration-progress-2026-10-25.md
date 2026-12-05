@@ -39993,3 +39993,48 @@ $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa
 | --- | --- | --- | --- | --- | --- |
 | F；§7.4/§14.2 | §1064 | 原ToolJob/审批metadata/Session/Task只读关联，无行为修改 | 1 CLI Job对应已批准/已完成Session；3旧排队attempt0/idle，无数据写入 | 原外部效果查证/旧谱系保留或授权处置，不能盲重派/清空 | 本节独立提交，ID见Git历史 |
 | D；§6.2/§17.3 | §1064 | 原显式Token字段配置与固定SDK；公开网关文档 | profile=null/请求2048映射一致；公开文档未证明max_tokens修复；付费0 | 端点参数/usage契约、结构化质量/评分 | 同上 |
+
+
+## 1065. v4 C/E、§7.3–7.4/§8.1/H02/H07/H11：原生等待后的独立 Worker 交接与未知效果不重执（2026-12-05）
+
+§1059只证明同一owner下已知结果补齐后的继续，本节补真实PG/Redis及独立替代Worker的边界，不沿用同owner绿色外推跨Worker。先查原continuation/recovery/tool authority、prepared_approval_runtime、framework_worker_process/原P0矩阵和各原件reader；没有生产行为变更，不新增调度/恢复分支、放宽owner或更改消息契约。新的`tests/test_framework_wait_handoff.py`复用这些现有入口，原§1056两字段waiting_resource/browser_lease_lost仍为目标样本，业务效果为受控marker。
+
+参考位置→问题→采用：①原`prepared_approval_runtime`→当前producer必须在首次准备时冻结格式/消息槽→直接复用正式准备入口，不在旧checkpoint上切换格式；②原task_control独立Worker及graph-return-oracle→owner交接/原生消息证明→Outbox→RedisTaskWorker的真实独立进程，对账进程显式禁止图/模型/工具入口；③原owner_row→已完成Task DTO不保留执行owner→以持久task/attempt/epoch核对；④原tool projection/receipt规则→批准材料在native artifact，receipt仅定位/输出hash，拒绝材料规则另存→按原格式校验，不要求不存在的重复材料。oracle只作测试比较，绝不传入恢复。
+
+两类生产路径各completed/failed/unknown三场：历史原生格式使用原runtime_harness，原owner经测试自有0秒租约撤销；当前prepared策略版本3/材料schema2使用真实dispatcher/SessionService，正确传冻结graph input/event/result回调，原任务因FrameworkToolResultUnsettled→DeepAgentRuntimeError真实失败退出。原调用在测试进程（非独立API/原生产者OS强杀），替代阶段10个独立OS Worker。已知终态由测试原领域回执在原owner仍合法时写入；不是owner失效后伪造/接纳真实Runner迟到结果。未知场不补终态。
+
+新测试装配失败全部保留，**不算产品缺陷红测**，也未据此改生产规则：
+
+| 原JUnit后缀（framework-wait-handoff…step1065.xml） | 实际结果 | 查明原因及采用的正确契约 |
+| --- | --- | --- |
+| 无附加后缀 | 1 collection error/10.31s | 校验器导入错误；原native_terminal函数 |
+| -runtime- | 1 failed/12.87s | 投递后才换stream造成relay0；stream在受理前固定 |
+| -stream- | 1 failed/36.12s | 完成Task.runtime_owner为空；用原持久owner行 |
+| -owner- | 1 failed/30.86s | 已projected后误用未投影资产缺口reader，被正确拒绝；改原生返回oracle与正式snapshot全量比较 |
+| -native- | 1 failed/29.86s | 旧原生wire本无typed artifact；按历史协议校验，不臆造材料 |
+| -final- | 3 passed/1 failed/78.14s | 错将producer策略2等同材料schema2；实际策略3生成schema2 |
+| -current- | 3 passed/1 failed/60.07s | 在legacy checkpoint中途切策略，原槽不完整；改首次准备的现有fixture |
+| -prepared- | 3 passed/1 failed/60.34s | prepared调用误走无graph input的低层resume helper；改原SessionService |
+| -service- | 3 passed/1 failed/93.50s | 批准receipt不复制native材料；按既有原件/定位/output hash核对 |
+
+这些多次装配错误之后已改为原正式producer/入口和持久原件，不继续靠假定的DTO/版本字段修补；历史初始3绿反复出现不相加，不以正确guard的拒绝宣称发现生产缺陷。本步新增覆盖已有§1059 TDD修复及恢复机制，没有新生产逻辑，不能伪称每个装配失败都是目标红。
+
+```powershell
+# Agent_Server；固定Agent Python；bigdata-major PG5432/QA_Agent、Redis6379/15；仅fixture自有UUID表/键
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL=$env:DATABASE__REDIS_URL
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_wait_handoff.py tests/test_framework_tool_authority.py::test_returned_browser_lease_wait_cannot_close_batch_or_advance_model tests/test_framework_approval_recovery.py::test_unknown_started_effect_blocks_reconciliation_and_keeps_original_facts tests/test_framework_approval_recovery.py::test_native_result_survives_lost_projection_and_sibling_finishes -x -q -s -rs --tb=short --basetemp=C:/qa-1065-wait-validated --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/framework-wait-handoff-validated-step1065.xml
+```
+
+最终当前源码/测试实际 **10 passed／155.08s，无failure/error/skip/deselect/pytest warning**，外层双流共157.41s。6新场＋§1059原两参数＋既有未知效果/原生结果恢复2场，不是213模块重跑。10个替代进程exit0且已join；对账Worker图/模型/工具入口禁止，四个已知终态继续Worker各adapter调用1、工具新增效果0，两个未知场adapter/新增效果均0、无approval_recover、receipt未applied。所有原效果marker严格1，旧owner写入被拒绝，原Task/Job在接管后逐字段保持；当前材料schema2状态/输出/原始started/completed时间与原Job一致，receipt绑定原native call/output hash。4个已知场的正式snapshot.framework_messages与独立保存的真实原生返回逐字段相等，native_terminal proof相等、原生工具配对闭合、仅一个新可见AI消息，成功空输出{}与失败原error均保留。未知场保持recovery_required，不伪造继续资格。
+
+stdout/stderr完整保存在私有根`framework-wait-handoff-validated-step1065.{stdout,stderr}`，stderr8094字节含两个预期未知结果对账异常，不能称日志无ERROR。原9次装配失败JUnit及代表性中途切格式草稿保留；最终`C:/qa-1065-wait-validated/`有6份handoff facts、4份native-return-oracle和4份completed-snapshot，共14文件。`framework-wait-handoff-verified-step1065.json`核对各文件hash/大小、全部10份历史JUnit和10个进程PID/exitcode。新测试compileall通过；ruff/mypy仍未安装，未运行。不拉镜像/升级依赖/改共享服务、时钟、自然TTL或生产路由，不调用供应商/浏览器/真实领域Runner。
+
+本节只关闭“受控可靠原Job终态在退出前提交后可跨Worker消费，未知结果不得重执”的验收出口；真实Runner查询/迟到观察如何被当前owner验证、自然2秒资源租约、各模式E3与F真实部署仍按原出口保留，不用本步替代。完整goal继续active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E；§7.3–7.4/§8.1；H02/H07/H11 | §1065 | 新等待交接测试；复用原prepared producer、独立Worker、owner/原件/投影链；无生产修改 | 9次装配失败保留；最终6新场＋4相关回归10绿155.08s、10独立Worker、原效果1/新效果0 | 真实领域迟到原件/查询、自然短租约、供应商/其它E3/F发布门 | 本节独立提交，ID见Git历史 |
+
+§1065暂存核验补记：首次直接比较工作区/索引字节因Git常规CRLF→LF而失败，未提交；随后核对仅换行差异、AST完全相同，源码内容/断言不变，证明存于framework-wait-handoff-staged-step1065.json。diff检查通过，不修改原始证据换行。
