@@ -2009,3 +2009,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1065补齐等待结果的owner交接：历史格式的自有租约撤销、当前prepared策略3/schema2的真实SessionService失败退出，各成功/失败/未知三场；加原两参数与2恢复回归，最终10 passed155.08s。10独立替代Worker，原效果一次、无重执，未知不产生继续任务；4已知场snapshot完整messages/native proof与原生返回oracle严格相等。可靠终态由受控原领域在owner失效前提交，非真实Runner迟到接纳/自然2s租约/供应商或生产E4。9次测试装配失败和正确guard拒绝全部保留，不算生产缺陷红；完整命令/范围见原记录§1065。
+
+
+§1066另获4次协议诊断授权后，流式/非流式×两种Token字段全部请求64，实际各HTTP200/1attempt；wire自报164/171/172/152，两流重复usage→SDK342/304。诊断exit2，不能当作质量通过，也不能从usage自报推定实际生成量/账单；四场可见文本87字符/32行且length。流原件有DONE、无截断但未见HTTP EOF，边界如实保留。原映射/重试/取证消费者11绿，本机4场预检通过；4次授权用尽，不修改共享profile/SDK/旧账本。详细命令与原件hash见原记录§1066。

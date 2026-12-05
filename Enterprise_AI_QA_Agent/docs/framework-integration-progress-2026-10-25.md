@@ -40038,3 +40038,44 @@ stdout/stderr完整保存在私有根`framework-wait-handoff-validated-step1065.
 | C/E；§7.3–7.4/§8.1；H02/H07/H11 | §1065 | 新等待交接测试；复用原prepared producer、独立Worker、owner/原件/投影链；无生产修改 | 9次装配失败保留；最终6新场＋4相关回归10绿155.08s、10独立Worker、原效果1/新效果0 | 真实领域迟到原件/查询、自然短租约、供应商/其它E3/F发布门 | 本节独立提交，ID见Git历史 |
 
 §1065暂存核验补记：首次直接比较工作区/索引字节因Git常规CRLF→LF而失败，未提交；随后核对仅换行差异、AST完全相同，源码内容/断言不变，证明存于framework-wait-handoff-staged-step1065.json。diff检查通过，不修改原始证据换行。
+
+
+## 1066. v4 D/E1/E3、§6.2/§13/§17.3：四场有限网关协议诊断（2026-12-05）
+
+§1061追加8次已全部使用，本节没有把旧预算继续使用。先按§1064确定的现有显式配置能力，冻结流式/非流式×max_completion_tokens/max_tokens四场、每场请求输出64 Token、90秒总等待、SDK timeout60秒、max_retries0；提示词仅要求打印1到10000，不发送历史源码。费用“无上限”沿用；用户另行明确允许这4次协议诊断后才执行。物理发送hook在第5次之前拒绝，最终实际恰好4次，不申请或发起更多调用。
+
+参考位置→问题→采用：原OfficialChatModelFactory/ModelRequestProfile→区分字段兼容性而非猜测切换→仅克隆内存DTO，不写共享模型；原http_observation→请求/响应取证→沿原client hooks保存body/hash；tests/test_sdk_midstream_retry_boundary.py→Mock响应须经过实际异步读取→采用其AsyncByteStream方式；固定OpenAI SSEDecoder→按官方SSE帧读取已保存usage，不自造流解析/去重规则。私有诊断脚本不是生产网关、调度或新的兼容fallback。
+
+首次本机self-test失败：MockTransport以content构造的SSE已缓存，SDK消费不再经过stream tee，两个原件为空，不能证明取证有效。初始脚本和C:/qa-1066-protocol-offline/保留。核对原实现后只改本机替身为AsyncByteStream；新的C:/qa-1066-protocol-offline-stream/四请求全部通过，外网0，确证请求中仅有对应字段64、重复usage/超限自报识别、SDK双倍聚合、无随机fixture密钥写入。该装配失败不是生产取证故障，也不是产品目标红测。
+
+本机预检、计划、实际执行命令（工作目录Agent_Server，固定Agent Python；脚本与计划均在私有证据根）：
+
+```powershell
+$e='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u "$e/configured_gateway_probe_step1066.py" --self-test --output C:/qa-1066-protocol-offline-stream
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u "$e/configured_gateway_probe_step1066.py" --plan --output "$e/configured-gateway-protocol-plan-step1066.json"
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u "$e/configured_gateway_probe_step1066.py" --execute --expected-sha ea63f80fd89f77061e7d8b2582f34ed3e9047c1f63d8f29f216a682fba8bc5b6 --output C:/qa-1066-protocol-live
+```
+
+计划读取仅MySQL SELECT；配置指纹与§1061一致。脚本SHA256=4e1ee90791f3bce7f10189785d22931ba745e53c802c8f5b05177fc2748b03f7，计划SHA256=cc4dd63d0e5e444dad22e33c3444a38ab1d0976bbc3c3b9889d89f1722d6bbfe。真实执行39.43秒，诊断exit2，stderr0字节；不是4场质量通过。
+
+| 参数 | stream | 实际HTTP/attempt | wire自报输出usage | SDK输出usage | 诊断 |
+| --- | --- | --- | --- | --- | --- |
+| max_completion_tokens=64 | false | 200/1 | 164 | 164 | 自报大于请求上限 |
+| max_completion_tokens=64 | true | 200/1 | 171、171 | 342 | 重复累计usage、SDK双倍、自报大于请求上限 |
+| max_tokens=64 | false | 200/1 | 172 | 172 | 自报大于请求上限 |
+| max_tokens=64 | true | 200/1 | 152、152 | 304 | 同上 |
+
+四场finish_reason均length，可见文本均87字符/32行；**不能由usage自报超过64直接证明真实生成Token或账单超过64**，本节没有独立Grok分词器/账单证明。确认的是usage口径与请求上限不一致、改字段名没有消除本次异常；不推断网关内部模型/注入/计价原因。两份流原件已包含[DONE]、无body截断，但SDK在DONE处停止，没有观察到原HTTP字节流EOF，response_complete=false如实保留；非流式EOF=true。不能将DONE等同传输EOF，更不为凑绿色改生产观察器。
+
+8份请求/响应body逐一核对大小/SHA；原件、report、summary保留C:/qa-1066-protocol-live/。私有根gateway-protocol-{selftest,live-command,verified}-step1066.json及完整stdout/stderr绑定脚本/计划/JUnit/原件hash。不保存认证头或模型记录，不修改原账本/SDK/共享配置，不把双倍数值除二当账单，不解析Markdown替代结构化结果。4次新增授权已用尽。
+
+```powershell
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_chat_models.py::test_explicit_chat_token_profile_is_preserved_on_the_wire tests/test_framework_chat_models.py::test_no_hidden_sdk_retry_when_shared_policy_owns_retries tests/test_model_http_observation.py tests/test_model_request_profile.py::test_http_400_is_not_reissued_with_other_fields -x -q -rs --tb=short --basetemp=C:/qa-1066-protocol-consumers --junitxml="$e/gateway-protocol-consumers-step1066.xml"
+```
+
+实际11 passed/16.05秒，无skip/deselect/pytest warning、stderr0字节；官方SDK＋本机合成HTTP，不外推真实供应商正确性。没有生产/测试源码变更，因此不伪称修复或额外产品TDD。本节排除了“本地没有映射正确字段/改字段即可解决”的推测；供应商内部根因仍需端点契约/修正，D最终结构化capture/独立评分仍未通过。继续其它已授权出口；自然短租约/UI、真实领域迟到观察、E3/F发布仍按原要求保留，goal保持active。不拉镜像/升级依赖/修改共享服务、时钟或生产路由。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E1/E3；§6.2/§13/§17.3 | §1066 | 现有官方factory/observer/profile；私有有限诊断脚本，无生产修改 | 本机4场预检通过、消费者11绿；授权4次HTTP200但协议诊断exit2，原件hash核验 | 供应商usage/上限契约或修正、最终结构化质量与独立评分；其余E/F门 | 本节独立提交，ID见Git历史 |
