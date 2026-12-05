@@ -2000,3 +2000,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1060按用户授权仅执行`test_security_report_product.py`：它复用原三场header evidence，实际2GET；缓存Kali不pull，真实四存储/独立API重启/built App/Chromium，1 passed98.93s。missing4发现、complete0、unreachable失败无发现；原9工件重启后hash/大小一致、跨Session404，报告partial/需关注，浏览器JSON下载与最终字段一致。3临时容器结束后不存在。主动API重启窗口4个预期500保留，不计作无错误运行。不是安全模型规划/正式Campaign全链或cleanup receipt验收，详细证据与边界见实施记录§1060。
+
+
+§1061用户另授权的8次已全用：前后固定源码各4次真实HTTP200/有效工具，但都在第5次调用前因calls预算中断，两个CLI命令分别1 failed，capture0；不再用连接正常称质量通过。8份wire均请求max_completion_tokens2048；响应重复两条usage，固定官方SDK离线8/8重现双倍聚合；后例第4次单条usage自报4509输出（账本9018），供应商自报/实际账单不可混同。32原对象hash已核验，原失败和原账本不改，无SDK升级/去重fallback/新付费重试。详细授权/命令/范围见§1061。

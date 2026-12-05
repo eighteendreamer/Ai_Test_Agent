@@ -39892,3 +39892,33 @@ $env:SECURITY_RUNNER_DOCKER_PULL_POLICY='never'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E安全模式；§12.2/§13 | §1060 | 复用原header profile、ToolRuntime/报告resume、built App；无源码修改 | 原产品节点1绿98.93s；2GET/9原件/3容器无残留/重启与下载一致 | 安全Agent规划/正式授权Campaign全链、其它E3、自然短租约、供应商及F发布门 | 本节独立提交，ID见Git历史 |
+
+
+## 1061. v4 D/E、§6.2/§13.4/§17.3：新Key追加8次真实调用均执行，四调用预算内未形成结构化审查（2026-12-05）
+
+用户已确认费用“无上限”，本轮另明确授权追加最多8次：两份原固定源码各4次、每次请求输出上限2048、每例300秒；原端点/源码发送范围不变。先查原configured质量入口、原capture/scorer、固定dataset和独立API/Worker流程。只读MySQL选择仍为grok-4.7/api.layso.ai/OpenAI Chat，配置指纹`ea63f80fd89f77061e7d8b2582f34ed3e9047c1f63d8f29f216a682fba8bc5b6`、credential_present=true，不输出/改Key。Redis14预检0键/0其他client。首次独立预检因未补tests路径而ModuleNotFoundError，新增调用0；补原tests导入路径后预检通过，不算供应商失败。
+
+```powershell
+# Agent_Server；原Agent Python；复用bigdata-major四存储；无镜像或服务配置修改
+$env:RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS='1'; $env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/14'; $env:QA_ISOLATED_RUNTIME_REDIS_URL=$env:DATABASE__REDIS_URL
+$env:QA_REVIEW_MODEL_KEY='grok-4.7'; $env:QA_REVIEW_MODEL_CONFIG_SHA256='ea63f80fd89f77061e7d8b2582f34ed3e9047c1f63d8f29f216a682fba8bc5b6'; $env:QA_REVIEW_MAX_CALLS_PER_CASE='4'
+$evidence='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_configured_code_review_quality_cli.py -x -q -rs --tb=short --basetemp=C:/qa-1061-provider --junitxml="$evidence/configured-review-supplier-step1061.xml"
+# 首例目标红已查明后，剩余4次仅执行原第二例，不重跑首例：
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest 'tests/test_configured_code_review_quality_cli.py::test_selected_configuration_produces_committed_review_capture[1]' -x -q -rs --tb=short --basetemp=C:/qa-1061-provider-control --junitxml="$evidence/configured-review-supplier-control-step1061.xml"
+```
+
+第一命令 **1 failed／133.57s**，第二例因-x未运行；第二命令原对照例 **1 failed／288.25s**。各自Session实际interrupted != completed，capture均0，评分/独立质量裁决未运行；不是一次两参数全绿/全跑。根因由原账本/原响应证实：每例4条completed模型调用、各1次真实HTTP200、invalid_tool_calls=0、finish_reason均tool_calls，未交FrameworkCognitiveResult；第五调用在本地因calls预算拒绝，非deadline、租约失败或重试耗尽。前例glob/glob→read_file→read_file/grep/grep→四grep；后例glob/grep→read_file→read_file→grep/glob/grep。模型仍在探索上下游，不能将这些有效原生调用当最终审查通过，也不能沿用旧文本marker故障认定新Key无效。
+
+新增8次授权已全部消耗，未追加重试/改Prompt、源码、断言、结构化协议或扩大预算。fixture使用当前源码可信内部Git快照（含441bebcc6），不是独立venv安装/用户HEAD归档；独立main与v2 Worker、真实PG/MySQL/Redis/RustFS，两个各自自有UUID数据库/配置表/桶/键正常清理。每例保留16模型对象，全部32对象长度/hash已重新核验。原失败不重置、不生成伪capture或从Markdown补解析。
+
+另发现供应商流式usage/上限异常：8份实际wire request均`stream=true,max_completion_tokens=2048`，max_tokens未传，原配置映射一致；每份响应均有两条数值完全相同的usage事件，官方SDK聚合账本因此为单条usage的两倍。对照第4次单条供应商usage自报completion_tokens=4509（账本9018），超过2048请求上限；这只是供应商自报数，不是独立tokenizer测量或费用凭证，不能宣称实际金额/Token硬上限已保证。使用本机原OfficialChatModelFactory与固定SDK，经httpx.MockTransport离线回放全部8份原SSE，**8/8聚合值精确重现、外网/付费请求0**。参考固定langchain_openai `base._convert_chunk_to_generation_chunk`与langchain_core `AIMessageChunk` usage累加、项目UsageObservedChatOpenAI仅旁路观察不改转换。未升级/修改SDK、未加供应商特判去重或把账本直接改半，历史原值保留。
+
+证据：两次原JUnit/双流和argv、`configured-review-preflight-step1061.json`、`configured-review-readback-step1061.json`、`configured-review-usage-readback-step1061.json`、`configured-review-offline-sdk-replay-step1061.json`。源运行分别在`C:/qa-1061-provider/test_selected_configuration_pr0/`与`C:/qa-1061-provider-control/test_selected_configuration_pr0/`，原`quality-runtime-evidence`保存完整原件。生产源码/测试未改，此步为真实验收与离线因果核验；质量门保持未通过。后续须先明确该端点的完成预算/流式usage/输出上限兼容处理，不能无限付费重试或以供应商可连接替代D模式质量验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E；§6.2/§13.4/§17.3 | §1061 | 原configured两固定版本质量入口、官方SDK原SSE离线回放；无源码修改 | 两独立命令各1红；新增8/8实际HTTP200，结构化capture0；32对象hash；离线8/8复现usage累加 | 预算内最终认知结果、独立评分；供应商usage/请求上限兼容；其它E3/F | 本节独立提交，ID见Git历史 |
