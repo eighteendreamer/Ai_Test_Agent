@@ -1942,7 +1942,7 @@ class RuntimeService:
         visible_keys = list(state.get("model_visible_tool_keys") or [])
         batch = state.get("context_bundle", {}).get("deep_agent_approval_batch", [])
         by_call = {item["metadata"]["call_id"]: item for item in batch}
-        from src.application.deep_agents.native_interrupts import executing_tool_identity
+        from src.application.deep_agents.native_interrupts import executing_tool_identity, executing_tool_task
         from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
         from src.schemas.framework_approval import framework_tool_call_id
         from src.schemas.runtime_binding import RuntimeBinding
@@ -1992,10 +1992,12 @@ class RuntimeService:
         async def invoke(descriptor, tool_runtime, arguments: dict[str, Any]):
             call_id = tool_runtime.tool_call_id
             approved = by_call.get(call_id)
+            native_task = None
             if binding is not None:
                 if current_framework_owner() != owner:
                     raise FrameworkApprovalRecoveryRequired("Governed tool execution owner changed")
                 identity = executing_tool_identity(binding, tool_runtime, descriptor.key, arguments)
+                native_task = executing_tool_task(binding, tool_runtime, identity)
                 call_id = framework_tool_call_id(binding, identity)
                 saved = await self._framework_approval_projection.find_for_call(owner, identity)
                 if call_id in gates and saved is None:
@@ -2011,6 +2013,7 @@ class RuntimeService:
                 ModelToolCall(id=call_id, name=descriptor.key, arguments=arguments),
                 self._deep_agent_governance_context(state),
                 approval=approved,
+                **({"native_task": native_task} if native_task is not None else {}),
             )
             if approved:
                 result.record.approval_id = approved["id"]

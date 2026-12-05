@@ -2021,3 +2021,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1070将后端旧planning/hash/action wire目标所需的两组原报告记录固定为tests/fixtures/legacy_case_contracts/，来源blob/SHA与选定键见provenance；4历史lease_token一致换成合成UUID，其余选定值逐值相同。消费者仅改Path，不削断言、不恢复用户删除的历史docs。原62 passed/1 failed的FileNotFoundError保留；3个静态旧契约目标实际3 passed13.62s。不是本机服务、原生任务身份草稿或全系统验收。
+
+§1071在正常受管工具派发前，从固定SDK注入ExecutionInfo冻结原graph_task_id和完整调用身份，保存新Job可选framework_native_task；PG整行/输出merge/claim不可改写或为旧Job补造。它不授予恢复权，不改变公共ToolExecutionContext wire；旧Job重复create保持原件。真实缺原件先红，新12及消费方共86 passed317.95s；最新审批/投影/messages等178绿（含根/嵌套位置精确匹配），独立强杀首场3秒租约在距上次续租0.286秒后PTTL=-2，Worker失租退出1，5参数未运行。保留失败，不放宽TTL、不重跑取绿，不宣称P0矩阵通过或普通自动续跑完成。详细命令与step1070原件对应原实施记录§1071；下一步仍为非终态资格/原message_recover续跑/唯一投影。

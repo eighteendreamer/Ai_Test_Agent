@@ -12,6 +12,7 @@ import logging
 from src.runtime.execution_context import current_framework_owner
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
 from src.runtime.store import ContinuationLeaseLostError
+from src.schemas.framework_native_task import NATIVE_TASK_KEY
 
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,15 @@ def assert_tool_scope(value, owner):
     elif (value["session_id"] != owner.binding.session_id or value["turn_id"] != owner.binding.turn_id
         or (bound is not None and bound != owner.binding.binding_id)):
         raise ContinuationLeaseLostError("ToolJob differs from the captured framework binding")
+
+
+def require_native_task_metadata(previous, metadata, *, replacement=False):
+    """Preserve the original optional fact; updates cannot invent old positions."""
+    if (previous is not None and (replacement or NATIVE_TASK_KEY in metadata)
+        and previous["metadata"].get(NATIVE_TASK_KEY) != metadata.get(NATIVE_TASK_KEY)):
+        logger.warning("framework_native_tool_task_write_rejected", extra={"tool_job_id": previous["id"],
+            "binding_id": previous["metadata"].get("framework_binding_id")})
+        raise ContinuationLeaseLostError("ToolJob replacement would change its original native task")
 
 
 def lock_tool_authority(cur, settings, job_id, *, candidate=None, owner=None, check_execution=True):
@@ -56,6 +66,8 @@ def lock_tool_authority(cur, settings, job_id, *, candidate=None, owner=None, ch
             if saved["metadata"].get(EXECUTION_KEY) != execution_reference(owner):
                 raise ContinuationLeaseLostError("ToolJob execution belongs to a different framework attempt; reconcile it")
         if candidate is not None and saved is not None:
+            if check_execution:
+                require_native_task_metadata(saved, candidate.metadata, replacement=True)
             if owner is not None and any(saved[key] != getattr(candidate, key)
                 for key in ("session_id", "turn_id", "call_id", "tool_key", "input_payload")):
                 raise ContinuationLeaseLostError("Whole-row replacement would change frozen ToolJob identity")

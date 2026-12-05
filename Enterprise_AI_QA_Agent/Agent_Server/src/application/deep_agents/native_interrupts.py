@@ -28,8 +28,8 @@ def _source_call(messages, tool_call_id, tool_name, arguments):
     return source, calls[0]
 
 
-def executing_tool_identity(binding, runtime, tool_name, arguments) -> FrameworkToolCallIdentity:
-    """Read the injected current call, keeping its parent graph namespace.
+def _execution_info(binding, runtime):
+    """Read the injected current task, keeping its parent graph namespace.
 
     Fixed 1.2.12 ExecutionInfo.checkpoint_ns is task-scoped (see _algo.py).
     Strip only the final tools:<task_id> component; ancestor task IDs identify
@@ -39,10 +39,27 @@ def executing_tool_identity(binding, runtime, tool_name, arguments) -> Framework
     if (info is None or info.thread_id != binding.thread_id or not runtime.tool_call_id
         or info.checkpoint_ns.rsplit("|", 1)[-1] != f"tools:{info.task_id}"):
         raise FrameworkApprovalRecoveryRequired("Executing tool has no matching native runtime identity")
+    return info
+
+
+def executing_tool_identity(binding, runtime, tool_name, arguments) -> FrameworkToolCallIdentity:
+    info = _execution_info(binding, runtime)
     messages = runtime.state.get("messages", []) if isinstance(runtime.state, dict) else []
     source, call = _source_call(messages, runtime.tool_call_id, tool_name, arguments)
     return FrameworkToolCallIdentity(checkpoint_namespace=info.checkpoint_ns.rpartition("|")[0],
         source_message_id=source.id, tool_call_id=call["id"], tool_name=tool_name, arguments=arguments)
+
+
+def executing_tool_task(binding, runtime, identity):
+    """Freeze the official position; never infer it from tool name or list order."""
+    from src.schemas.framework_native_task import FrameworkNativeToolTask
+
+    info = _execution_info(binding, runtime)
+    if (runtime.tool_call_id != identity.tool_call_id
+        or info.checkpoint_ns.rpartition("|")[0] != identity.checkpoint_namespace):
+        raise FrameworkApprovalRecoveryRequired("Executing native task differs from its original call")
+    return FrameworkNativeToolTask(**identity.model_dump(mode="json"), graph_task_id=info.task_id,
+        thread_id=info.thread_id, binding_fingerprint=binding.fingerprint)
 
 
 def _pending_tool_tasks(state):

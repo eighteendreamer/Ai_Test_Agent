@@ -48,11 +48,13 @@ async def test_framework_injected_tool_identity_matches_saved_interrupt(checkpoi
 
     h = checkpoint_harness
     await start(h)
-    received = []
+    received, positions = [], []
 
     async def invoke(descriptor, runtime, arguments):
-        from src.application.deep_agents.native_interrupts import executing_tool_identity
-        received.append(executing_tool_identity(h.binding, runtime, descriptor.key, arguments))
+        from src.application.deep_agents.native_interrupts import executing_tool_identity, executing_tool_task
+        identity = executing_tool_identity(h.binding, runtime, descriptor.key, arguments)
+        received.append(identity)
+        positions.append(executing_tool_task(h.binding, runtime, identity))
         return "observed"
 
     descriptor = ToolDescriptor(key="inspect_value", name="Inspect value", description="Inspect a test value",
@@ -82,6 +84,10 @@ async def test_framework_injected_tool_identity_matches_saved_interrupt(checkpoi
             assert framework_tool_call_id(h.binding, received[index]) == framework_tool_call_id(h.binding, native)
             assert received[index].source_message_id == native.source_message_id
             assert received[index].checkpoint_namespace == native.checkpoint_namespace
+            assert positions[index].graph_task_id == native.graph_task_id
+            assert positions[index].checkpoint_namespace == native.checkpoint_namespace
+            assert positions[index].binding_fingerprint == h.binding.fingerprint
+            assert positions[index].thread_id == h.binding.thread_id
         assert framework_tool_call_id(h.binding, received[0]) != framework_tool_call_id(h.binding, received[1])
 
 

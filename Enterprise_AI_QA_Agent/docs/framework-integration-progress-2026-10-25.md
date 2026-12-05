@@ -40195,3 +40195,41 @@ TDD与保留结果：
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C受影响消费方、§13.4 | §1070 | 两消费者Path、两选定脱敏fixture、provenance/README；无断言/生产变更 | 原62绿1红保留；3静态旧契约目标通过13.62s，业务值与源逐值一致（4已列租约脱敏例外） | 任务身份草稿/P0/恢复准入、全部原C/D/E/F门 | 本节独立提交，ID见Git历史 |
+
+## 1071. v4 C、§10.1/H07/H11：普通工具派发前冻结原生任务位置，完整续跑仍开放（2026-12-05）
+
+§1069真实非审批等待反例要求把原ToolJob与未完成的官方PregelTask精确关联；旧普通Job只有业务call身份，没有graph_task_id，不能按同名工具或tasks数组顺序猜。当前先补正常执行的原件生产端，恢复准入/后继/执行/唯一投影尚未接入。本节为内部可选metadata事实扩展，无DDL、不改旧stage版本或执行资格。原message_recover返回None的整体红仍保留。
+
+参考位置→问题→采用：native_interrupts.executing_tool_identity与固定LangGraph1.2.12注入ToolRuntime.execution_info→执行位置必须来自官方task而非应用索引→共享原thread/task-scoped namespace核对，新增executing_tool_task；原NativeToolInterrupt/FrameworkToolCallIdentity→保留完整原调用身份→FrameworkNativeToolTask继承原冻结/extra-forbid契约，增加graph_task_id、thread、binding fingerprint和固定格式；原ToolJob once_per_call/PG authority短事务→身份必须先于handler效果持久化且不能事后补造→正常新Job创建时保存framework_native_task，原PG save/output merge/claim路径禁止改变、删除或为旧Job追加该事实。不是新调度层或宽松恢复fallback。
+
+RuntimeService在实际注入回调中取得位置，Governance以当前owner、binding、session/turn、稳定business call ID、工具名及原参数摘要复核；重新validate防止model_copy绕过格式验证。非法事实在assessment/Job/handler之前拒绝并记录安全上下文；不输出原参数或租约能力。旧Job重复create保持原件，无metadata回填；批准Job沿原interrupt链。ToolExecutionContext/asdict及业务handler wire不变。该身份不授予dispatch或恢复权限，原authority检查保留。
+
+本节证据沿用开始实验时的step1070文件名，实施归属为§1071，不改名或覆盖历史：
+
+| 私有证据根JUnit | 实际结果 | 证据范围 |
+| --- | --- | --- |
+| native-tool-task-red-step1070.xml | 1 failed/22.27s | 真实官方图/PG在handler前原Job缺少位置，目标断言失败；原marker各一次 |
+| native-tool-task-first-step1070.xml | 6 passed/16.68s | 第一轮实现，不代表后续扩展断言 |
+| native-tool-task-consumers-step1070.xml | 2 passed/1 failed/25.42s | 新负例的本地import放错函数导致NameError；修正测试import，非产品失败 |
+| native-tool-task-validated-step1070.xml | 62 passed/1 failed/128.97s | 已删除历史报告FileNotFound；§1070已独立迁移fixture，不改原断言 |
+| native-tool-task-final-step1070.xml | **86 passed/317.95s** | 新身份12、authority25、bridge17、replay8、action binding7/admission17；live门开启，无skip/deselect |
+| native-tool-task-approval-step1070.xml | **178 passed/1 failed/323.08s** | runtime65/continuation19/projection53/messages26/errors8/pending5/根与嵌套bridge2绿；强杀首场approved-after_native-none失租失败，其余5参数因-x未运行 |
+
+真实新正例在两Job running/started且handler尚未调用时从PG捕获事实；位置与官方当前两tools task ID逐一相同，原模型AI/source/call/参数/namespace相符。原owner有效时尝试4类整行覆盖及output metadata覆盖，共10次均拒绝，原Job逐字段不变；模型仅1请求、marker效果2次；终态Job保留同一身份。旧Jobcreate不回填、全行与事务claim补造拒绝；6类foreign/未知版本/错误call在任何效果前拒绝。根图和嵌套子图位置均与原NativeToolInterrupt.graph_task_id一致，最新178绿包含这两项新增断言；86绿发生在其前，不混称同一命令。
+
+```powershell
+# Agent_Server；固定Agent Python。两次均RUN_LIVE_POSTGRES_TESTS=1、RUN_LIVE_REDIS_TESTS=1；PG127.0.0.1:5432/QA_Agent，Redis127.0.0.1:6379/15；QA_ISOLATED_RUNTIME_REDIS_URL同Redis。
+$env:RUN_LIVE_DOCUMENT_IMPACT_TASKS='1'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_native_tool_task.py tests/test_framework_tool_authority.py tests/test_framework_tool_bridge.py tests/test_deep_agent_tool_replay.py tests/test_case_action_binding.py tests/test_case_action_admission.py -x -q -rs --tb=short --basetemp=C:/qa-1070-task-final --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/native-tool-task-final-step1070.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_approval_runtime.py tests/test_framework_approval_continuation.py tests/test_framework_tool_projection.py tests/test_framework_tool_messages.py tests/test_framework_graph_execution_errors.py tests/test_framework_native_pending.py tests/test_framework_tool_bridge.py::test_framework_injected_tool_identity_matches_saved_interrupt tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling -x -q -rs --tb=short --basetemp=C:/qa-1070-approval-current --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/native-tool-task-approval-step1070.xml
+```
+
+第二命令wrapper退出1/325.73秒，外层stderr0不等于无错误：pytest捕获独立Worker的ContinuationLeaseLostError/AssertionError。资源租约参数3秒，monitor距上次续租0.2855589秒、PTTL前后-2、renew操作0.0012513秒，日志resource_lease_renew_lost→agent_task_resource_renew_failed→ownership_lost；replacement Worker返回1。失败在最后续跑Worker，尚未进入该场messages最终比较。证据只能证明当时租约已丢，不能单凭该条日志证明时钟为本次唯一原因；§1067另有共享时钟跳跃只读原件。没有修改TTL/续租间隔、服务或时钟，没有重复跑该场取绿。完整P0强杀矩阵当前未通过，5项未运行，不沿用历史绿色替代。
+
+两命令使用真实既有PG/Redis，live动作消费者还使用原MD/DOCX/PDF/MySQL/RustFS和fixture自建HTTP；模型为受控本机，不是供应商验收，marker不是领域Runner。新事实在C:/qa-1070-task-final/test_original_task_is_durable_0/native-task-originals.json，私有native-tool-task-verified-step1071.json绑定源码/历史JUnit/双流/命令hash。8个源/测试文件compile实际通过，全局引用已核对；ruff/mypy未安装未运行。无镜像pull、基础服务部署、共享配置/业务数据修改、付费调用或生产路由；未清理用户历史删除/v3草稿/私有日志。
+
+本节是已提交且局部验证的原件生产前置子步，**集成失败仍保留，普通非审批图内恢复没有完成**。下一步用原GraphInput、模型/Job原件、当前pending写入/任务及checkpoint事件前缀建立只读资格，随后扩展原message_recover版本/claim/统一执行与投影；未知效果或旧缺身份Job必须对账。剩余供应商质量（调用授权已耗尽）、自然短租约、D/E模式与F有限发布/回滚/存量出口保持，goal active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H07/H11 | §1071 | 新native task事实schema、正常派发/Governance、PG不可变规则、新12与bridge断言；无执行资格扩展 | 真实缺原件红→86绿；审批等178绿/强杀1失租红、5未运行；compile通过 | 普通等待恢复资格/原图续跑/唯一投影、P0强杀当前绿及全部原D/E/F门 | 本节独立提交，ID见Git历史 |

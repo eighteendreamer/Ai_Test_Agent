@@ -22,6 +22,7 @@ from src.schemas.agent import ToolDescriptor
 from src.schemas.tool_runtime import ModelToolCall, ToolExecutionRecord
 from src.schemas.intent import ToolSafetyDecision
 from src.schemas.tool_job import ToolJobStatus
+from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
 from src.schemas.framework_approval import (
     FrameworkInterruptLink, NativeToolInterrupt, PreparedFrameworkApproval,
     framework_approval_id, framework_tool_call_id,
@@ -80,8 +81,32 @@ class ToolGovernanceService:
         *,
         approval: dict[str, Any] | None = None,
         prepare_approval: bool = False,
+        native_task: FrameworkNativeToolTask | None = None,
     ) -> GovernedToolCallResult:
         original_arguments = dict(call.arguments)
+        if native_task is not None:
+            from pydantic import ValidationError
+            from src.runtime.execution_context import current_framework_owner
+            from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
+            from src.schemas.framework_approval import approval_value_hash
+
+            owner = current_framework_owner()
+            try:
+                native_task = FrameworkNativeToolTask.model_validate(native_task.model_dump(mode="json"))
+            except (ValidationError, AttributeError, TypeError):
+                logger.warning("framework_native_tool_task_rejected", extra={"tool_key": call.name,
+                    "reason": "unsupported_native_task"})
+                raise FrameworkApprovalRecoveryRequired("Native tool task has an unsupported identity") from None
+            if (owner is None or native_task.binding_fingerprint != owner.binding.fingerprint
+                or native_task.thread_id != owner.binding.thread_id
+                or context.execution.session_id != owner.binding.session_id
+                or context.execution.turn_id != owner.binding.turn_id
+                or framework_tool_call_id(owner.binding, native_task) != call.id
+                or native_task.tool_name != call.name
+                or approval_value_hash(native_task.arguments) != approval_value_hash(original_arguments)):
+                logger.warning("framework_native_tool_task_rejected", extra={"tool_key": call.name,
+                    "reason": "owned_call_mismatch"})
+                raise FrameworkApprovalRecoveryRequired("Native tool task differs from its owned business call")
         assessment = self._assess(call, context)
         if isinstance(assessment, GovernedToolCallResult):
             return assessment
@@ -129,12 +154,22 @@ class ToolGovernanceService:
                 if job is None:
                     raise RuntimeError("Persisted approval ToolJob is missing; reconcile before recovery.")
             else:
+                metadata = context.execution.job_metadata()
+                if native_task is not None:
+                    metadata[NATIVE_TASK_KEY] = native_task.model_dump(mode="json")
                 job = await self._tool_job_service.create_job(
                     tool=tool, call_id=call.id, session_id=context.execution.session_id,
                     turn_id=context.execution.turn_id, trace_id=context.execution.trace_id,
                     input_payload=original_arguments, once_per_call=True,
-                    metadata=context.execution.job_metadata(),
+                    metadata=metadata,
                 )
+                if native_task is not None:
+                    stored = job.metadata.get(NATIVE_TASK_KEY)
+                    logger.info("framework_native_tool_task_original", extra={"tool_job_id": job.id,
+                        "native_task_captured": stored is not None,
+                        "graph_task_id": stored.get("graph_task_id") if isinstance(stored, dict) else None,
+                        "requested_graph_task_id": native_task.graph_task_id, "tool_key": call.name,
+                        "binding_id": owner.binding.binding_id})
             if (
                 job.session_id != context.execution.session_id
                 or job.turn_id != context.execution.turn_id

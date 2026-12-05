@@ -15,7 +15,9 @@ from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
 from src.schemas.framework_tool_activity import ToolActivityEvent
 from src.runtime.execution_context import current_framework_owner
-from src.runtime.framework_tool_authority import lock_tool_authority, execution_reference, EXECUTION_KEY
+from src.runtime.framework_tool_authority import (
+    lock_tool_authority, execution_reference, EXECUTION_KEY, require_native_task_metadata,
+)
 from src.runtime.framework_tool_activity import ACTIVITY_KEY, record_tool_activity
 from src.runtime.tool_output_delivery import delivery_metadata
 from src.runtime.store import ContinuationLeaseLostError
@@ -142,6 +144,7 @@ class PostgresToolJobStore:
     def _observe_job_output_sync(self, job_id, output_payload, observation, metadata=None, owner_token=None):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             previous = lock_tool_authority(cur, self._settings, job_id)
+            require_native_task_metadata(previous, metadata or {})
             cur.execute(f"""
                 UPDATE {self._settings.database.postgres_tool_job_table}
                 SET output_payload=%s::jsonb, metadata=metadata || %s::jsonb, updated_at=now()
@@ -255,6 +258,7 @@ class PostgresToolJobStore:
         """Share the original claim with domain confirmation, without whole-row replacement."""
         previous = lock_tool_authority(cur, self._settings, job_id, check_execution=False)
         metadata = dict(metadata or {})
+        require_native_task_metadata(previous, metadata)
         owner = current_framework_owner()
         if owner is not None:
             metadata.update(framework_binding_id=owner.binding.binding_id,
