@@ -39922,3 +39922,32 @@ $evidence='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E；§6.2/§13.4/§17.3 | §1061 | 原configured两固定版本质量入口、官方SDK原SSE离线回放；无源码修改 | 两独立命令各1红；新增8/8实际HTTP200，结构化capture0；32对象hash；离线8/8复现usage累加 | 预算内最终认知结果、独立评分；供应商usage/请求上限兼容；其它E3/F | 本节独立提交，ID见Git历史 |
+
+
+## 1062. v4 F、§14.2–14.3/§15：真实开发库存量只读清点与剩余出口收敛（2026-12-05）
+
+在§1059修复/213消费者＋P0六参数、§1060真实安全产品场、§1061真实供应商红灯之后，沿原`capture_database_backup_inventory`核对实际QA_Agent存量。先读原inventory采集/CLI与旧Worker retirement测试，确认采集在`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`内，仅SELECT、不初始化表、备份导出、服务启动或领取任务。本节直接复用原函数，现有bigdata-major PG5432；只打印聚合数，私有完整inventory不进Git，不暴露Session内容/owner令牌。原保留表支持的格式范围照原校验，不自行猜测兼容。
+
+实际只读inventory成功：schema5、127 Session、0 runtime_binding、0 checkpoint_scope、37类表存在30类；绑定任务0、模型调用引用0，9个legacy审批（approved6/denied3，binding/journal均无）。缺表为4种Memory向量派生操作/副本表和checkpoint/checkpoint_blobs/checkpoint_writes；不能把该库称为正式v2部署已验收，也不能从绑定数0推出所有旧任务可删除。记录源数据库、snapshot、observed_at及全件hash，完整inventory SHA256=`af1cad297b707168bdcfd748ae91e9ab12b907d53a38f8ec36fa352aaa701095`。
+
+随后在两个独立只读事务补聚合（不是与第一份inventory同一恢复点）：Session completed79/idle36/interrupted12；agent_task为unbound message interrupted3、queued3。ToolJob completed33（已started）、denied3（未started）、waiting_approval1（未started）；cleanup receipt为skipped12。没有凭状态清空/重置/重跑这些旧数据，没有把skipped当completed；3个旧排队输入及1个待审批Job的处理仍需按原Session/审批谱系核对和授权，不能擅自触发未知目标/新增模型调用来“排空”。本场不是跨存储一致备份/停流证明，也不代替旧制品实际完成/回滚演练。
+
+证据：私有根`current-inventory-step1062.json`、`current-inventory-summary-step1062.json`、`current-inventory-activity-step1062.json`、`current-inventory-jobs-step1062.json`；`integration-gate-snapshot-step1062.json`绑定大小/hash。本节无生产源码或测试修改，不另造inventory/调度/清理层；没有共享配置/时钟/路由/数据写入。
+
+§1046已有后续结果补记：本轮重新读回原JUnit及原兼容性CLI事实，HTTP200对照原命令实际 **1 passed／486.309s**（`compatibility-200-retry-step1046.xml`），settlement强杀原命令另 **1 passed／580.444s**（`compatibility-settlement-step1046.xml`）。二者都是各自历史源码/环境的验证，不是本轮重跑/一次三参数全绿。原结果分别blocked与failed，均模型请求4、原目标1、native messages6、模型对象12/Runner对象1、重投新增调用0；保留原较早API启动失败及503红场。原证据`C:/qa-1046-compat-200-retry/test_production_compatibility_0/compatibility-production-cli.json`与`C:/qa-1046-settlement/test_killed_compatibility_quer0/compatibility-production-cli.json`，不能再把这两出口无依据列作“从未运行”。
+
+本轮后的明确状态（不是整体完成声明）：
+
+| v4阶段 | 已有权威证据/本轮变化 | 尚不能宣称的出口 |
+| --- | --- | --- |
+| P0、A1/A2 | §1030及§1037–1042原恢复/ACK/制品证据保留；本轮§1059精确P0六参数6绿、工具等待不提前模型 | 历史绿色不能自动覆盖新源码所有生产窗口；禁止弱化messages |
+| A3/B/C | §1049–1053原派生/上下文/停止/能力消费者分别保留；本轮§1059首次执行/恢复共用终态，213绿 | 实际2s自然租约环境仍红，不靠延TTL或fallback关闭 |
+| D代码审查 | §1040原取消/账本及§1055冻结声明；本轮§1061新增8次真实调用完整原件 | 两例都无结构化capture，独立质量评分未执行；供应商usage/请求上限兼容不满足 |
+| E各模式 | §1029 API链、§1043冒烟、§1044–1045性能、§1046兼容性证据按原范围保留；§1060安全原件/产品报告1绿 | UI/跨引擎正式矩阵§1056仍1绿1红/6未跑；安全Agent规划/Campaign正式全链未由header/report场证明；其余E3不能由单模式替代 |
+| F | §1039原受限四类恢复、§1042原制品排空及§1057独立安装证据保留；本节实际库只读清点 | 当前完整发布物的有限范围切换/停止新路由/存量继续/回滚及真实旧队列处置，不能以0 v2绑定冒充完成 |
+
+六个占位模式继续按v4保持占位，不擅自增加实现范围。后续先处理供应商协议/有限任务完成能力与真实短租约环境，再用相应源码/模式跑未通过出口，最后做F有限范围发布评审；不以重复绿色消费模块或不断增加调用预算替代这些出口。生产路由/共享时钟/旧数据仍不擅动，goal保持active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F；§14.2–14.3/§15；全阶段边界核对 | §1062 | 原inventory函数及只读状态聚合；无生产/测试变更 | 127 Session/0绑定、3旧排队/1未started等待Job；原两份兼容性JUnit读回 | 原旧工作谱系处置、D/E质量/自然租约、F实际发布/排空/回滚 | 本节独立提交，ID见Git历史 |
