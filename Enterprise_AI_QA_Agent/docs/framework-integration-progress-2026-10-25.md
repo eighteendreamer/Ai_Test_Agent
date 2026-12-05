@@ -39975,3 +39975,21 @@ $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F；§14.1/§15 | §1063 | 原独立安装入口；当前441bebcc6/前版bc3340ec4真实Git归档；无源码修改 | 两全新venv、原锁离线/两次pip check、两版恢复/能力/官方合成回复；1绿571.11s | 当前服务/E4发布、D/E质量与自然短租约、旧工作谱系与兼容退役 | 本节独立提交，ID见Git历史 |
+
+
+## 1064. v4 F/D、§7.4/§14.2/§17.3：旧工作原谱系与供应商参数兼容证据核正（2026-12-05）
+
+承接§1062实际存量，本节先查原ToolGovernance审批metadata.tool_job_id及ToolJob/Session/Task表契约，再以现有QA_Agent只读事务关联原记录；仅选身份、状态、时间/attempt字段，没有选择消息、工具参数、owner令牌或凭据。1个waiting_approval Job的tool_key为cli-executor，started_at为空；原Session completed、metadata.tool_job_id精确关联的审批approved，Session无agent_task记录。不能仅凭started_at为空证明历史外部效果未发生，更不能直接把它置completed/failed或执行CLI。3个旧queued message任务各attempt_no0、无binding、原Session idle、没有匹配pending_turn；这些事实不证明队列记录无效，初次排队本来可能尚无pending_turn，不能自动清除/迁移或触发未知目标/模型调用。原件/聚合已保存在私有`legacy-work-linkage-step1064.json`，当前数据写入0。此处核正§1062“未启动”等状态用语的证据权限，原统计不改写。
+
+供应商不再沿提高预算重复付费路线试错。先查项目`ModelRequestProfile.chat_token_parameter`、原request_mapping/OfficialChatModelFactory及固定SDKChatCompletionChunk，确认项目已有max_tokens/max_completion_tokens显式映射能力，无需升级或新建兼容层；当前共享grok-4.7配置request_profile=null、configured_output_cap128000，原质量入口仅在隔离DTO中取2048，实际wire映射为max_completion_tokens2048，与§1061一致。
+
+公开一手资料查证（本节不调用模型）：LAYSO[API Overview](https://docs.laysoai.com/en/api/overview)确认OpenAI SDK base URL为https://api.layso.ai/v1，并明确没有公开余额查询REST；[Chat Completions](https://docs.laysoai.com/en/api/openai/chat-completions)页面仅给最小SDK调用示例，未说明Grok的Token字段/上限支持。固定OpenAI3.14.0 `types/chat/chat_completion_chunk.py`说明include_usage流式usage只在末chunk非空；§1061的重复非空usage与SDK双倍聚合仍是可复现不兼容事实。另读上游xAI官方当前Chat参考，但其行为/定价不等于该转发端点事实，未据此改配置或认定供应商身份。
+
+当前只能确认“本地映射与冻结配置一致、端点未遵守本次已观察的请求/流式兼容预期”；没有证据认定改成max_tokens就会修复，也没有据文档假定重复usage可直接去重后作为真实账单。共享配置/历史账本/SDK均不改，付费请求0，不访问未公开仪表盘接口、不向第三方发送故障消息。私有`vendor-compatibility-document-readback-step1064.json`记录URL/本地源位置和未证实项，`legacy-and-vendor-verified-step1064.json`绑定两份证据hash。需要端点明确参数/usage契约或另行授权有限兼容验收后才能推进真实D质量门，不以“Key可用”作完成依据。
+
+本节没有源码/测试行为修改；原SQL只读关联成功，不能当作业务恢复已执行。F退役仍必须保留/处置旧谱系及兼容消费者，D仍需最终结构化结果与独立评分；不新增付费调用/生产路由/共享服务变更。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F；§7.4/§14.2 | §1064 | 原ToolJob/审批metadata/Session/Task只读关联，无行为修改 | 1 CLI Job对应已批准/已完成Session；3旧排队attempt0/idle，无数据写入 | 原外部效果查证/旧谱系保留或授权处置，不能盲重派/清空 | 本节独立提交，ID见Git历史 |
+| D；§6.2/§17.3 | §1064 | 原显式Token字段配置与固定SDK；公开网关文档 | profile=null/请求2048映射一致；公开文档未证明max_tokens修复；付费0 | 端点参数/usage契约、结构化质量/评分 | 同上 |
