@@ -232,13 +232,9 @@ class PythonPlaywrightCliRuntime:
                     return response
                 stdout, artifacts = await self._execute(session, verb, rest, cwd, raw)
                 return self._success(command, stdout, artifacts)
-            except asyncio.CancelledError:
+            except asyncio.CancelledError as exc:
                 LOGGER.info("browser_command_cancelled", extra={"browser_session": session_name, "verb": verb})
-                stopped = self._sessions.get(session_name)
-                lease_error = getattr(stopped, "lease_error", None)
-                await self._request_session_close(session_name)
-                if lease_error:
-                    raise ResourceUnavailable(lease_error) from None
+                await self._close_failed_session(session_name, exc)
                 raise
             except ResourceUnavailable:
                 await self._request_session_close(session_name)
@@ -323,6 +319,19 @@ class PythonPlaywrightCliRuntime:
             return False
         return True
 
+    async def _close_failed_session(self, session_name, error, *, session=None):
+        # The startup owner still holds the original handle after receipt-owned
+        # disposal removes it from the live-session map. Read its cause first.
+        if session is None:
+            session = self._sessions.get(session_name)
+        lease_error = getattr(session, "lease_error", None)
+        await self._request_session_close(session_name)
+        if isinstance(error, asyncio.CancelledError) and lease_error:
+            LOGGER.info("browser_cancelled_after_lease_loss", extra={
+                "browser_session": session_name, "reason": lease_error,
+            })
+            raise ResourceUnavailable(lease_error) from None
+
     async def _request_session_close(self,session_name,*,allocation_id=None):
         session=self._sessions.get(session_name)
         if session is not None and not self._matches_local_allocation(session_name,allocation_id):
@@ -404,11 +413,7 @@ class PythonPlaywrightCliRuntime:
                     await session.page.goto(self._normalize_url(url), wait_until="domcontentloaded")
                     return session
                 except BaseException as exc:
-                    session = self._sessions.get(session_name)
-                    lease_error = getattr(session, "lease_error", None)
-                    await self._request_session_close(session_name)
-                    if isinstance(exc, asyncio.CancelledError) and lease_error:
-                        raise ResourceUnavailable(lease_error) from None
+                    await self._close_failed_session(session_name, exc)
                     raise
 
         operation = asyncio.create_task(open_locked())
@@ -523,8 +528,8 @@ class PythonPlaywrightCliRuntime:
             "browser_owned_startup_failed",session_name=session_name))
         try:
             await asyncio.shield(session.startup)
-        except BaseException:
-            await self._request_session_close(session_name)
+        except BaseException as exc:
+            await self._close_failed_session(session_name, exc, session=session)
             raise
         LOGGER.info("browser_session_started", extra={"browser_session": session_name, "persistent": persistent})
         return session

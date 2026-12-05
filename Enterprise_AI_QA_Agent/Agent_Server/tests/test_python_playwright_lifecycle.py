@@ -13,6 +13,7 @@ import pytest
 from src.application.runtime.python_playwright_cli import PythonPlaywrightCliRuntime
 from src.application.context.mcp_runtime_service import MCPRuntimeService
 from src.core.request_context import bind_request_context
+from src.runtime.resource_lease_manager import ResourceUnavailable
 
 
 def settings():
@@ -240,4 +241,44 @@ def test_cancel_waiter_preserves_active_command_but_cancel_owner_closes(tmp_path
         session.context.close.assert_awaited_once()
         session.browser.close.assert_awaited_once()
         session.playwright.stop.assert_awaited_once()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("entry", ["command", "context"])
+@pytest.mark.parametrize("lease_lost", [True, False])
+def test_startup_cancellation_keeps_lease_loss_after_cleanup(tmp_path, entry, lease_lost):
+    async def run():
+        runtime = PythonPlaywrightCliRuntime(settings())
+        entered, resume = asyncio.Event(), asyncio.Event()
+
+        async def start(session, *args):
+            entered.set()
+            await resume.wait()
+            await runtime._require_starting(session)
+
+        runtime._start_browser_session = start
+        operation = (runtime.run("startup", ["open"], tmp_path) if entry == "command" else
+            runtime.open_context("startup", tmp_path, url="about:blank", open_args=[]))
+        owner = asyncio.create_task(operation)
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            session = runtime._sessions["startup"]
+            if lease_lost:
+                # Replay the original watcher cancellation during startup;
+                # real disposal removes this Session before the outer catch.
+                session.lease_error = "browser_lease_lost"
+            runtime._session_commands["startup"].cancel()
+            resume.set()
+            expected = ResourceUnavailable if lease_lost else asyncio.CancelledError
+            with pytest.raises(expected) as raised:
+                await owner
+            if lease_lost:
+                assert raised.value.reason == "browser_lease_lost"
+            assert session.stop_requested and session.startup.done()
+            assert not runtime._sessions and not runtime._close_requests
+            assert not runtime._closing and not runtime._session_commands
+        finally:
+            resume.set()
+            await asyncio.gather(owner, return_exceptions=True)
+            await runtime.close()
     asyncio.run(run())

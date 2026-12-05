@@ -39751,3 +39751,34 @@ $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E；§13.4、§17.3 | §1055 | configured质量辅助入口先冻结再序列化；原契约+CLI显式cap2 | 工作区1红→7绿；官方SDK/独立API/Worker/真实四存储+本机合成模型1绿154.77s | 真实供应商最终质量仍未验证（新增调用须另授权），自然失租首因与其它领域/生产发布门保留 | 本节独立提交，ID见Git历史 |
+
+## 1056. v4 C/E、§11–13：启动失租原因跨清理保留，以及真实短租约环境红灯（2026-12-05）
+
+承接§1054/1055，复读§677历史正式浏览器证据及当前原调用链，选择受PythonPlaywrightCliRuntime影响的四协议×正常/差异双引擎矩阵8参数，不称其从未实现。首次原命令`browser_diagnostic_step1054.py tests/test_compatibility_browser_controlled_case.py::test_reviewed_cross_engine_matrix_keeps_all_cells_in_the_formal_result -x -q -rs --tb=short --basetemp=C:/qa-1056-formal-browser`实际1 failed／28.39s、2 warnings，后7参数未运行。真实watch续租失败后，异常穿过_run_locked/_ensure_session成为裸CancelledError；原JUnit=`browser-formal-matrix-current-step1056.xml`，原诊断在§1054 JSONL中按本场时间窗口保留。
+
+代码根因：watch先在原Session写lease_error并取消持锁命令；_ensure_session先请求原receipt清理，清理移除live Session；外层两个入口再从map读取原因时已丢失。不是新增恢复权限或调度缺失。参考“现有_run_locked/open_context取消转换 + 原_request_session_close唯一receipt清理 → 提取同一_close_failed_session方法”；启动所有者显式传原局部Session，在清理前取得原因，命令/录制入口共用。只在原取消确有lease_error时转既有ResourceUnavailable；普通用户取消仍是CancelledError，cleanup未知/失败照常可见。新增browser_cancelled_after_lease_loss结构化日志，不改TTL、租约客户端、pending/终态或重试规则。
+
+真实样本回归在原test_python_playwright_lifecycle中参数化command/context×失租/主动取消，替身只控制SDK启动完成时点，真实_session_scope/原dispose/清理map均执行。先实际1 failed／1.33s（裸CancelledError，-x其余3未运行），修复后完整生命周期/诊断/资源单元22 passed／5.91s；真实PG/Redis的admission、late creation、原清理receipt/未知效果与原失租观察消费者70 passed／52.95s、1固定Starlette warning；录制原驱动消费者12 passed／0.86s（SDK替身，无真实浏览器）。均无skip/deselect，未削弱旧断言。
+
+```powershell
+# Agent_Server；固定Agent Python；$evidence为C盘既有证据根目录
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_python_playwright_lifecycle.py::test_startup_cancellation_keeps_lease_loss_after_cleanup -x -q --tb=short --basetemp=C:/qa-1056-startup-red --junitxml=$evidence/browser-startup-cancel-red-step1056.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_python_playwright_lifecycle.py tests/test_browser_resource_renewal_diagnostics.py tests/test_browser_resource_harness.py -x -q -rs --tb=short --basetemp=C:/qa-1056-lifecycle-green --junitxml=$evidence/browser-startup-cancel-green-step1056.xml
+# 下两场live启用RUN_LIVE_BROWSER_TESTS/RUN_LIVE_PLAN_RUN_CREATION/RUN_LIVE_POSTGRES_TESTS/RUN_LIVE_REDIS_TESTS=1；正式矩阵另启用RUN_LIVE_MYSQL_TESTS/RUN_LIVE_RUSTFS_TESTS=1
+# DATABASE__POSTGRES_HOST=127.0.0.1、PORT=5432、DATABASE=QA_Agent；DATABASE__REDIS_URL及QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/15
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_browser_admission_lifecycle.py tests/test_browser_lifecycle_receipt.py tests/test_browser_close_commands.py tests/test_compatibility_browser_observations.py::test_fixture_preserves_original_startup_lease_loss_before_mutating_page_evidence -x -q -rs --tb=short --basetemp=C:/qa-1056-lifecycle-live --junitxml=$evidence/browser-startup-consumers-live-step1056.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_recorder_playwright_managed.py -x -q -rs --tb=short --basetemp=C:/qa-1056-recorder --junitxml=$evidence/browser-startup-recorder-consumers-step1056.xml
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u $evidence/browser_diagnostic_fixed_step1056.py tests/test_compatibility_browser_controlled_case.py::test_reviewed_cross_engine_matrix_keeps_all_cells_in_the_formal_result -x -q -rs --tb=short --basetemp=C:/qa-1056-formal-final --junitxml=$evidence/browser-formal-matrix-final-step1056.xml
+```
+
+期间一次只跑原失败参数的观察器运行在业务断言/原件完成后未退出，不能算绿：私有新增TIME采样器仅cancel任务，任务取消计数1却仍await sleep，pytest async_finalizer等待。无领域资源自检20s同样卡住；第二次8s任务栈取证后15s终止自检，均不冒充产品测试。确认原参数的自有桶/IAM已清理、外部fixture连接已关闭后，核对PID48172命令路径/创建身份，仅结束本轮观察进程；记录`browser-observer-terminated-step1056.json`，未关闭用户其它程序。私有观察器增加stop Event，先自检2 passed／1.33s、1 rewrite warning且正常退出，再运行上列完整参数组。旧业务通过/pytest未完成材料位于C:/qa-1056-formal-observe，原件保留、不计绿色。
+
+最终正式命令实际 **1 passed、1 failed／124.55s、2 warnings**（观察脚本预导入pytest_asyncio的rewrite提示与固定Starlette弃用提示），-x后6参数未运行，不称8参数全绿。Chat正常场真实4浏览器Job/4请求/24工件、严格6条native messages，12个矩阵断言通过并进入正式passed结果；Responses正常场因第4个页面未执行，原4请求断言实际3 != 4而失败。其原Runner catalog完整inline输出为`waiting_resource / browser_lease_lost`且无error，未再传播裸CancelledError，也未把缺事实当通过。
+
+逐次原renew端口只读观察保留原调用/参数/返回值，共171次、8个浏览器资源、1次lease_missing：最后一次成功renew结束至失效仅宿主perf 0.1716518s，原TTL2s，失效PTTL -2、Redis原子诊断操作0.0024255s。邻近TIME采样：perf349887.5177081时Redis1796440567.073755，perf349887.6240741时Redis1796440571.109342；宿主间隔0.106366s，Redis墙钟前进4.035587s。成功renew返回没有TIME/PTTL，未补造这些字段；最初读回脚本对None算差报TypeError后改为独立样本，原数据不改。这证明当前窗口Redis时钟异常足以让2s租约自然失效，尚未定位调时者，不能以代码取消修复宣称环境已修。第一次原失败还观察到1.674s事件循环间隔，不能把所有历史失租一概归为同一原因。
+
+证据：`browser-startup-verified-step1056.json`、`browser-renewal-observation-fixed-step1056.jsonl`、最终JUnit，以及`C:/qa-1056-formal-final/test_reviewed_cross_engine_mat{0,1}/`。官方四SDK/框架使用合成本机模型；真正执行Chromium/Firefox，真实PG/Redis与受限RustFS；图/审批在同测试进程，不外推独立Worker、真实供应商或生产。未拉镜像、升级依赖、改共享服务/时钟/TTL或新付费调用。compileall和scoped diff通过；ruff/mypy仍未安装、未运行。当前只关闭“启动清理后取消原因丢失”缺陷；正式矩阵红灯、6参数未运行、共享时钟稳定条件及其它模式/生产质量门明确保留。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E；§11–13、H07/H10/H11 | §1056 | 启动与两入口共用失败收尾；四参数回归 | 原样本1红→22绿；真实存储70绿；录制12绿；正式矩阵1绿1红/6未跑；诊断器问题独立保留 | 2s自然租约环境失效；正式剩余参数/供应商最终质量/生产窗口 | 本节独立提交，ID见Git历史 |
