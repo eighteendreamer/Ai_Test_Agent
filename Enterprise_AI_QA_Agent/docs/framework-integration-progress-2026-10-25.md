@@ -40174,3 +40174,24 @@ TDD与保留结果：
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§10.1/H07/H11 | §1069 | 新native_pending只读proof、真实非审批待办fixture/测试；原正常执行/终态/审批链不改 | 原整体2次真实红；reader TDD/SDK语义红→最终51绿43.65s；业务/Task/stage不变 | 原message_recover非终态资格/续跑/唯一投影与独立Worker回归；全部原D/E/F门 | 本节独立提交，ID见Git历史 |
+
+
+## 1070. v4 C消费方、§13.4：后端旧契约夹具从历史报告中解耦（2026-12-05）
+
+继续§1069非审批恢复时，前移原生task身份的代码/新测试仍是未提交草稿，本节不将其单独宣称完成。受影响治理/动作消费方命令native-tool-task-validated-step1070.xml实际62 passed/1 failed、128.97秒：test_case_action_binding调用原test_business_planning的旧契约测试，读取用户已删除的docs/upgrade_2026-10-03/p4-execution-product-App-verified/requirement-execution-product.json而FileNotFoundError；不是本次任务身份规则失败。随后查出同模块第二项也依赖另一份历史verification.json。原失败和双流保留，不恢复整批历史docs、不跳过目标或修改业务断言。
+
+参考§1058“历史验收报告不作测试夹具仓库”的既有做法：从当前Git f6092e594ba9416ebb5ac01d978a1c30b3fc0cb9中的原blob选取测试实际消费的记录，固定放入tests/fixtures/legacy_case_contracts/。requirement-execution-product.json仅选selected_case/run_details；action-ownership-verification.json仅选received_handler_arguments。provenance.json记录源Git路径、blob、完整源SHA256、选定键、当前fixture大小/SHA256；README明确静态旧契约并非当前服务验收。
+
+四个历史lease_token保持引用一致地换成确定性合成UUID，不携带原租约能力；它们位于两份RunDetail各自item/attempt中，不是本轮生成或使用的运行凭据。逐值比较确认除这4条已列明脱敏路径外，所有选定键/值与源件相同；原版本、plan输入、creation_hash、业务参数及null/false/0不改。未发现/复制非空API key、password、secret、authorization等凭据字段。两源报告SHA分别4fd7f5ead6e782e2a36728fba4c8084b00bf570e4d980186436415993677be34、fa2bc73b025251958becdf128d5c6c28f9f467d39f111424586bafc9dfef8387；两fixture SHA分别c07073fc6be96408b4070a0410a8346fcf7334075b376031e553053d23305457、211115374534c5fda3d0d136e4c37bc2c4137c537c29fb4023530f4fdf5c5d06。最终大小94911/2833字节，以provenance与实际hash为准。
+
+两消费者各只改一行Path定位，原创建ID/hash重算、固定版本/完整步骤、无business_environment和handler修改不改变原wire的断言均保持；没有改正式ToolExecutionContext或旧协议字段。执行如下静态数据契约目标（Agent_Server，固定Agent Python）：
+
+```powershell
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_business_planning.py::test_saved_normal_regression_hash_and_full_old_execution_context_are_unchanged tests/test_case_action_binding.py::test_legacy_policy_and_saved_context_keep_original_wire tests/test_case_action_binding.py::test_saved_actual_wire_stays_fixed_when_handler_edits_nested_arguments -x -q -rs --tb=short --basetemp=C:/qa-1070-fixture-current --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/native-tool-task-legacy-fixtures-step1070.xml
+```
+
+实际3 passed/13.62秒、stderr0，无skip/deselect；原normal/regression创建ID/hash均重现。此静态目标是在包含任务身份草稿的工作区运行，但不执行新增native_task派发路径，不能拿这3绿证明草稿已完成。完整六模块在正确live门下的86绿结果留下一节任务身份实现交付对应，非本夹具提交的单独运行结果。本节无生产源码修改/迁移/服务启动/付费调用；用户历史55260项删除及v3草稿仍保留，不回填/覆盖历史结果，不称全系统完成。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C受影响消费方、§13.4 | §1070 | 两消费者Path、两选定脱敏fixture、provenance/README；无断言/生产变更 | 原62绿1红保留；3静态旧契约目标通过13.62s，业务值与源逐值一致（4已列租约脱敏例外） | 任务身份草稿/P0/恢复准入、全部原C/D/E/F门 | 本节独立提交，ID见Git历史 |

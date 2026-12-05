@@ -70,7 +70,7 @@ def test_legacy_policy_and_saved_context_keep_original_wire():
 
 def test_saved_actual_wire_stays_fixed_when_handler_edits_nested_arguments():
     from src.application.runtime.case_action_binding import CaseActionBinding, business_arguments
-    saved=Path(__file__).resolve().parents[2]/"docs/upgrade_2026-10-03/p4-action-ownership-boundaries-final/applicability-action-ownership-md/verification.json"
+    saved=Path(__file__).parent / "fixtures/legacy_case_contracts/action-ownership-verification.json"
     value=json.loads(saved.read_text(encoding="utf-8"))["received_handler_arguments"][0]
     binding=CaseActionBinding.model_validate(value["binding"])
     original={**deepcopy(value["arguments"]),ARGUMENT:{"item_key":binding.item_key}}

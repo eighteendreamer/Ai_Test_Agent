@@ -2018,3 +2018,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1069确认非审批图未完成/Job可信终态的原message恢复返回None，整体真实反例两红保留。新增native_pending仅采集当前头、完整task/state及pending writes的官方codec证据，execution_authority=false，未接入运行时准入/Task/投影；不能直接授予继续权。固定SDK带checkpoint_id不apply pending writes，reader统一latest物化并核对预期头；保留兄弟结果、错误、interrupt和嵌套状态。TDD历史及替身可变对象红均留存，最终新5＋terminal32＋interrupt14共51 passed43.65s；原messages/终态断言不改。下一步必须完成原message_recover安全准入/续跑，不能用本读内核宣称C完成。
+
+
+§1070将后端旧planning/hash/action wire目标所需的两组原报告记录固定为tests/fixtures/legacy_case_contracts/，来源blob/SHA与选定键见provenance；4历史lease_token一致换成合成UUID，其余选定值逐值相同。消费者仅改Path，不削断言、不恢复用户删除的历史docs。原62 passed/1 failed的FileNotFoundError保留；3个静态旧契约目标实际3 passed13.62s。不是本机服务、原生任务身份草稿或全系统验收。

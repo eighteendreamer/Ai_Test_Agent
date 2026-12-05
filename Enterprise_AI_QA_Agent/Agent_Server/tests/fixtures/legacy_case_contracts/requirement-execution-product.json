@@ -1,0 +1,2438 @@
+{
+  "selected_case": {
+    "case": {
+      "id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+      "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+      "case_key": "execution-evidence",
+      "title": "核对九天保留边界",
+      "mode_key": "api_testing",
+      "case_type": "json",
+      "priority": "P1",
+      "lifecycle_status": "active",
+      "active_version_id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+      "latest_version": 1,
+      "created_by": null,
+      "created_at": "2026-10-06T00:45:16.519472Z",
+      "updated_at": "2026-10-06T00:45:16.548710Z",
+      "archived_at": null,
+      "version_reviews": {
+        "0c77391d-1d3d-4aca-92f8-9bede08a7b5f": {
+          "version_id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+          "version": 1,
+          "status": "approved",
+          "origin": "native",
+          "events": [
+            {
+              "action": "submitted",
+              "at": "2026-10-06T00:45:16.535746Z",
+              "request_id": null,
+              "request_hash": "fac0fb360606859e07ec603ae934faf9ba994be988cd8c1ddf9fa705503a5360"
+            },
+            {
+              "action": "activated",
+              "at": "2026-10-06T00:45:16.548710Z",
+              "request_id": null,
+              "request_hash": "583367d65b410cf3fa109074858bf059273c2d982220f505f2e730207957a1df"
+            }
+          ]
+        }
+      }
+    },
+    "version": {
+      "content_json": {
+        "expected": {
+          "code": 200,
+          "days": 9,
+          "expired_count": 0,
+          "expired": false,
+          "deleted_at": null
+        },
+        "steps": [
+          {
+            "action": "核对完整操作0"
+          },
+          {
+            "action": "核对完整操作1"
+          },
+          {
+            "action": "核对完整操作2"
+          },
+          {
+            "action": "核对完整操作3"
+          },
+          {
+            "action": "核对完整操作4"
+          },
+          {
+            "action": "核对完整操作5"
+          },
+          {
+            "action": "核对完整操作6"
+          },
+          {
+            "action": "核对完整操作7"
+          },
+          {
+            "action": "核对完整操作8"
+          },
+          {
+            "action": "核对完整操作9"
+          },
+          {
+            "action": "核对完整操作10"
+          },
+          {
+            "action": "核对完整操作11"
+          }
+        ]
+      },
+      "execution_notes": "全部正文与False/0/null保留；准备及清理分别统计。",
+      "generation_metadata": {},
+      "preconditions": [],
+      "steps": [],
+      "assertions": [],
+      "test_data": {},
+      "cleanup": [],
+      "content_format": "json-v1",
+      "id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+      "case_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+      "version": 1,
+      "content_hash": "e0cd8b5039c88698a2c8301dc243fe7079494eb51d0b944b528ed576f966e7e8",
+      "source_refs": [
+        {
+          "source_type": "api_doc",
+          "source_id": "0c5bd61e-b209-5229-a47b-109e96b7911b",
+          "version": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+          "label": "",
+          "uri": null,
+          "metadata": {
+            "content_asset_id": "5c175a52-1f0c-47a1-8691-0ef5e50f196d",
+            "content_sha256": "ae4ea45b1ffe71a9e50b5214385a45244947d0c54be69720d72a8bb7f0c2576c",
+            "parse_snapshot": {
+              "id": "95caa72b-2f76-4c28-9556-71a39737ae88",
+              "task_id": "d18ef21b-743f-4e4c-82eb-8c6fa9019044",
+              "seed": {
+                "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                "document_id": "0c5bd61e-b209-5229-a47b-109e96b7911b",
+                "version_id": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+                "original_asset": {
+                  "id": "5c175a52-1f0c-47a1-8691-0ef5e50f196d",
+                  "version_id": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+                  "kind": "original",
+                  "filename": "requirements-v2.docx",
+                  "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                  "size_bytes": 36839,
+                  "sha256": "89f6c4239caa9a6c1919d1814555c8aa9dce518992411efb755301babeed80aa",
+                  "storage_uri": "rustfs://upload-safe/api-docs/0c5bd61e-b209-5229-a47b-109e96b7911b/dab0aeaf-34dd-444c-8cd0-de0e89f357d3/original/safe/requirements-v2.docx",
+                  "bucket": "upload-safe",
+                  "object_name": "api-docs/0c5bd61e-b209-5229-a47b-109e96b7911b/dab0aeaf-34dd-444c-8cd0-de0e89f357d3/original/safe/requirements-v2.docx",
+                  "created_at": "2026-10-06T00:44:29.624932Z",
+                  "reason": "upload",
+                  "security_report": {
+                    "profile": "requirement_document",
+                    "decision": "allow",
+                    "filename": "requirements-v2.docx",
+                    "findings": [],
+                    "extension": ".docx",
+                    "risk_score": 0,
+                    "size_bytes": 36839,
+                    "declared_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "detected_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  }
+                },
+                "config": {
+                  "scope_key": "global",
+                  "revision": 1,
+                  "payload": {
+                    "policy": {
+                      "limits": {
+                        "max_bytes": 20000000,
+                        "max_expanded_bytes": 100000000,
+                        "max_zip_entries": 3000,
+                        "max_pages": 1000,
+                        "max_blocks": 50000,
+                        "max_text_chars": 5000000,
+                        "max_table_cells": 50000
+                      },
+                      "timeout_seconds": 60.0,
+                      "max_cpu_seconds": 30.0,
+                      "max_memory_bytes": 536870912,
+                      "max_output_bytes": 40000000
+                    },
+                    "options": {
+                      "parser_id": "auto",
+                      "encoding": "utf-8-sig",
+                      "pdf_extraction_mode": "plain"
+                    },
+                    "parser_by_extension": {
+                      ".md": "markdown",
+                      ".pdf": "pdf",
+                      ".txt": "markdown",
+                      ".docx": "docx"
+                    }
+                  }
+                },
+                "options": {
+                  "parser_id": "docx",
+                  "encoding": "utf-8-sig",
+                  "pdf_extraction_mode": "plain"
+                },
+                "parser": {
+                  "parser_id": "docx",
+                  "formats": [
+                    ".docx"
+                  ],
+                  "implementation_version": "lightweight-v1",
+                  "text": true,
+                  "sections": true,
+                  "tables": true,
+                  "ocr": false,
+                  "source_positions": [
+                    "docx_body_path"
+                  ],
+                  "transport": "local",
+                  "available": true
+                }
+              },
+              "storage_uri": "rustfs://qa-agent/document-parsing/03d85767-08ec-4dfe-bfdb-df146a367b5f/d18ef21b-743f-4e4c-82eb-8c6fa9019044/08e81b9e-ca7c-498e-8601-57cb0dba7136/95caa72b-2f76-4c28-9556-71a39737ae88/result.json",
+              "sha256": "098070937dfe788bdd91b4cd14a4baf71d82928a688dcba2446204012888a4f2",
+              "size_bytes": 2288,
+              "status": "complete",
+              "parser": {
+                "parser_id": "docx",
+                "formats": [
+                  ".docx"
+                ],
+                "implementation_version": "lightweight-v1",
+                "text": true,
+                "sections": true,
+                "tables": true,
+                "ocr": false,
+                "source_positions": [
+                  "docx_body_path"
+                ],
+                "transport": "local",
+                "available": true
+              },
+              "dependency_versions": {
+                "lxml": "6.1.3",
+                "python-docx": "1.2.0"
+              },
+              "warnings": [
+                {
+                  "code": "docx_layout_scope",
+                  "message": "仅提取正文段落与表格；页码、页眉页脚、脚注、批注及视觉布局不在本解析器能力内。",
+                  "source": null
+                }
+              ],
+              "created_at": "2026-10-06T00:44:33.887063Z"
+            }
+          }
+        }
+      ],
+      "model_key": "manual",
+      "prompt_version": "manual-v1",
+      "skill_versions": {
+        "manual": "v1"
+      },
+      "created_at": "2026-10-06T00:45:16.519472Z"
+    }
+  },
+  "run_details": [
+    {
+      "run": {
+        "id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+        "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+        "suite_id": "d832a578-cc82-5475-b7f9-23a3038378cc",
+        "run_kind": "normal",
+        "origin": "native",
+        "mode_key": "api_testing",
+        "execution_strategy": "agent",
+        "plan_snapshot": {
+          "plan": {
+            "id": "4194e8ca-2c16-4192-a0c3-9a06ba26edce",
+            "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+            "request": {
+              "objective": "验证九天保留规则及边界",
+              "model_key": null,
+              "candidate_case_ids": [],
+              "runtime_context": {}
+            },
+            "status": "planned",
+            "summary": "固定完整用例及准备/清理",
+            "decision": {
+              "action": "finish",
+              "summary": "准备→正文→清理",
+              "queries": [],
+              "items": [
+                {
+                  "key": "seed",
+                  "reason": "创建本次订单",
+                  "evidence_ids": [
+                    "case:0c77391d-1d3d-4aca-92f8-9bede08a7b5f"
+                  ],
+                  "depends_on": [],
+                  "input_bindings": {},
+                  "kind": "prepare",
+                  "case_id": null,
+                  "case_version_id": null,
+                  "instructions": {
+                    "expected": 201
+                  }
+                },
+                {
+                  "key": "target",
+                  "reason": "核对保留期",
+                  "evidence_ids": [
+                    "case:0c77391d-1d3d-4aca-92f8-9bede08a7b5f"
+                  ],
+                  "depends_on": [
+                    "seed"
+                  ],
+                  "input_bindings": {},
+                  "kind": "target",
+                  "case_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+                  "case_version_id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f"
+                },
+                {
+                  "key": "cleanup",
+                  "reason": "删除本次订单",
+                  "evidence_ids": [
+                    "case:0c77391d-1d3d-4aca-92f8-9bede08a7b5f"
+                  ],
+                  "depends_on": [
+                    "target"
+                  ],
+                  "input_bindings": {},
+                  "kind": "prepare",
+                  "case_id": null,
+                  "case_version_id": null,
+                  "instructions": {
+                    "expected": 200
+                  }
+                }
+              ],
+              "unresolved": []
+            },
+            "evidence": [
+              {
+                "id": "case:0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+                "kind": "case",
+                "source_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+                "version": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+                "content_hash": "e0cd8b5039c88698a2c8301dc243fe7079494eb51d0b944b528ed576f966e7e8",
+                "payload": {
+                  "content": {
+                    "steps": [
+                      {
+                        "action": "核对完整操作0"
+                      },
+                      {
+                        "action": "核对完整操作1"
+                      },
+                      {
+                        "action": "核对完整操作2"
+                      },
+                      {
+                        "action": "核对完整操作3"
+                      },
+                      {
+                        "action": "核对完整操作4"
+                      },
+                      {
+                        "action": "核对完整操作5"
+                      },
+                      {
+                        "action": "核对完整操作6"
+                      },
+                      {
+                        "action": "核对完整操作7"
+                      },
+                      {
+                        "action": "核对完整操作8"
+                      },
+                      {
+                        "action": "核对完整操作9"
+                      },
+                      {
+                        "action": "核对完整操作10"
+                      },
+                      {
+                        "action": "核对完整操作11"
+                      }
+                    ],
+                    "expected": {
+                      "code": 200,
+                      "days": 9,
+                      "expired": false,
+                      "deleted_at": null,
+                      "expired_count": 0
+                    }
+                  },
+                  "source_refs": [
+                    {
+                      "uri": null,
+                      "label": "",
+                      "version": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+                      "metadata": {
+                        "content_sha256": "ae4ea45b1ffe71a9e50b5214385a45244947d0c54be69720d72a8bb7f0c2576c",
+                        "parse_snapshot": {
+                          "id": "95caa72b-2f76-4c28-9556-71a39737ae88",
+                          "seed": {
+                            "config": {
+                              "payload": {
+                                "policy": {
+                                  "limits": {
+                                    "max_bytes": 20000000,
+                                    "max_pages": 1000,
+                                    "max_blocks": 50000,
+                                    "max_text_chars": 5000000,
+                                    "max_table_cells": 50000,
+                                    "max_zip_entries": 3000,
+                                    "max_expanded_bytes": 100000000
+                                  },
+                                  "max_cpu_seconds": 30.0,
+                                  "timeout_seconds": 60.0,
+                                  "max_memory_bytes": 536870912,
+                                  "max_output_bytes": 40000000
+                                },
+                                "options": {
+                                  "encoding": "utf-8-sig",
+                                  "parser_id": "auto",
+                                  "pdf_extraction_mode": "plain"
+                                },
+                                "parser_by_extension": {
+                                  ".md": "markdown",
+                                  ".pdf": "pdf",
+                                  ".txt": "markdown",
+                                  ".docx": "docx"
+                                }
+                              },
+                              "revision": 1,
+                              "scope_key": "global"
+                            },
+                            "parser": {
+                              "ocr": false,
+                              "text": true,
+                              "tables": true,
+                              "formats": [
+                                ".docx"
+                              ],
+                              "sections": true,
+                              "available": true,
+                              "parser_id": "docx",
+                              "transport": "local",
+                              "source_positions": [
+                                "docx_body_path"
+                              ],
+                              "implementation_version": "lightweight-v1"
+                            },
+                            "options": {
+                              "encoding": "utf-8-sig",
+                              "parser_id": "docx",
+                              "pdf_extraction_mode": "plain"
+                            },
+                            "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                            "version_id": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+                            "document_id": "0c5bd61e-b209-5229-a47b-109e96b7911b",
+                            "original_asset": {
+                              "id": "5c175a52-1f0c-47a1-8691-0ef5e50f196d",
+                              "kind": "original",
+                              "bucket": "upload-safe",
+                              "reason": "upload",
+                              "sha256": "89f6c4239caa9a6c1919d1814555c8aa9dce518992411efb755301babeed80aa",
+                              "filename": "requirements-v2.docx",
+                              "created_at": "2026-10-06T00:44:29.624932Z",
+                              "size_bytes": 36839,
+                              "version_id": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+                              "object_name": "api-docs/0c5bd61e-b209-5229-a47b-109e96b7911b/dab0aeaf-34dd-444c-8cd0-de0e89f357d3/original/safe/requirements-v2.docx",
+                              "storage_uri": "rustfs://upload-safe/api-docs/0c5bd61e-b209-5229-a47b-109e96b7911b/dab0aeaf-34dd-444c-8cd0-de0e89f357d3/original/safe/requirements-v2.docx",
+                              "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                              "security_report": {
+                                "profile": "requirement_document",
+                                "decision": "allow",
+                                "filename": "requirements-v2.docx",
+                                "findings": [],
+                                "extension": ".docx",
+                                "risk_score": 0,
+                                "size_bytes": 36839,
+                                "declared_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "detected_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                              }
+                            }
+                          },
+                          "parser": {
+                            "ocr": false,
+                            "text": true,
+                            "tables": true,
+                            "formats": [
+                              ".docx"
+                            ],
+                            "sections": true,
+                            "available": true,
+                            "parser_id": "docx",
+                            "transport": "local",
+                            "source_positions": [
+                              "docx_body_path"
+                            ],
+                            "implementation_version": "lightweight-v1"
+                          },
+                          "sha256": "098070937dfe788bdd91b4cd14a4baf71d82928a688dcba2446204012888a4f2",
+                          "status": "complete",
+                          "task_id": "d18ef21b-743f-4e4c-82eb-8c6fa9019044",
+                          "warnings": [
+                            {
+                              "code": "docx_layout_scope",
+                              "source": null,
+                              "message": "仅提取正文段落与表格；页码、页眉页脚、脚注、批注及视觉布局不在本解析器能力内。"
+                            }
+                          ],
+                          "created_at": "2026-10-06T00:44:33.887063Z",
+                          "size_bytes": 2288,
+                          "storage_uri": "rustfs://qa-agent/document-parsing/03d85767-08ec-4dfe-bfdb-df146a367b5f/d18ef21b-743f-4e4c-82eb-8c6fa9019044/08e81b9e-ca7c-498e-8601-57cb0dba7136/95caa72b-2f76-4c28-9556-71a39737ae88/result.json",
+                          "dependency_versions": {
+                            "lxml": "6.1.3",
+                            "python-docx": "1.2.0"
+                          }
+                        },
+                        "content_asset_id": "5c175a52-1f0c-47a1-8691-0ef5e50f196d"
+                      },
+                      "source_id": "0c5bd61e-b209-5229-a47b-109e96b7911b",
+                      "source_type": "api_doc"
+                    }
+                  ],
+                  "execution_notes": "全部正文与False/0/null保留；准备及清理分别统计。"
+                }
+              }
+            ],
+            "config_snapshot": {
+              "scope_key": "global",
+              "revision": 1,
+              "policy": {
+                "max_rounds": 5,
+                "max_candidates": 20,
+                "max_items": 50,
+                "max_context_chars": 180000,
+                "timeout_seconds": 180.0
+              }
+            },
+            "model_key": null,
+            "prompt_version": "case-planning-v2",
+            "rounds": [],
+            "warnings": [],
+            "created_at": "2026-10-06T00:45:16.582825Z",
+            "regression": null
+          },
+          "run_item_ids": {
+            "target": "8bea4d92-6cb3-5366-89d3-078561bb5333"
+          },
+          "owners": {
+            "seed": "target",
+            "target": "target",
+            "cleanup": "target"
+          },
+          "preparation_phases": {
+            "seed": "before",
+            "cleanup": "after"
+          },
+          "regression": null
+        },
+        "creation_key": "6cb6cea951374ea3ac5bda27c88be46a",
+        "creation_hash": "eb71128bd798aecd55bb7f9e96ecfd70a4c47e2e19c0a2da029867f71a50a54d",
+        "session_id": null,
+        "parent_run_id": null,
+        "status": "completed",
+        "stats": {
+          "total": 1,
+          "queued": 0,
+          "claimed": 0,
+          "running": 0,
+          "waiting_resource": 0,
+          "waiting_approval": 0,
+          "passed": 0,
+          "failed": 1,
+          "error": 0,
+          "blocked": 0,
+          "skipped": 0,
+          "cancelled": 0
+        },
+        "created_by": null,
+        "created_at": "2026-10-06T00:45:16.582825Z",
+        "updated_at": "2026-10-06T00:45:16.582825Z",
+        "started_at": "2026-10-06T00:45:16.582825Z",
+        "completed_at": "2026-10-06T00:45:16.582825Z",
+        "cancel_reason": null,
+        "active_duration_ms": 0,
+        "waiting_duration_ms": 0,
+        "paused_duration_ms": 0,
+        "wall_clock_duration_ms": 0
+      },
+      "items": [
+        {
+          "id": "8bea4d92-6cb3-5366-89d3-078561bb5333",
+          "run_id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+          "case_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+          "case_version_id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+          "position": 1,
+          "plan_item_key": "target",
+          "dependencies": [],
+          "status": "failed",
+          "waiting_reason": null,
+          "attempt_no": 1,
+          "lease_owner": "actual-execution",
+          "lease_token": "6e3af491-1d91-594f-96be-c61d90dc5c8b",
+          "lease_expires_at": "2026-10-06T00:46:16.582825Z",
+          "heartbeat_at": "2026-10-06T00:45:16.582825Z",
+          "approval_id": null,
+          "tool_job_id": null,
+          "result_id": "712b07c2-63e1-4141-a98f-30061ff2f966",
+          "regression_source_result_id": null,
+          "created_at": "2026-10-06T00:45:16.582825Z",
+          "updated_at": "2026-10-06T00:45:16.582825Z",
+          "started_at": "2026-10-06T00:45:16.582825Z",
+          "completed_at": "2026-10-06T00:45:16.582825Z",
+          "resource_cleanup_completed_at": null,
+          "active_started_at": null,
+          "waiting_started_at": null,
+          "active_duration_ms": 0,
+          "waiting_duration_ms": 0,
+          "paused_duration_ms": 0,
+          "wall_clock_duration_ms": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "c40dd381-f54a-4714-bf22-385d3183c4c8",
+          "run_id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+          "run_item_id": "8bea4d92-6cb3-5366-89d3-078561bb5333",
+          "attempt_no": 1,
+          "worker_id": "actual-execution",
+          "lease_token": "6e3af491-1d91-594f-96be-c61d90dc5c8b",
+          "status": "failed",
+          "claimed_at": "2026-10-06T00:45:16.582825Z",
+          "started_at": "2026-10-06T00:45:16.582825Z",
+          "heartbeat_at": "2026-10-06T00:45:16.582825Z",
+          "approval_id": null,
+          "tool_job_id": null,
+          "completed_at": "2026-10-06T00:45:16.582825Z",
+          "active_started_at": null,
+          "waiting_started_at": null,
+          "active_duration_ms": 0,
+          "waiting_duration_ms": 0,
+          "paused_duration_ms": 0,
+          "wall_clock_duration_ms": 0,
+          "checkpoint_version": 0,
+          "checkpoint_key": null,
+          "checkpoint_payload": {},
+          "checkpoint_at": null,
+          "recovered_from_attempt_id": null
+        }
+      ],
+      "results": [
+        {
+          "id": "712b07c2-63e1-4141-a98f-30061ff2f966",
+          "run_id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+          "run_item_id": "8bea4d92-6cb3-5366-89d3-078561bb5333",
+          "case_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+          "case_version_id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+          "regression_source_result_id": null,
+          "attempt_id": "c40dd381-f54a-4714-bf22-385d3183c4c8",
+          "attempt_no": 1,
+          "status": "failed",
+          "summary": "target: target (failed)",
+          "actual": {
+            "receipt": {
+              "steps": [
+                {
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "seed",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    }
+                  ],
+                  "status": "passed",
+                  "outputs": {
+                    "body": {
+                      "call_id": "seed",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body"
+                      ]
+                    }
+                  },
+                  "summary": "seed",
+                  "item_key": "seed",
+                  "output_source": null
+                },
+                {
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "code"
+                      ]
+                    },
+                    {
+                      "name": "days",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "days"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "days"
+                      ]
+                    },
+                    {
+                      "name": "expired_count",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "expired_count"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired_count"
+                      ]
+                    },
+                    {
+                      "name": "expired",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "expired"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired"
+                      ]
+                    },
+                    {
+                      "name": "deleted_at",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "deleted_at"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "deleted_at"
+                      ]
+                    }
+                  ],
+                  "status": "passed",
+                  "outputs": {
+                    "body": {
+                      "call_id": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body"
+                      ]
+                    }
+                  },
+                  "summary": "target",
+                  "item_key": "target",
+                  "output_source": null
+                },
+                {
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "cleanup",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    }
+                  ],
+                  "status": "passed",
+                  "outputs": {
+                    "body": {
+                      "call_id": "cleanup",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body"
+                      ]
+                    }
+                  },
+                  "summary": "cleanup",
+                  "item_key": "cleanup",
+                  "output_source": null
+                }
+              ],
+              "schema_version": 1
+            },
+            "case_output": {
+              "body": {
+                "days": 7,
+                "expired": false,
+                "order.id": "actual-e7c3b4e1f026400982234208e0b78d94",
+                "deleted_at": null,
+                "expired_count": 0
+              }
+            },
+            "case_status": "failed",
+            "preparations": {
+              "seed": {
+                "output": {
+                  "body": {
+                    "days": 9,
+                    "expired": false,
+                    "order.id": "actual-e7c3b4e1f026400982234208e0b78d94",
+                    "deleted_at": null,
+                    "expired_count": 0
+                  }
+                },
+                "status": "passed",
+                "summary": "seed",
+                "verification_id": "fc1d8f2d-f6ca-4356-903b-393d4da8661e"
+              },
+              "cleanup": {
+                "output": {
+                  "body": {
+                    "days": 9,
+                    "expired": false,
+                    "order.id": "actual-e7c3b4e1f026400982234208e0b78d94",
+                    "deleted_at": null,
+                    "expired_count": 0
+                  }
+                },
+                "status": "passed",
+                "summary": "cleanup",
+                "verification_id": "75a799a8-4ad9-48c7-a6c2-4b1703e68480"
+              }
+            },
+            "verification_results": [
+              {
+                "id": "fc1d8f2d-f6ca-4356-903b-393d4da8661e",
+                "status": "passed",
+                "summary": "seed",
+                "turn_id": "58b12bd1-fc44-4797-83e8-ede792d8b69d",
+                "evidence": [
+                  {
+                    "label": "HTTP状态",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "seed",
+                      "plan_item_key": "seed",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_status"
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    },
+                    "source_id": "f9ddbf3a-b2b7-421b-926b-b8ef697050aa",
+                    "source_type": "tool_job"
+                  }
+                ],
+                "metadata": {
+                  "phase": "before",
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "actual": 201,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": 201,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "seed",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    }
+                  ],
+                  "run_id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+                  "model_key": "controlled-receipt",
+                  "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                  "run_item_id": "8bea4d92-6cb3-5366-89d3-078561bb5333",
+                  "plan_item_key": "seed",
+                  "prompt_version": "case-execution-receipt-v2",
+                  "reported_status": "passed",
+                  "resolved_status": "passed"
+                },
+                "trace_id": "58b12bd1-fc44-4797-83e8-ede792d8b69d",
+                "verifier": "agent_case_receipt",
+                "created_at": "2026-10-06T00:45:16.772703Z",
+                "session_id": "bf992cbd-c668-48bc-b830-bf36709033c7",
+                "failed_count": 0,
+                "passed_count": 1,
+                "assertion_count": 1
+              },
+              {
+                "id": "9d3901ea-0fe0-4ab5-a587-25ec5a931185",
+                "status": "failed",
+                "summary": "target",
+                "turn_id": "58b12bd1-fc44-4797-83e8-ede792d8b69d",
+                "evidence": [
+                  {
+                    "label": "HTTP状态",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_status"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "code"
+                      ]
+                    },
+                    "source_id": "1e45ffd6-1930-4383-baef-637f00561bb6",
+                    "source_type": "tool_job"
+                  },
+                  {
+                    "label": "days",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body",
+                        "days"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "days"
+                      ]
+                    },
+                    "source_id": "1e45ffd6-1930-4383-baef-637f00561bb6",
+                    "source_type": "tool_job"
+                  },
+                  {
+                    "label": "expired_count",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body",
+                        "expired_count"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired_count"
+                      ]
+                    },
+                    "source_id": "1e45ffd6-1930-4383-baef-637f00561bb6",
+                    "source_type": "tool_job"
+                  },
+                  {
+                    "label": "expired",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body",
+                        "expired"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired"
+                      ]
+                    },
+                    "source_id": "1e45ffd6-1930-4383-baef-637f00561bb6",
+                    "source_type": "tool_job"
+                  },
+                  {
+                    "label": "deleted_at",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body",
+                        "deleted_at"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "deleted_at"
+                      ]
+                    },
+                    "source_id": "1e45ffd6-1930-4383-baef-637f00561bb6",
+                    "source_type": "tool_job"
+                  }
+                ],
+                "metadata": {
+                  "phase": "case",
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "actual": 200,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": 200,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "code"
+                      ]
+                    },
+                    {
+                      "name": "days",
+                      "actual": 7,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "failed",
+                      "verdict": null,
+                      "expected": 9,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "days"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "days"
+                      ]
+                    },
+                    {
+                      "name": "expired_count",
+                      "actual": 0,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": 0,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "expired_count"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired_count"
+                      ]
+                    },
+                    {
+                      "name": "expired",
+                      "actual": false,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": false,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "expired"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired"
+                      ]
+                    },
+                    {
+                      "name": "deleted_at",
+                      "actual": null,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": null,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "deleted_at"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "deleted_at"
+                      ]
+                    }
+                  ],
+                  "run_id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+                  "model_key": "controlled-receipt",
+                  "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                  "run_item_id": "8bea4d92-6cb3-5366-89d3-078561bb5333",
+                  "plan_item_key": "target",
+                  "prompt_version": "case-execution-receipt-v2",
+                  "reported_status": "passed",
+                  "resolved_status": "failed"
+                },
+                "trace_id": "58b12bd1-fc44-4797-83e8-ede792d8b69d",
+                "verifier": "agent_case_receipt",
+                "created_at": "2026-10-06T00:45:16.772703Z",
+                "session_id": "bf992cbd-c668-48bc-b830-bf36709033c7",
+                "failed_count": 1,
+                "passed_count": 4,
+                "assertion_count": 5
+              },
+              {
+                "id": "75a799a8-4ad9-48c7-a6c2-4b1703e68480",
+                "status": "passed",
+                "summary": "cleanup",
+                "turn_id": "58b12bd1-fc44-4797-83e8-ede792d8b69d",
+                "evidence": [
+                  {
+                    "label": "HTTP状态",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "cleanup",
+                      "plan_item_key": "cleanup",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_status"
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    },
+                    "source_id": "9bef081d-399e-49e5-bf34-7da5548839d1",
+                    "source_type": "tool_job"
+                  }
+                ],
+                "metadata": {
+                  "phase": "after",
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "actual": 200,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": 200,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "cleanup",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    }
+                  ],
+                  "run_id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+                  "model_key": "controlled-receipt",
+                  "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                  "run_item_id": "8bea4d92-6cb3-5366-89d3-078561bb5333",
+                  "plan_item_key": "cleanup",
+                  "prompt_version": "case-execution-receipt-v2",
+                  "reported_status": "passed",
+                  "resolved_status": "passed"
+                },
+                "trace_id": "58b12bd1-fc44-4797-83e8-ede792d8b69d",
+                "verifier": "agent_case_receipt",
+                "created_at": "2026-10-06T00:45:16.772703Z",
+                "session_id": "bf992cbd-c668-48bc-b830-bf36709033c7",
+                "failed_count": 0,
+                "passed_count": 1,
+                "assertion_count": 1
+              }
+            ]
+          },
+          "evidence_refs": [
+            {
+              "evidence_type": "tool_job",
+              "evidence_id": "f9ddbf3a-b2b7-421b-926b-b8ef697050aa",
+              "label": "API Test Runner",
+              "uri": null,
+              "metadata": {
+                "call_id": "seed",
+                "tool_key": "api-test-runner"
+              }
+            },
+            {
+              "evidence_type": "tool_job",
+              "evidence_id": "1e45ffd6-1930-4383-baef-637f00561bb6",
+              "label": "API Test Runner",
+              "uri": null,
+              "metadata": {
+                "call_id": "target",
+                "tool_key": "api-test-runner"
+              }
+            },
+            {
+              "evidence_type": "tool_job",
+              "evidence_id": "9bef081d-399e-49e5-bf34-7da5548839d1",
+              "label": "API Test Runner",
+              "uri": null,
+              "metadata": {
+                "call_id": "cleanup",
+                "tool_key": "api-test-runner"
+              }
+            },
+            {
+              "evidence_type": "verification",
+              "evidence_id": "fc1d8f2d-f6ca-4356-903b-393d4da8661e",
+              "label": "agent_case_receipt",
+              "uri": null,
+              "metadata": {
+                "status": "passed",
+                "plan_item_key": "seed"
+              }
+            },
+            {
+              "evidence_type": "verification",
+              "evidence_id": "9d3901ea-0fe0-4ab5-a587-25ec5a931185",
+              "label": "agent_case_receipt",
+              "uri": null,
+              "metadata": {
+                "status": "failed",
+                "plan_item_key": "target"
+              }
+            },
+            {
+              "evidence_type": "verification",
+              "evidence_id": "75a799a8-4ad9-48c7-a6c2-4b1703e68480",
+              "label": "agent_case_receipt",
+              "uri": null,
+              "metadata": {
+                "status": "passed",
+                "plan_item_key": "cleanup"
+              }
+            }
+          ],
+          "artifact_ids": [],
+          "verification_ids": [
+            "fc1d8f2d-f6ca-4356-903b-393d4da8661e",
+            "9d3901ea-0fe0-4ab5-a587-25ec5a931185",
+            "75a799a8-4ad9-48c7-a6c2-4b1703e68480"
+          ],
+          "tool_job_id": "9bef081d-399e-49e5-bf34-7da5548839d1",
+          "metrics": {},
+          "error_message": "target: target (failed)",
+          "payload_hash": "d3989dd4469efcdf59a25903d386892d1f016e5e2b38d2b9e712634f85add464",
+          "created_at": "2026-10-06T00:45:16.582825Z"
+        }
+      ]
+    },
+    {
+      "run": {
+        "id": "f1608192-9eba-547a-a1c3-447c78142ae7",
+        "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+        "suite_id": "9664f11c-5cfa-5fb8-abdf-d6255ddbe73d",
+        "run_kind": "regression",
+        "origin": "native",
+        "mode_key": "api_testing",
+        "execution_strategy": "agent",
+        "plan_snapshot": {
+          "plan": {
+            "id": "a28ba817-f14a-4a64-8de0-ab5f5dbfdd0e",
+            "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+            "request": {
+              "objective": "验证九天保留规则及边界",
+              "model_key": null,
+              "candidate_case_ids": [],
+              "runtime_context": {}
+            },
+            "status": "planned",
+            "summary": "固定完整用例及准备/清理",
+            "decision": {
+              "action": "finish",
+              "summary": "准备→正文→清理",
+              "queries": [],
+              "items": [
+                {
+                  "key": "seed",
+                  "reason": "创建本次订单",
+                  "evidence_ids": [
+                    "case:0c77391d-1d3d-4aca-92f8-9bede08a7b5f"
+                  ],
+                  "depends_on": [],
+                  "input_bindings": {},
+                  "kind": "prepare",
+                  "case_id": null,
+                  "case_version_id": null,
+                  "instructions": {
+                    "expected": 201
+                  }
+                },
+                {
+                  "key": "target",
+                  "reason": "核对保留期",
+                  "evidence_ids": [
+                    "case:0c77391d-1d3d-4aca-92f8-9bede08a7b5f"
+                  ],
+                  "depends_on": [
+                    "seed"
+                  ],
+                  "input_bindings": {},
+                  "kind": "target",
+                  "case_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+                  "case_version_id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f"
+                },
+                {
+                  "key": "cleanup",
+                  "reason": "删除本次订单",
+                  "evidence_ids": [
+                    "case:0c77391d-1d3d-4aca-92f8-9bede08a7b5f"
+                  ],
+                  "depends_on": [
+                    "target"
+                  ],
+                  "input_bindings": {},
+                  "kind": "prepare",
+                  "case_id": null,
+                  "case_version_id": null,
+                  "instructions": {
+                    "expected": 200
+                  }
+                }
+              ],
+              "unresolved": []
+            },
+            "evidence": [
+              {
+                "id": "case:0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+                "kind": "case",
+                "source_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+                "version": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+                "content_hash": "e0cd8b5039c88698a2c8301dc243fe7079494eb51d0b944b528ed576f966e7e8",
+                "payload": {
+                  "content": {
+                    "steps": [
+                      {
+                        "action": "核对完整操作0"
+                      },
+                      {
+                        "action": "核对完整操作1"
+                      },
+                      {
+                        "action": "核对完整操作2"
+                      },
+                      {
+                        "action": "核对完整操作3"
+                      },
+                      {
+                        "action": "核对完整操作4"
+                      },
+                      {
+                        "action": "核对完整操作5"
+                      },
+                      {
+                        "action": "核对完整操作6"
+                      },
+                      {
+                        "action": "核对完整操作7"
+                      },
+                      {
+                        "action": "核对完整操作8"
+                      },
+                      {
+                        "action": "核对完整操作9"
+                      },
+                      {
+                        "action": "核对完整操作10"
+                      },
+                      {
+                        "action": "核对完整操作11"
+                      }
+                    ],
+                    "expected": {
+                      "code": 200,
+                      "days": 9,
+                      "expired": false,
+                      "deleted_at": null,
+                      "expired_count": 0
+                    }
+                  },
+                  "source_refs": [
+                    {
+                      "uri": null,
+                      "label": "",
+                      "version": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+                      "metadata": {
+                        "content_sha256": "ae4ea45b1ffe71a9e50b5214385a45244947d0c54be69720d72a8bb7f0c2576c",
+                        "parse_snapshot": {
+                          "id": "95caa72b-2f76-4c28-9556-71a39737ae88",
+                          "seed": {
+                            "config": {
+                              "payload": {
+                                "policy": {
+                                  "limits": {
+                                    "max_bytes": 20000000,
+                                    "max_pages": 1000,
+                                    "max_blocks": 50000,
+                                    "max_text_chars": 5000000,
+                                    "max_table_cells": 50000,
+                                    "max_zip_entries": 3000,
+                                    "max_expanded_bytes": 100000000
+                                  },
+                                  "max_cpu_seconds": 30.0,
+                                  "timeout_seconds": 60.0,
+                                  "max_memory_bytes": 536870912,
+                                  "max_output_bytes": 40000000
+                                },
+                                "options": {
+                                  "encoding": "utf-8-sig",
+                                  "parser_id": "auto",
+                                  "pdf_extraction_mode": "plain"
+                                },
+                                "parser_by_extension": {
+                                  ".md": "markdown",
+                                  ".pdf": "pdf",
+                                  ".txt": "markdown",
+                                  ".docx": "docx"
+                                }
+                              },
+                              "revision": 1,
+                              "scope_key": "global"
+                            },
+                            "parser": {
+                              "ocr": false,
+                              "text": true,
+                              "tables": true,
+                              "formats": [
+                                ".docx"
+                              ],
+                              "sections": true,
+                              "available": true,
+                              "parser_id": "docx",
+                              "transport": "local",
+                              "source_positions": [
+                                "docx_body_path"
+                              ],
+                              "implementation_version": "lightweight-v1"
+                            },
+                            "options": {
+                              "encoding": "utf-8-sig",
+                              "parser_id": "docx",
+                              "pdf_extraction_mode": "plain"
+                            },
+                            "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                            "version_id": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+                            "document_id": "0c5bd61e-b209-5229-a47b-109e96b7911b",
+                            "original_asset": {
+                              "id": "5c175a52-1f0c-47a1-8691-0ef5e50f196d",
+                              "kind": "original",
+                              "bucket": "upload-safe",
+                              "reason": "upload",
+                              "sha256": "89f6c4239caa9a6c1919d1814555c8aa9dce518992411efb755301babeed80aa",
+                              "filename": "requirements-v2.docx",
+                              "created_at": "2026-10-06T00:44:29.624932Z",
+                              "size_bytes": 36839,
+                              "version_id": "dab0aeaf-34dd-444c-8cd0-de0e89f357d3",
+                              "object_name": "api-docs/0c5bd61e-b209-5229-a47b-109e96b7911b/dab0aeaf-34dd-444c-8cd0-de0e89f357d3/original/safe/requirements-v2.docx",
+                              "storage_uri": "rustfs://upload-safe/api-docs/0c5bd61e-b209-5229-a47b-109e96b7911b/dab0aeaf-34dd-444c-8cd0-de0e89f357d3/original/safe/requirements-v2.docx",
+                              "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                              "security_report": {
+                                "profile": "requirement_document",
+                                "decision": "allow",
+                                "filename": "requirements-v2.docx",
+                                "findings": [],
+                                "extension": ".docx",
+                                "risk_score": 0,
+                                "size_bytes": 36839,
+                                "declared_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "detected_content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                              }
+                            }
+                          },
+                          "parser": {
+                            "ocr": false,
+                            "text": true,
+                            "tables": true,
+                            "formats": [
+                              ".docx"
+                            ],
+                            "sections": true,
+                            "available": true,
+                            "parser_id": "docx",
+                            "transport": "local",
+                            "source_positions": [
+                              "docx_body_path"
+                            ],
+                            "implementation_version": "lightweight-v1"
+                          },
+                          "sha256": "098070937dfe788bdd91b4cd14a4baf71d82928a688dcba2446204012888a4f2",
+                          "status": "complete",
+                          "task_id": "d18ef21b-743f-4e4c-82eb-8c6fa9019044",
+                          "warnings": [
+                            {
+                              "code": "docx_layout_scope",
+                              "source": null,
+                              "message": "仅提取正文段落与表格；页码、页眉页脚、脚注、批注及视觉布局不在本解析器能力内。"
+                            }
+                          ],
+                          "created_at": "2026-10-06T00:44:33.887063Z",
+                          "size_bytes": 2288,
+                          "storage_uri": "rustfs://qa-agent/document-parsing/03d85767-08ec-4dfe-bfdb-df146a367b5f/d18ef21b-743f-4e4c-82eb-8c6fa9019044/08e81b9e-ca7c-498e-8601-57cb0dba7136/95caa72b-2f76-4c28-9556-71a39737ae88/result.json",
+                          "dependency_versions": {
+                            "lxml": "6.1.3",
+                            "python-docx": "1.2.0"
+                          }
+                        },
+                        "content_asset_id": "5c175a52-1f0c-47a1-8691-0ef5e50f196d"
+                      },
+                      "source_id": "0c5bd61e-b209-5229-a47b-109e96b7911b",
+                      "source_type": "api_doc"
+                    }
+                  ],
+                  "execution_notes": "全部正文与False/0/null保留；准备及清理分别统计。"
+                }
+              }
+            ],
+            "config_snapshot": {
+              "scope_key": "global",
+              "revision": 1,
+              "policy": {
+                "max_rounds": 5,
+                "max_candidates": 20,
+                "max_items": 50,
+                "max_context_chars": 180000,
+                "timeout_seconds": 180.0
+              }
+            },
+            "model_key": null,
+            "prompt_version": "case-planning-v2",
+            "rounds": [],
+            "warnings": [],
+            "created_at": "2026-10-06T00:45:16.790687Z",
+            "regression": null
+          },
+          "run_item_ids": {
+            "target": "3d877710-30d3-51bf-827b-ffc2c89ecc0e"
+          },
+          "owners": {
+            "seed": "target",
+            "target": "target",
+            "cleanup": "target"
+          },
+          "preparation_phases": {
+            "seed": "before",
+            "cleanup": "after"
+          },
+          "regression": {
+            "parent_run_id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+            "source_plan_id": "4194e8ca-2c16-4192-a0c3-9a06ba26edce",
+            "source_results": {
+              "target": "712b07c2-63e1-4141-a98f-30061ff2f966"
+            },
+            "version_overrides": {}
+          }
+        },
+        "creation_key": "81e273be2f10415fab3f35c09b87cd76",
+        "creation_hash": "b395cd5aa67a09508dd2e072cfd0310596acfe9913210905edc77f3d5a2e854a",
+        "session_id": null,
+        "parent_run_id": "59cb7b74-d952-53f7-8dfa-ff0e8839032e",
+        "status": "completed",
+        "stats": {
+          "total": 1,
+          "queued": 0,
+          "claimed": 0,
+          "running": 0,
+          "waiting_resource": 0,
+          "waiting_approval": 0,
+          "passed": 0,
+          "failed": 1,
+          "error": 0,
+          "blocked": 0,
+          "skipped": 0,
+          "cancelled": 0
+        },
+        "created_by": null,
+        "created_at": "2026-10-06T00:45:16.790687Z",
+        "updated_at": "2026-10-06T00:45:16.790687Z",
+        "started_at": "2026-10-06T00:45:16.790687Z",
+        "completed_at": "2026-10-06T00:45:16.790687Z",
+        "cancel_reason": null,
+        "active_duration_ms": 0,
+        "waiting_duration_ms": 0,
+        "paused_duration_ms": 0,
+        "wall_clock_duration_ms": 0
+      },
+      "items": [
+        {
+          "id": "3d877710-30d3-51bf-827b-ffc2c89ecc0e",
+          "run_id": "f1608192-9eba-547a-a1c3-447c78142ae7",
+          "case_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+          "case_version_id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+          "position": 1,
+          "plan_item_key": "target",
+          "dependencies": [],
+          "status": "failed",
+          "waiting_reason": null,
+          "attempt_no": 1,
+          "lease_owner": "actual-execution",
+          "lease_token": "0d8529f0-4899-50c3-b71f-5d6940f07750",
+          "lease_expires_at": "2026-10-06T00:46:16.790687Z",
+          "heartbeat_at": "2026-10-06T00:45:16.790687Z",
+          "approval_id": null,
+          "tool_job_id": null,
+          "result_id": "c766ad46-f0d8-4cdf-8260-9722c7621535",
+          "regression_source_result_id": "712b07c2-63e1-4141-a98f-30061ff2f966",
+          "created_at": "2026-10-06T00:45:16.790687Z",
+          "updated_at": "2026-10-06T00:45:16.790687Z",
+          "started_at": "2026-10-06T00:45:16.790687Z",
+          "completed_at": "2026-10-06T00:45:16.790687Z",
+          "resource_cleanup_completed_at": null,
+          "active_started_at": null,
+          "waiting_started_at": null,
+          "active_duration_ms": 0,
+          "waiting_duration_ms": 0,
+          "paused_duration_ms": 0,
+          "wall_clock_duration_ms": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "0445a5c7-8f0f-43f9-8f20-1bd6eb13bf27",
+          "run_id": "f1608192-9eba-547a-a1c3-447c78142ae7",
+          "run_item_id": "3d877710-30d3-51bf-827b-ffc2c89ecc0e",
+          "attempt_no": 1,
+          "worker_id": "actual-execution",
+          "lease_token": "0d8529f0-4899-50c3-b71f-5d6940f07750",
+          "status": "failed",
+          "claimed_at": "2026-10-06T00:45:16.790687Z",
+          "started_at": "2026-10-06T00:45:16.790687Z",
+          "heartbeat_at": "2026-10-06T00:45:16.790687Z",
+          "approval_id": null,
+          "tool_job_id": null,
+          "completed_at": "2026-10-06T00:45:16.790687Z",
+          "active_started_at": null,
+          "waiting_started_at": null,
+          "active_duration_ms": 0,
+          "waiting_duration_ms": 0,
+          "paused_duration_ms": 0,
+          "wall_clock_duration_ms": 0,
+          "checkpoint_version": 0,
+          "checkpoint_key": null,
+          "checkpoint_payload": {},
+          "checkpoint_at": null,
+          "recovered_from_attempt_id": null
+        }
+      ],
+      "results": [
+        {
+          "id": "c766ad46-f0d8-4cdf-8260-9722c7621535",
+          "run_id": "f1608192-9eba-547a-a1c3-447c78142ae7",
+          "run_item_id": "3d877710-30d3-51bf-827b-ffc2c89ecc0e",
+          "case_id": "4139c317-d86a-4a60-a4ba-ebaa278d24d5",
+          "case_version_id": "0c77391d-1d3d-4aca-92f8-9bede08a7b5f",
+          "regression_source_result_id": "712b07c2-63e1-4141-a98f-30061ff2f966",
+          "attempt_id": "0445a5c7-8f0f-43f9-8f20-1bd6eb13bf27",
+          "attempt_no": 1,
+          "status": "failed",
+          "summary": "cleanup: cleanup (failed)",
+          "actual": {
+            "receipt": {
+              "steps": [
+                {
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "seed",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    }
+                  ],
+                  "status": "passed",
+                  "outputs": {
+                    "body": {
+                      "call_id": "seed",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body"
+                      ]
+                    }
+                  },
+                  "summary": "seed",
+                  "item_key": "seed",
+                  "output_source": null
+                },
+                {
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "code"
+                      ]
+                    },
+                    {
+                      "name": "days",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "days"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "days"
+                      ]
+                    },
+                    {
+                      "name": "expired_count",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "expired_count"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired_count"
+                      ]
+                    },
+                    {
+                      "name": "expired",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "expired"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired"
+                      ]
+                    },
+                    {
+                      "name": "deleted_at",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "deleted_at"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "deleted_at"
+                      ]
+                    }
+                  ],
+                  "status": "passed",
+                  "outputs": {
+                    "body": {
+                      "call_id": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body"
+                      ]
+                    }
+                  },
+                  "summary": "target",
+                  "item_key": "target",
+                  "output_source": null
+                },
+                {
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "reason": "",
+                      "verdict": null,
+                      "operator": "equals",
+                      "observations": [
+                        {
+                          "call_id": "cleanup",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    }
+                  ],
+                  "status": "passed",
+                  "outputs": {
+                    "body": {
+                      "call_id": "cleanup",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body"
+                      ]
+                    }
+                  },
+                  "summary": "cleanup",
+                  "item_key": "cleanup",
+                  "output_source": null
+                }
+              ],
+              "schema_version": 1
+            },
+            "case_output": {
+              "body": {
+                "days": 9,
+                "expired": false,
+                "order.id": "actual-e7c3b4e1f026400982234208e0b78d94",
+                "deleted_at": null,
+                "expired_count": 0
+              }
+            },
+            "case_status": "passed",
+            "preparations": {
+              "seed": {
+                "output": {
+                  "body": {
+                    "days": 9,
+                    "expired": false,
+                    "order.id": "actual-e7c3b4e1f026400982234208e0b78d94",
+                    "deleted_at": null,
+                    "expired_count": 0
+                  }
+                },
+                "status": "passed",
+                "summary": "seed",
+                "verification_id": "41fc0eee-433e-4bf9-bd98-c832e9edfce9"
+              },
+              "cleanup": {
+                "output": {
+                  "body": {
+                    "days": 9,
+                    "expired": false,
+                    "order.id": "actual-e7c3b4e1f026400982234208e0b78d94",
+                    "deleted_at": null,
+                    "expired_count": 0
+                  }
+                },
+                "status": "failed",
+                "summary": "cleanup",
+                "verification_id": "1ca46cfd-e275-4513-b7b7-e63b4cd1ef7f"
+              }
+            },
+            "verification_results": [
+              {
+                "id": "41fc0eee-433e-4bf9-bd98-c832e9edfce9",
+                "status": "passed",
+                "summary": "seed",
+                "turn_id": "10f8d761-e169-43e4-a422-c5ff759c0a56",
+                "evidence": [
+                  {
+                    "label": "HTTP状态",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "seed",
+                      "plan_item_key": "seed",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_status"
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    },
+                    "source_id": "4e62821e-5168-4e9a-bb1c-ffaa32880d0f",
+                    "source_type": "tool_job"
+                  }
+                ],
+                "metadata": {
+                  "phase": "before",
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "actual": 201,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": 201,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "seed",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    }
+                  ],
+                  "run_id": "f1608192-9eba-547a-a1c3-447c78142ae7",
+                  "model_key": "controlled-receipt",
+                  "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                  "run_item_id": "3d877710-30d3-51bf-827b-ffc2c89ecc0e",
+                  "plan_item_key": "seed",
+                  "prompt_version": "case-execution-receipt-v2",
+                  "reported_status": "passed",
+                  "resolved_status": "passed"
+                },
+                "trace_id": "10f8d761-e169-43e4-a422-c5ff759c0a56",
+                "verifier": "agent_case_receipt",
+                "created_at": "2026-10-06T00:45:16.979213Z",
+                "session_id": "c0e815f2-9595-490a-8af7-ed643d46980e",
+                "failed_count": 0,
+                "passed_count": 1,
+                "assertion_count": 1
+              },
+              {
+                "id": "2ea079a3-5d25-4280-813e-ba8d796315d6",
+                "status": "passed",
+                "summary": "target",
+                "turn_id": "10f8d761-e169-43e4-a422-c5ff759c0a56",
+                "evidence": [
+                  {
+                    "label": "HTTP状态",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_status"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "code"
+                      ]
+                    },
+                    "source_id": "e07ad1f2-d09f-4174-8853-0b7f239f0192",
+                    "source_type": "tool_job"
+                  },
+                  {
+                    "label": "days",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body",
+                        "days"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "days"
+                      ]
+                    },
+                    "source_id": "e07ad1f2-d09f-4174-8853-0b7f239f0192",
+                    "source_type": "tool_job"
+                  },
+                  {
+                    "label": "expired_count",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body",
+                        "expired_count"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired_count"
+                      ]
+                    },
+                    "source_id": "e07ad1f2-d09f-4174-8853-0b7f239f0192",
+                    "source_type": "tool_job"
+                  },
+                  {
+                    "label": "expired",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body",
+                        "expired"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired"
+                      ]
+                    },
+                    "source_id": "e07ad1f2-d09f-4174-8853-0b7f239f0192",
+                    "source_type": "tool_job"
+                  },
+                  {
+                    "label": "deleted_at",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "target",
+                      "plan_item_key": "target",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_body",
+                        "deleted_at"
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "deleted_at"
+                      ]
+                    },
+                    "source_id": "e07ad1f2-d09f-4174-8853-0b7f239f0192",
+                    "source_type": "tool_job"
+                  }
+                ],
+                "metadata": {
+                  "phase": "case",
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "actual": 200,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": 200,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "code"
+                      ]
+                    },
+                    {
+                      "name": "days",
+                      "actual": 9,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": 9,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "days"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "days"
+                      ]
+                    },
+                    {
+                      "name": "expired_count",
+                      "actual": 0,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": 0,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "expired_count"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired_count"
+                      ]
+                    },
+                    {
+                      "name": "expired",
+                      "actual": false,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": false,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "expired"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "expired"
+                      ]
+                    },
+                    {
+                      "name": "deleted_at",
+                      "actual": null,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "passed",
+                      "verdict": null,
+                      "expected": null,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "target",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_body",
+                            "deleted_at"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected",
+                        "deleted_at"
+                      ]
+                    }
+                  ],
+                  "run_id": "f1608192-9eba-547a-a1c3-447c78142ae7",
+                  "model_key": "controlled-receipt",
+                  "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                  "run_item_id": "3d877710-30d3-51bf-827b-ffc2c89ecc0e",
+                  "plan_item_key": "target",
+                  "prompt_version": "case-execution-receipt-v2",
+                  "reported_status": "passed",
+                  "resolved_status": "passed"
+                },
+                "trace_id": "10f8d761-e169-43e4-a422-c5ff759c0a56",
+                "verifier": "agent_case_receipt",
+                "created_at": "2026-10-06T00:45:16.979213Z",
+                "session_id": "c0e815f2-9595-490a-8af7-ed643d46980e",
+                "failed_count": 0,
+                "passed_count": 5,
+                "assertion_count": 5
+              },
+              {
+                "id": "1ca46cfd-e275-4513-b7b7-e63b4cd1ef7f",
+                "status": "failed",
+                "summary": "cleanup",
+                "turn_id": "10f8d761-e169-43e4-a422-c5ff759c0a56",
+                "evidence": [
+                  {
+                    "label": "HTTP状态",
+                    "detail": "",
+                    "metadata": {
+                      "call_id": "cleanup",
+                      "plan_item_key": "cleanup",
+                      "output_path_tokens": [
+                        "task_result",
+                        "response_status"
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    },
+                    "source_id": "03fb4f46-8f06-4ec8-bf34-ea9ab093bb30",
+                    "source_type": "tool_job"
+                  }
+                ],
+                "metadata": {
+                  "phase": "after",
+                  "checks": [
+                    {
+                      "name": "HTTP状态",
+                      "actual": 500,
+                      "method": "deterministic",
+                      "reason": "",
+                      "status": "failed",
+                      "verdict": null,
+                      "expected": 200,
+                      "operator": "equals",
+                      "model_key": null,
+                      "observations": [
+                        {
+                          "call_id": "cleanup",
+                          "output_path_tokens": [
+                            "task_result",
+                            "response_status"
+                          ]
+                        }
+                      ],
+                      "expected_path_tokens": [
+                        "expected"
+                      ]
+                    }
+                  ],
+                  "run_id": "f1608192-9eba-547a-a1c3-447c78142ae7",
+                  "model_key": "controlled-receipt",
+                  "project_id": "03d85767-08ec-4dfe-bfdb-df146a367b5f",
+                  "run_item_id": "3d877710-30d3-51bf-827b-ffc2c89ecc0e",
+                  "plan_item_key": "cleanup",
+                  "prompt_version": "case-execution-receipt-v2",
+                  "reported_status": "passed",
+                  "resolved_status": "failed"
+                },
+                "trace_id": "10f8d761-e169-43e4-a422-c5ff759c0a56",
+                "verifier": "agent_case_receipt",
+                "created_at": "2026-10-06T00:45:16.979213Z",
+                "session_id": "c0e815f2-9595-490a-8af7-ed643d46980e",
+                "failed_count": 1,
+                "passed_count": 0,
+                "assertion_count": 1
+              }
+            ]
+          },
+          "evidence_refs": [
+            {
+              "evidence_type": "tool_job",
+              "evidence_id": "4e62821e-5168-4e9a-bb1c-ffaa32880d0f",
+              "label": "API Test Runner",
+              "uri": null,
+              "metadata": {
+                "call_id": "seed",
+                "tool_key": "api-test-runner"
+              }
+            },
+            {
+              "evidence_type": "tool_job",
+              "evidence_id": "e07ad1f2-d09f-4174-8853-0b7f239f0192",
+              "label": "API Test Runner",
+              "uri": null,
+              "metadata": {
+                "call_id": "target",
+                "tool_key": "api-test-runner"
+              }
+            },
+            {
+              "evidence_type": "tool_job",
+              "evidence_id": "03fb4f46-8f06-4ec8-bf34-ea9ab093bb30",
+              "label": "API Test Runner",
+              "uri": null,
+              "metadata": {
+                "call_id": "cleanup",
+                "tool_key": "api-test-runner"
+              }
+            },
+            {
+              "evidence_type": "verification",
+              "evidence_id": "41fc0eee-433e-4bf9-bd98-c832e9edfce9",
+              "label": "agent_case_receipt",
+              "uri": null,
+              "metadata": {
+                "status": "passed",
+                "plan_item_key": "seed"
+              }
+            },
+            {
+              "evidence_type": "verification",
+              "evidence_id": "2ea079a3-5d25-4280-813e-ba8d796315d6",
+              "label": "agent_case_receipt",
+              "uri": null,
+              "metadata": {
+                "status": "passed",
+                "plan_item_key": "target"
+              }
+            },
+            {
+              "evidence_type": "verification",
+              "evidence_id": "1ca46cfd-e275-4513-b7b7-e63b4cd1ef7f",
+              "label": "agent_case_receipt",
+              "uri": null,
+              "metadata": {
+                "status": "failed",
+                "plan_item_key": "cleanup"
+              }
+            }
+          ],
+          "artifact_ids": [],
+          "verification_ids": [
+            "41fc0eee-433e-4bf9-bd98-c832e9edfce9",
+            "2ea079a3-5d25-4280-813e-ba8d796315d6",
+            "1ca46cfd-e275-4513-b7b7-e63b4cd1ef7f"
+          ],
+          "tool_job_id": "03fb4f46-8f06-4ec8-bf34-ea9ab093bb30",
+          "metrics": {},
+          "error_message": "cleanup: cleanup (failed)",
+          "payload_hash": "1f4a68e3dd29d107b3a5050776edaf187450cca4e47a32bdd307ae520467aaf6",
+          "created_at": "2026-10-06T00:45:16.790687Z"
+        }
+      ]
+    }
+  ]
+}

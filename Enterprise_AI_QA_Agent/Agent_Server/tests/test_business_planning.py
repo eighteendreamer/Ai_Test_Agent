@@ -76,7 +76,7 @@ def test_old_planning_hash_preserves_null_false_zero_and_absent_selection():
 
 
 def test_saved_normal_regression_hash_and_full_old_execution_context_are_unchanged():
-    original = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p4-execution-product-App-verified/requirement-execution-product.json"
+    original = Path(__file__).parent / "fixtures/legacy_case_contracts/requirement-execution-product.json"
     fixture = json.loads(original.read_bytes())
     kinds = set()
     for raw in fixture["run_details"]:
