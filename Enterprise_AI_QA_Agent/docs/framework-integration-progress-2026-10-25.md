@@ -39833,3 +39833,35 @@ npm.cmd run build
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F／跨层消费者；§13–14 | §1058 | 17测试自有33固定夹具/来源；只有读取路径变化 | build红＋14套未加载→199绿；全组3套红→48绿→全组646绿/85套；最终typecheck+build绿；hash/完整snapshot核对 | 真实供应商质量、自然短租约及正式剩余参数、安全目标/生产窗口等独立验收，不外推全系统完成 | 本节独立提交，ID见Git历史 |
+
+
+## 1059. v4 C/E、§7.3–7.4/H02/H11：未终结工具返回不能闭合原生批次，合法终态仍可继续（2026-12-05）
+
+承接§1056真实`waiting_resource/browser_lease_lost`返回，先读RuntimeService原生invoke、ToolGovernance/ToolRuntime、原ToolJob原子claim和FrameworkApprovalContinuation。原claim已禁止重复领取started Job，恢复prepare也已拒绝未知效果；缺口在首次调用返回：invoke未核对terminal就投影ToolMessage，官方图可多调用一次模型，直到末尾settle才拒绝。属于首次执行与恢复边界的规则不一致，不能用增加claim fallback、忽略messages或放宽恢复门解决。
+
+TDD：新`test_returned_browser_lease_wait_cannot_close_batch_or_advance_model`复用§1056原样两字段payload，在官方DeepAgents/LangGraph＋真实PG/Redis审批harness上执行A拒绝、B批准。模型是受控Fake，外部效果是一次marker，不是真实浏览器/供应商。首次红测 **1 failed／15.18s**，核心`model_calls=[True] != []`；未终结Job被模型提前消费。原Job仍waiting_resource、started_at非空，receipt未applied，原失败不删除。
+
+最小终态边界前移后目标 **1 passed／11.49s**，原五模块 **185 passed／295.39s**。但补充“同Job可靠终态到达后可继续”的测试再次 **1 failed／12.53s**：普通ValueError被官方runner保存成`__error__`，即使可信原Job后来completed，既有native error保护仍拒绝；failed参数因-x未运行。这是修复不足，不把该失败归因于时钟或削弱原生错误保护。
+
+参考位置→问题→采用方式：①原continuation的`TERMINAL_JOBS`→首次返回和恢复规则不一致→直接复用唯一终态集合；②固定LangGraph1.2.12 `pregel/_runner.py:commit`、`prebuilt/tool_node.py`→正常等待被持久化为失败任务→专用`FrameworkToolResultUnsettled`继承既有RecoveryRequired与官方GraphBubbleUp，保留原决定与Job，不写ERROR、不自动重试；③现有原生任务错误消费者→真实异常不能被这种等待分类放过→保留原require_no_native_task_errors并纳入完整回归。没有增加调度、恢复分支、DTO/schema、依赖或租约配置；仅bound native invoke在结果投影/终结事件前停止。
+
+最终补充completed/failed两参数 **2 passed／13.62s**：待定期间重复resume仍拒绝，效果始终一次；受控原领域回执在同owner下将同Job置终态后，继续复用原结果，下一模型调用恰一次，receipt才applied。completed输出严格为空{}，failed保留原error；Job输入/started_at不变。此处可信回执由测试直接调用原ToolJobService，不能冒充浏览器终态查询或人工对账产品验收。
+
+```powershell
+# Agent_Server；固定Agent Python；现有bigdata-major PG5432/QA_Agent、Redis6379/15
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL=$env:DATABASE__REDIS_URL
+$evidence='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_tool_authority.py tests/test_framework_tool_bridge.py tests/test_framework_tool_projection.py tests/test_framework_tool_messages.py tests/test_framework_approval_runtime.py tests/test_framework_graph_execution_errors.py tests/test_framework_approval_continuation.py -x -q -rs --tb=short --basetemp=C:/qa-1059-final-consumers --junitxml="$evidence/framework-wait-final-consumers-step1059.xml"
+```
+
+最终源码七模块实际 **213 passed／605.82s，无failure/error/skip/deselect/warning**，不是前185项沿用的绿色；包含真实native错误阻断、工具身份/投影/消息、审批运行与恢复preflight。目标红、首次绿、首次185绿、继续红、最终2绿和213绿JUnit分别为`framework-wait-output-{red,green,consumers}-step1059.xml`、`framework-wait-receipt-step1059.xml`、`framework-wait-receipt-final-step1059.xml`、`framework-wait-final-consumers-step1059.xml`，相互重叠不相加。三Python文件compileall及scoped diff实际通过；ruff/mypy检查为未安装，未运行、不在线补装。历史projection schema读者保持兼容，不把旧等待材料强改为终态。
+
+追加精确P0回归：同一环境执行`tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling -x -q -rs --tb=short --basetemp=C:/qa-1059-p0 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/framework-wait-p0-current-step1059.xml`，实际 **6 passed／289.36s，无skip/warning**。approved/denied × none/reconcile_before_commit/reconcile_after_commit，独立Worker强杀/接管，messages/state/snapshot/native-tool配对与原终态严格断言不变。全部七份JUnit元数据/hash读回为`framework-wait-verified-step1059.json`。本节没有拉镜像、改共享服务/时钟/TTL、付费调用或开放生产路由；仅清理fixture自有表/键。
+
+本节关闭原生工具批次提前进入模型及修复自身等待ERROR写入两个缺口；§1056真实自然2s租约矩阵仍1绿1红/6未跑，环境时钟异常未修。供应商最终质量、其它模式独立E3与F灰度/排空/回滚出口保留。用户已授权本机安全响应头三场，下一步实跑既有入口，不把本节受控回执替代该验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E；§7.3–7.4、H02/H11；P0 §8.3 | §1059 | native返回共用终态集合＋官方控制流异常；原权限测试补真实wait与可信终态继续 | 模型提前1红；继续ERROR写入1红；最终2绿/七模块213绿/精确P0六参数6绿 | 自然短租约环境、真实供应商质量、其它E3及F发布出口 | 本节独立提交，ID见Git历史 |

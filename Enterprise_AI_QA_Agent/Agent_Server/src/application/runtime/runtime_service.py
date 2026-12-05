@@ -95,6 +95,7 @@ from src.schemas.framework_tool_projection import (
     FrameworkToolProjection, TOOL_PROJECTION_KEY, TOOL_PROJECTION_VERSION_KEY,
 )
 from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
+from src.runtime.framework_approval_continuation import TERMINAL_JOBS, FrameworkToolResultUnsettled
 
 
 logger = logging.getLogger(__name__)
@@ -2025,6 +2026,15 @@ class RuntimeService:
                             result.record.job_id, summary=result.record.summary,
                             output_payload=result.record.output,
                         )
+            if binding is not None and result.record.status not in TERMINAL_JOBS:
+                logger.warning("framework_tool_result_unsettled", extra={
+                    "binding_id": binding.binding_id, "tool_key": descriptor.key,
+                    "call_id": call_id, "tool_job_id": result.record.job_id,
+                    "tool_status": result.record.status,
+                })
+                raise FrameworkToolResultUnsettled(
+                    "Native ToolJob returned a nonterminal outcome; reconcile it before continuing the model"
+                )
             payload = result.record.model_dump(mode="python")
             if binding is not None:
                 self._merge_tool_records(tool_records, [payload])

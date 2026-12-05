@@ -304,6 +304,71 @@ async def test_native_tool_exception_after_effect_preserves_unknown_outcome(runt
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["completed", "failed"])
+async def test_returned_browser_lease_wait_cannot_close_batch_or_advance_model(runtime_harness, monkeypatch, terminal):
+    """Replay §1056's native wait payload; the effect is a controlled marker."""
+    h = runtime_harness
+    a = await claim_decision(h, key="A", decision="denied")
+    first = await resume(h, a)
+
+    def preserve(metadata, status):
+        metadata["pending_turn"] = first.pending_turn
+
+    await h.store.update_status_and_mutate_metadata(h.session_id, status=SessionStatus.waiting_approval,
+        mutate=preserve, turn_lease_token=a.lease_token)
+    await h.tasks.finish(a, status="completed", result_status="waiting_approval")
+    task = await claim_decision(h)
+    model_calls = []
+    original = Model._agenerate
+
+    async def count_model(self, *args, **kwargs):
+        model_calls.append(True)
+        return await original(self, *args, **kwargs)
+
+    async def waiting_after_effect(arguments, context):
+        h.effects.append((arguments["value"], context.tool_job_id))
+        return {"status": "waiting_resource", "waiting_reason": "browser_lease_lost"}
+
+    monkeypatch.setattr(Model, "_agenerate", count_model)
+    h.runtime._tool_runtime_service._handlers["inspect_value"] = waiting_after_effect
+    failure = None
+    try:
+        await resume(h, task)
+    except Exception as exc:
+        failure = exc
+    assert model_calls == [], "An unsettled native tool advanced the model"
+    assert isinstance(failure, DeepAgentRuntimeError)
+    assert isinstance(failure.__cause__, FrameworkApprovalRecoveryRequired)
+    job = await h.jobs.get_job(h.proposals["B"].job.id)
+    assert h.effects == [("B", job.id)]
+    assert job.status == ToolJobStatus.waiting_resource and job.started_at is not None
+    assert job.output_payload == {} and receipt(h).applied_at is None
+    assert job.metadata["output_payload"]["waiting_reason"] == "browser_lease_lost"
+    with pytest.raises(FrameworkApprovalRecoveryRequired):
+        await resume(h, task)
+    assert await h.jobs.get_job(job.id) == job
+    assert h.effects == [("B", job.id)] and model_calls == []
+
+    # A controlled original-domain receipt closes the same Job, without replaying
+    # its handler. This does not stand in for a real browser's terminal evidence.
+    with framework_owner_scope(task.runtime_owner):
+        if terminal == "completed":
+            closed = await h.jobs.mark_completed(job.id, summary="controlled original completion", output_payload={})
+        else:
+            closed = await h.jobs.mark_failed(job.id, summary="controlled original failure",
+                error_message="controlled known failure", output_payload={"error": "controlled known failure"})
+    continued = await resume(h, task)
+    assert await h.jobs.get_job(job.id) == closed
+    assert closed.started_at == job.started_at and closed.input_payload == job.input_payload
+    assert closed.status.value == terminal and closed.completed_at is not None
+    records = [item for item in continued.state["tool_results"] if item["job_id"] == job.id]
+    assert len(records) == 1 and records[0]["status"] == terminal
+    assert records[0]["output"] == closed.output_payload
+    assert receipt(h).applied_at is not None and model_calls == [True]
+    assert h.effects == [("B", job.id)]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("changed", ["call_id", "input_payload", "framework_binding_id", "framework_execution_owner"])
 async def test_whole_row_write_preserves_frozen_tool_identity(runtime_harness, changed):
     h = runtime_harness

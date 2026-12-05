@@ -11,6 +11,8 @@ import json
 import logging
 from datetime import datetime
 
+from langgraph.errors import GraphBubbleUp
+
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.framework_approval_journal import FrameworkApprovalJournal, FrameworkApprovalRecoveryRequired
 from src.runtime.framework_approval_submission import assert_active_approval
@@ -28,6 +30,15 @@ from src.schemas.framework_tool_projection import FrameworkToolProjection, TOOL_
 logger = logging.getLogger(__name__)
 TERMINAL_JOBS = frozenset({ToolJobStatus.completed, ToolJobStatus.partial, ToolJobStatus.failed,
     ToolJobStatus.denied, ToolJobStatus.cancelled})
+
+
+class FrameworkToolResultUnsettled(FrameworkApprovalRecoveryRequired, GraphBubbleUp):
+    """Stop a known pending result without recording a failed native task.
+
+    LangGraph 1.2.12 PregelRunner.commit and ToolNode propagate GraphBubbleUp
+    without ERROR writes. Keep the original consumed decision/ToolJob so the
+    existing continuation can reuse a subsequently reconciled terminal result.
+    """
 
 
 class FrameworkApprovalContinuation:

@@ -1994,3 +1994,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1057按原test_framework_independent_install完成当前80f3dbcdf/bc3340ec4真实源码归档的两个干净依赖环境验收：1 passed／477.79s，无skip；全程原锁hash、离线115 wheel、两次pip check、consumer恢复/完整capability/src与distribution来源及官方合成回复通过。临时venv正常移除，源制品/双流保留；不是服务生命周期、供应商、领域Runner或生产灰度。前端原npm build另因历史docs JSON被删除而红（14测试/29导入/27唯一样本），未跳过typecheck，另立§1058处理。
 
 §1058修复前端测试资产依赖已删除历史输出目录的构建红灯：17个测试仅改读取路径，33份自有recorded fixture及manifest/README；31份Git原字节，2份仅投影原测试所读完整PG snapshot并记录双hash/选择规则。原断言/strict不变，历史目录不恢复。14套未加载→199绿；全量先3套红（5业务失败＋1套未加载），补齐fs读取后48绿，最终85套646绿/168.55s；完整npm build含vue-tsc通过、构建stderr空。保留Vue挂载警告与预期负例日志；不是本轮真实模型/PG/浏览器验收。所有源件/快照字段与路径外不变已核，用户历史删除不暂存。
+
+
+§1059：bound native业务工具首次返回与恢复共用TERMINAL_JOBS；waiting_resource等未终结结果不得生成完成工具消息/推进下一模型轮。等待用固定SDK的GraphBubbleUp控制流保留原Job和已消费决定，真正native任务错误保护不变。真实§1056两字段等待样本先红（模型提前一次）；补合法终态继续时又暴露普通异常ERROR写入并修正。最终七模块213绿，completed空结果与failed原结果补齐两参数2绿，效果均一次、receipt只在终结后applied。官方框架/真实PG/Redis＋受控模型和领域回执，不冒充真实浏览器/供应商；各阶段红绿JUnit与命令见原记录§1059。
