@@ -40079,3 +40079,25 @@ $e='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E1/E3；§6.2/§13/§17.3 | §1066 | 现有官方factory/observer/profile；私有有限诊断脚本，无生产修改 | 本机4场预检通过、消费者11绿；授权4次HTTP200但协议诊断exit2，原件hash核验 | 供应商usage/上限契约或修正、最终结构化质量与独立评分；其余E/F门 | 本节独立提交，ID见Git历史 |
+
+
+## 1067. v4 C/E/F、H07/§11–14：当前共享计时仍异常，不重复自然短租约验收（2026-12-05）
+
+§1056的自然2秒租约红灯不能凭供应商诊断/同owner或受控失租绿色关闭。本节复用原src.cli.runtime_clock_observations（先读CLI、采样与区间比较实现），同bigdata-major PG5432/QA_Agent和Redis6379/15，只用SET TRANSACTION READ ONLY、SELECT clock_timestamp()、Redis TIME；不设键/调时/重启/改服务，不启容器或浏览器。命令如下：
+
+```powershell
+# Agent_Server；与§1065相同数据库连接环境；固定Agent Python
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m src.cli.runtime_clock_observations --output C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/current-runtime-clocks-step1067.jsonl --duration-seconds 45 --interval-seconds .01 --tolerance-ms 100
+```
+
+命令exit0、外层46.46秒、stderr0字节表示采样成功，**不是计时/租约验收通过**。实际3512样本/3511区间，100ms观察余量下8条异常（4次共享跳变×两个服务）：样本153两服务约-1.796秒、177约+4.581秒、2710约-1.831秒、2746约+4.636秒；对应宿主完整请求区间上界14.70–15.85ms。最大前跳超出区间及余量判定前的excess4.6200999秒、最大倒退excess1.8417132秒，原summary保留完整纳秒值。宿主perf_counter请求包围区间用于保留读的不确定性，不把宿主墙钟或任一服务当权威时钟；不从同步变化猜测具体校时进程或内核根因。
+
+私有原件current-runtime-clocks-step1067.jsonl及.summary.json、双流、command JSON、current-runtime-clocks-verified-step1067.json已保存并逐文件hash/大小绑定。没有生产或测试源码修改，因此不新增镜像、依赖、测试门或伪称产品TDD修复。最新浏览器正式矩阵仍是§1056的1 passed/1 failed/6未执行；本节不重跑、不改JUnit、TTL、时序断言或权威时间戳。不能在该环境重复自然短租约测试以等待一次绿色；需先恢复可证明稳定的计时条件，再按原参数复验。既往临时共享内核/校时对照的还原状态保持，本节不重新启用那些变更。
+
+同时核查原FrameworkApprovalRecovery/Continuation和ToolJob晚到观察：未知Job非终态仍拒绝native继续，旧owner迟到只附非权威观察，当前owner不能凭旧attempt直接finish。§1065只证明退出前已提交可信终态，§1036原未知效果可走个人裁决；本节没有执行真实Runner查询/接纳或声称自动对账已验收，也不因存在人工路径擅自删除其余模式出口。
+
+D供应商§1066四场协议诊断已用尽独立授权，内部usage口径/最终结构化质量仍待端点契约或修正；不能由本地改字段/账本实现供应商修复。E各模式剩余出口、当前自然租约矩阵、F有限发布/存量/回滚门仍按§1062保留，未请求/开启生产路由，完整goal保持active。当前两项外部条件已明确：网关可验证usage/完成契约与稳定计时；不以重复消费者绿色、文档数量或任一子步称整体完成。总体排期继续低置信度：外部条件解决后的本地剩余验收/修复约2–4工作日，外部修复和生产授权窗口不计入，不能保证某日完成。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E/F；H07、§11–14 | §1067 | 原只读采样器/原恢复与迟到观察契约，无行为修改 | 45秒3512样本、8条异常、双服务同步倒退/前跳；命令成功不等于环境绿 | 计时稳定后原2秒参数/UI矩阵；真实模式及供应商、F发布/回滚/存量 | 本节独立提交，ID见Git历史 |
