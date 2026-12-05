@@ -1997,3 +1997,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1059：bound native业务工具首次返回与恢复共用TERMINAL_JOBS；waiting_resource等未终结结果不得生成完成工具消息/推进下一模型轮。等待用固定SDK的GraphBubbleUp控制流保留原Job和已消费决定，真正native任务错误保护不变。真实§1056两字段等待样本先红（模型提前一次）；补合法终态继续时又暴露普通异常ERROR写入并修正。最终七模块213绿，completed空结果与failed原结果补齐两参数2绿，效果均一次、receipt只在终结后applied。官方框架/真实PG/Redis＋受控模型和领域回执，不冒充真实浏览器/供应商；各阶段红绿JUnit与命令见原记录§1059。
+
+
+§1060按用户授权仅执行`test_security_report_product.py`：它复用原三场header evidence，实际2GET；缓存Kali不pull，真实四存储/独立API重启/built App/Chromium，1 passed98.93s。missing4发现、complete0、unreachable失败无发现；原9工件重启后hash/大小一致、跨Session404，报告partial/需关注，浏览器JSON下载与最终字段一致。3临时容器结束后不存在。主动API重启窗口4个预期500保留，不计作无错误运行。不是安全模型规划/正式Campaign全链或cleanup receipt验收，详细证据与边界见实施记录§1060。

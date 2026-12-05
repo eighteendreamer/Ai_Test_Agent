@@ -39865,3 +39865,30 @@ $evidence='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E；§7.3–7.4、H02/H11；P0 §8.3 | §1059 | native返回共用终态集合＋官方控制流异常；原权限测试补真实wait与可信终态继续 | 模型提前1红；继续ERROR写入1红；最终2绿/七模块213绿/精确P0六参数6绿 | 自然短租约环境、真实供应商质量、其它E3及F发布出口 | 本节独立提交，ID见Git历史 |
+
+
+## 1060. v4 E、安全模式§12.2/§13：已授权本机响应头原件与产品报告实测（2026-12-05）
+
+用户明确授权本轮自建HTTP目标的missing/complete/unreachable三场，最多2次GET、15分钟。先读既有`test_security_evidence_live.actual_header_evidence`、`test_security_report_product`、原isolated_runtime/Product browser与execution_environment/command_profiles，确认固定`http_headers_probe`、禁止pull的Docker运行策略和自有UUID清理范围。镜像`sha256:9520f0e11a5c74e80c758260e5ac2ad46bcae90fc0dda45670cb50b9f421c3d4`在执行前image inspect已存在。只运行包含前者全部三场断言的原产品节点，避免两入口各执行2次GET而超过本轮授权。无源码/测试行为修改，不伪造fail-first过程。
+
+```powershell
+# Agent_Server；原Agent Python；bigdata-major PG5432、MySQL/Redis6379/15/RustFS沿现有配置
+$env:RUN_LIVE_SECURITY_REPORT_PRODUCT='1'; $env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL=$env:DATABASE__REDIS_URL
+$env:SECURITY_RUNNER_DOCKER_PULL_POLICY='never'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_security_report_product.py -x -q -rs --tb=short --basetemp=C:/qa-1060-security --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/security-report-product-step1060.xml
+```
+
+实际 **1 passed／98.93s，无failure/error/skip/deselect/warning**；保留双流wrapper总101.55s，未超15分钟。真实Kali原Python profile、PG ToolJob/Session、MySQL配置、Redis租约、RustFS原件、独立main API重启、实际npm build和Chromium产品页。本场工具调用/审批在测试进程，Campaign从已有report resume边界装配，不是模型规划、公开审批Worker、正式AgentCase或完整安全模式迁移验收。
+
+实际目标恰2GET；missing completed/4 findings/exit0，complete completed/0 findings/exit0，unreachable failed/0 findings/exit1，未把无法连通解释为安全通过。原Job只读重取新增目标请求0；9份原工具工件共113145字节，重启后再次核对原大小/SHA256和30000字节非敏感长头，跨Session下载404。原Campaign报告3任务、2完成、1失败、4发现，最终partial；产品显示“部分完成/需关注”，JSON浏览器下载与最终报告字段一致。模式过滤先于分页、未完成报告仍“进行中”，API再次重启后读取不变。
+
+浏览器page_errors=0、unplanned_api_failures=0；主动停API窗口记录4个预期500，原network/facts完整保留，不能称全程无HTTP错误。build stderr0，preview stderr有954字节（重启连接失败提示），3份API stderr均无ERROR/Traceback；不外推所有日志无警告。已实际查看`security-report.png`中的报告/工件和需关注标签，不新增UI改动。
+
+3个自有Runner容器原测试已检查ps为空，结束后再次按完整ID查询均不存在。fixture正常结束并清理自有UUID数据库/配置表/键/对象；postgres-finally原件没有resource_cleanup表，本场不证明正式cleanup receipt链。未拉新镜像、部署新数据库/Redis、改共享服务或发起真实模型/外部目标请求。原始证据`C:/qa-1060-security/test_real_security_report_arti0/evidence/`；私有根`security-command-step1060.json`、`security-product-step1060.{stdout,stderr}`、JUnit、`security-product-verified-step1060.json`保存48份证据文件hash及容器复查。临时授权对象和测试身份不得当作生产安全结论。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E安全模式；§12.2/§13 | §1060 | 复用原header profile、ToolRuntime/报告resume、built App；无源码修改 | 原产品节点1绿98.93s；2GET/9原件/3容器无残留/重启与下载一致 | 安全Agent规划/正式授权Campaign全链、其它E3、自然短租约、供应商及F发布门 | 本节独立提交，ID见Git历史 |
