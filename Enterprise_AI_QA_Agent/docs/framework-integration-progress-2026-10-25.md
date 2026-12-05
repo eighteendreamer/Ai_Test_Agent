@@ -39782,3 +39782,24 @@ $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E；§11–13、H07/H10/H11 | §1056 | 启动与两入口共用失败收尾；四参数回归 | 原样本1红→22绿；真实存储70绿；录制12绿；正式矩阵1绿1红/6未跑；诊断器问题独立保留 | 2s自然租约环境失效；正式剩余参数/供应商最终质量/生产窗口 | 本节独立提交，ID见Git历史 |
+
+## 1057. v4 F、§14.1：当前源码制品的双环境离线安装验收（2026-12-05）
+
+承接§1032及当前三个修复提交，先查原framework_release_archive、原test_framework_independent_install与质量门，确认正式入口为内容寻址源码归档＋原锁独立环境；复用已有实现，不新增wheel装配或部署层。当前可归档的最近两个实际src提交为80f3dbcdf与bc3340ec4，测试未改；仅历史docs删除/v3草稿不混入源码制品。原115固定wheel均已缓存，本场禁止索引访问/在线安装，不启动数据库/服务/Runner或调用真实模型。
+
+```powershell
+# Agent_Server；固定Agent Python
+$env:RUN_OFFLINE_RELEASE_INSTALL='1'
+$env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_independent_install.py -x -q -rs --tb=short --basetemp=C:/qa-1057-install --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/current-candidate-independent-install-step1057.xml
+```
+
+实际 **1 passed／477.79s，无failure/error/skip/deselect/warning**。创建producer/consumer两套全新venv，均include-system-site-packages=false；各自从原requirements.lock执行--no-index/--only-binary=:all:/--require-hashes安装及pip check，两份check stdout均No broken requirements found、stderr均0字节。每环境117个distribution是115锁包＋原venv pip24.0/setuptools79.0.1，不是新增/升级项目依赖；DeepAgents0.7.13、LangGraph1.2.12、langchain-core1.6.10保持原锁。producer从真实Git提交生成两份归档，consumer在同一干净消费环境分别恢复两份源码（不是每版本各建两套、不是四套环境）。所有第三方分发位于消费prefix，src导入位于相应恢复目录，main/两Worker CLI导入、完整require_installed_release/capability核验、官方create_deep_agent合成原生回复均通过。
+
+原锁SHA256=`c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`不变。前版80f3dbcdf95285e5e7416402c52ff2403a8fe621归档=`b9da4d9c54c9c094ede26b7ef9ec18d12a8cadb6b6461c991b7c0d815c0a9fc3`；当前bc3340ec449b93c0a6c23f7e179799513a1ba4a6归档=`b1484117d7c0088495661386ce4c3051bfe766219daea413722c16f01059d2fc`。材料位于`C:/qa-1057-install/test_two_clean_environments_re0/`，independent-install-result.json SHA256=`4ebb7a6ccf19707fbf17ff5ab95010e3790a2d0ad9c4a6892a2467ba4c9991c2`；两个临时环境prefix均由正常收尾移除，源码归档/逐进程双流/结果原件保留。
+
+证据为当前真实提交的离线部署前置与本地官方框架合成调用，不是main lifespan、真实业务任务/供应商/领域Runner、生产灰度/排空，亦不把历史§1034/§1042的制品身份改写为本次候选。后续检查前端完整npm build发现TS2307：14个测试文件从已删除历史验收目录导入29处JSON，27个唯一原文件；该前端部署构建红灯另在§1058修复，不因本节后端绿掩盖。此前误用不存在Agent_Frontend路径的只读检查未执行构建，已通过rg定位实际agent_web并运行原npm build。没有修改生产路由、共享服务/时钟、依赖或付费资源；本节无新行为代码，不伪造TDD红测。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F；§14.1、§15 | §1057 | 原不可变归档/双独立依赖安装测试，未改测试或生产代码 | 当前两源码归档1 passed／477.79s；原锁/导入/合成图及临时环境清理均验 | 前端完整构建红灯；§1056自然短租约；供应商最终质量及生产切换窗口 | 本节独立提交，ID见Git历史 |

@@ -1990,3 +1990,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1055纠正§1047的声明一致性缺陷：实际cap2原已约束服务端，但declaration原件因赋值晚于写盘而记4。目标1红4!=2→契约7绿；赋值前移后，原独立API/Worker/真实四存储与合成loopback CLI显式cap2，1绿154.77s，声明和实际2请求一致，评分仍pending_adjudication。历史declaration=4原件不改。新Key两次原始响应是有效glob/grep→read_file工具调用，第三调用被预算拒绝，不据此称供应商协议失败；真实最终质量仍未验证。费用“无上限”已确认，但原总8次已用满，本节没有新增付费调用。磁盘恢复后§1054四文件原diff一致，已提交80f3dbcdf。
 
 §1056：真实正式跨引擎场暴露启动失租后的裸CancelledError。启动先清理移除了Session，外层再查原因已丢失；现有两个取消处理提取共用_close_failed_session，启动传原句柄，在清理前保留原因。用户取消不变，原receipt唯一。目标1红→生命周期/诊断22绿，真实PG/Redis消费者70绿，录制替身12绿。正式8参数命令最终1绿1红、后6未跑：失败原件保留waiting_resource/browser_lease_lost，不再裸取消；采样显示0.106366宿主秒内RedisTIME前跳4.035587秒，最后续租成功到失效仅0.171652秒，2s TTL环境仍红。私有观察器曾因取消后采样任务未退出而挂teardown，已单独取栈/结束本轮进程、加停止事件并自检；该次不算产品绿色。无共享时钟/配置改动，不靠加TTL或忽略缺证据获取绿。
+
+§1057按原test_framework_independent_install完成当前80f3dbcdf/bc3340ec4真实源码归档的两个干净依赖环境验收：1 passed／477.79s，无skip；全程原锁hash、离线115 wheel、两次pip check、consumer恢复/完整capability/src与distribution来源及官方合成回复通过。临时venv正常移除，源制品/双流保留；不是服务生命周期、供应商、领域Runner或生产灰度。前端原npm build另因历史docs JSON被删除而红（14测试/29导入/27唯一样本），未跳过typecheck，另立§1058处理。
