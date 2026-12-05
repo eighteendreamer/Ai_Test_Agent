@@ -1984,3 +1984,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 最终 Session 投影现在复用已有事务内事件集合 writer：原事件逐项校验、单次 receipt、末尾 owner／turn／RunItem fence 保持；同一事务不再因每个 event 重新锁定完整审批历史。真实目标红测先捕获到 3 次 receipt 写入，修复后目标测试保留单次写入证据。受影响事件批量／最终收尾／正式用例／审批最终收尾 **52 passed／240.77s**，暂停三场 **7 passed／120.76s**；未设 live 门的前置命令 **1 passed／51 skipped** 单独保留，不计入绿。
 
 原兼容性 HTTP 503 场首次失败证据：结果为空，日志显示 `original_run_item_lease_inactive`，租约剩余约 `-2.5s`，此前 `agent_task_owner_refresh_contended`。应用路径确认锁持有期间重复读原件是长临界区。修复后同一生产 main／独立 v2 Worker／Runner／真实四存储命令 **1 passed／693.26s**，正式结果为 `failed`，4 次模型请求、目标 1 次、原生消息 6 条、重投新增调用 0，模型对象 12、Runner 对象 1，完整原件与清理断言通过。新日志仍出现 3 次 owner row lock busy（最长约5.49s），但未再造成 RunItem 失租；因此结论是消除本次失败结果并缩短重复投影路径，不是所有锁争用消失。
+
+§1054：原跨浏览器矩阵首次Firefox调用因browser_lease_lost未完成，第二次原生Firefox153.0成功；默认runtime_backend标签不能作为未选Firefox的依据。原validate直接失租现在记录既有原子续租诊断和allocation/resource/fence，无token；日志红测→绿测，错误/清理/TTL不变。附只读观测的原矩阵三场3 passed（2 warnings），消费者6 passed（1 warning）；10个真实原生执行/cleanup覆盖正常、差异和缺证据裁决。后续采样未复现不证明历史失租根因修复；原失败与首因待查保留。

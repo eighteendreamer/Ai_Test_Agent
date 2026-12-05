@@ -39698,3 +39698,28 @@ $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F；§13–15、H11/H12 | §1053 | 既有release binding/submission loading；本节无源码改动 | live门正确后119 passed／4245.64s，无skip | 双制品部署/回滚/排空、其它E3模式、供应商失败、生产发布 | 本节独立提交，ID见Git历史 |
+
+## 1054. v4 C/E、§11–13：跨浏览器矩阵原始失租核验与直接校验诊断（2026-12-04）
+
+承接§1053，首先核验当前真实失败而非重跑通用绿色组。原`tests/test_compatibility_browser_matrix.py -x -q -rs --tb=short --basetemp=C:/qa-1054-browser`实际1 failed／47.924s（JUnit），首个passed场在mode_call_results完成断言失败；Firefox首个调用原件为`waiting_resource / browser_lease_lost`，无页面工件，第二个Firefox调用completed且原生环境153.0。证据：`C:/qa-1054-browser/test_original_cross_engine_mat0/data/compatibility/runner_state.json`内对应artifact.metadata.__content_text及JUnit`browser-matrix-current-step1054.xml`。配置标签`playwright-cli:chromium`只显示默认值，不能据此判断Firefox未执行；此前该根因判断撤回。原件不覆盖、不将失租视作页面通过。
+
+发现确定的可观测性缺口：`BrowserResourceManager.validate`直接失租时异常已携带原子Redis续租诊断，只有`PythonPlaywrightCliRuntime._watch_lease`把这些字段写日志；启动直接校验失败仅被owned-task回调记异常类型。依据“原validate诊断 → 原watcher日志字段 → 本项目直接校验共用同一事实”的方式，在原validate边界补`browser_lease_validation_failed`（allocation/resource/fencing、reason、操作时长、Redis TIME/PTTL）；不写lease token、不改错误/续租/清理语义，不增加客户端、线程续租、fallback或TTL。现有诊断测试先增加日志与无token断言，真实1 failed（缺日志StopIteration），最小修改后5 passed／1.44s。
+
+随后只读观察原矩阵：私有`browser_diagnostic_step1054.py`在原pytest入口附加日志收集与同事件循环Redis TIME采样，不替换浏览器、资源管理器或业务链。首次观察包装器因外部脚本sys.path缺src而collection error、未执行测试；补当前工作目录导入路径后实际命令如下（Agent_Server、固定Agent Python）：
+
+```powershell
+$env:RUN_LIVE_BROWSER_TESTS='1'; $env:RUN_LIVE_PLAN_RUN_CREATION='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL=$env:DATABASE__REDIS_URL
+$evidence='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u "$evidence/browser_diagnostic_step1054.py" tests/test_compatibility_browser_matrix.py -x -q -rs --tb=short --basetemp=C:/qa-1054-observe --junitxml="$evidence/browser-matrix-observed-step1054.xml"
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_browser_resource_renewal_diagnostics.py tests/test_browser_resource_harness.py tests/test_compatibility_browser_observations.py::test_fixture_preserves_original_startup_lease_loss_before_mutating_page_evidence -x -q -rs --tb=short --basetemp=C:/qa-1054-consumers --junitxml="$evidence/browser-validation-consumers-step1054.xml"
+```
+
+原矩阵3 passed／88.05s、2 warnings（观察脚本预导入pytest_asyncio导致assert-rewrite提示；固定Starlette AnyIO弃用提示），无skip/deselect。三个场分别4/4/2个原生Job、请求与completed cleanup receipt；正常矩阵passed，真实页面差异矩阵failed，reported-only保持not_run/not_assessed，原Runner宣称9000不得作为裁决。固定SDK缓存Chromium/Firefox、真实PG/Redis、仅自有loopback页面；没有下载/拉镜像/新部署或改bigdata-major配置。502个只读采样最大loop gap 0.571014s、Redis操作0.348086s，无续租失败事件；该窗口未复现，不证明原失租首因修复。证据`C:/qa-1054-observe/test_original_cross_engine_mat{0,1,2}/cross-engine-matrix.json`与`browser-renewal-observation-step1054.jsonl`；current目录别名不重复计数。
+
+消费者6 passed／11.35s、1 Starlette warning，无skip/deselect；明确退休原admission的真实PG/Redis反例仍返回waiting_resource、无页面请求/工件、人工上报不能越过未裁决。编译和scoped diff检查见本提交验证；未运行未安装的ruff/mypy，不称类型/lint通过。当前只关闭日志缺口并取得本次三场矩阵证据，原自然失租首因保留未证实，供应商最终质量及生产发布门仍开放。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E；§11–13、H07/H11 | §1054 | 原BrowserResourceManager直接校验日志与诊断测试 | 日志1红→5绿；原矩阵3绿/88.05s；消费者6绿/11.35s；警告如上 | 首次自然失租未复现/首因未证实；D/E最终质量及F生产发布 | 本节独立提交，ID见Git历史 |

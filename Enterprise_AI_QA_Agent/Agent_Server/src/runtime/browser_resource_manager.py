@@ -115,7 +115,16 @@ class BrowserResourceManager:
                     "lease_pttl_before_ms": renewal.pttl_before_ms,
                     "lease_pttl_after_ms": renewal.pttl_after_ms,
                 })
-        except ResourceUnavailable:
+        except ResourceUnavailable as exc:
+            # Startup validates directly as well as through the lease watcher.
+            # Preserve the same atomic Redis facts for either failure path.
+            LOGGER.warning("browser_lease_validation_failed", extra={
+                "allocation_id": allocation.allocation_id,
+                "resource_id": allocation.lease.resource_id,
+                "fencing_token": allocation.lease.fencing_token,
+                "reason": exc.reason,
+                **exc.diagnostics,
+            })
             raise
         except Exception as exc:
             raise ResourceUnavailable("resource_harness_unavailable") from exc

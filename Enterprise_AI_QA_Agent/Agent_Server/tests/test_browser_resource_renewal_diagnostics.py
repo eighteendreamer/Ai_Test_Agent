@@ -37,7 +37,7 @@ def _allocation() -> BrowserAllocation:
 
 
 @pytest.mark.asyncio
-async def test_browser_validation_preserves_atomic_renewal_diagnostics():
+async def test_browser_validation_preserves_atomic_renewal_diagnostics(caplog):
     renewal = ResourceLeaseRenewal(
         renewed=False,
         reason="lease_missing",
@@ -71,6 +71,14 @@ async def test_browser_validation_preserves_atomic_renewal_diagnostics():
         "lease_pttl_before_ms": -2,
         "lease_pttl_after_ms": -2,
     }
+    record = next(item for item in caplog.records if item.message == "browser_lease_validation_failed")
+    assert record.allocation_id == "a" * 32
+    assert record.resource_id == "browser:diagnostic"
+    assert record.fencing_token == 1
+    assert record.reason == "browser_lease_lost"
+    for key, value in raised.value.diagnostics.items():
+        assert getattr(record, key) == value
+    assert "lease-token" not in str(record.__dict__)
 
 
 @pytest.mark.asyncio
