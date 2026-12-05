@@ -39951,3 +39951,27 @@ $evidence='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F；§14.2–14.3/§15；全阶段边界核对 | §1062 | 原inventory函数及只读状态聚合；无生产/测试变更 | 127 Session/0绑定、3旧排队/1未started等待Job；原两份兼容性JUnit读回 | 原旧工作谱系处置、D/E质量/自然租约、F实际发布/排空/回滚 | 本节独立提交，ID见Git历史 |
+
+
+## 1063. v4 F、§14.1：包含原生等待控制流修复的当前不可变制品独立安装（2026-12-05）
+
+§1057两源码制品早于441bebcc6，不能沿用其独立安装绿色代表§1059修复已在干净依赖环境验证。本节先重读原`test_framework_independent_install`，确认按实际src提交选版本、原锁离线wheel、两全新venv和独立consumer恢复；复用该入口，生产/测试源码均不改。执行前115 wheel本机存在，C/G空间充足，不联网安装、升级依赖、启动/连接服务、拉镜像、运行领域Runner或新增供应商调用。
+
+```powershell
+# Agent_Server；固定Agent Python
+$env:RUN_OFFLINE_RELEASE_INSTALL='1'
+$env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels'
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_independent_install.py -x -q -rs --tb=short --basetemp=C:/qa-1063-install --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/current-fixed-independent-install-step1063.xml
+```
+
+实际 **1 passed／571.11s，无failure/error/skip/deselect/warning**；外层双流wrapper共573.03s。producer/consumer两套新venv均include-system-site-packages=false，各自--no-index/--only-binary=:all:/--require-hashes安装原115固定锁包，pip check均No broken requirements found且stderr0字节。每份117 distribution仍是锁包＋原venv内置pip/setuptools，不是新依赖。consumer在同一干净环境分别恢复两个版本、完整require_installed_release/capability、main及两Worker CLI导入、src/distribution来源隔离及固定官方create_deep_agent的合成回复通过；不是四套环境或两个服务部署。
+
+- 前版`bc3340ec449b93c0a6c23f7e179799513a1ba4a6`，archive SHA256=`b1484117d7c0088495661386ce4c3051bfe766219daea413722c16f01059d2fc`，3677515字节，与§1057原件一致。
+- 当前src版`441bebcc6baaca0b5da0a8fd5af91e175531ba43`，archive SHA256=`e8a900e1280d387ea40dbed5a95f01caa51d21fff581505d76b7ab4cba210424`，3677835字节；包含新的FrameworkToolResultUnsettled/官方GraphBubbleUp引用。
+- 原requirements.lock SHA256=`c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`不变。两zip再次逐字节SHA核对通过；文档提交、用户历史docs删除/v3草稿不混入归档源码。
+
+原`C:/qa-1063-install/test_two_clean_environments_re0/`保留releases/producer-export/consumer-restore/inspect/安装双流和independent-install-result；两临时venv正常清理，读回prefix均已不存在。私有根`independent-install-command-step1063.json`、`independent-install-step1063.{stdout,stderr}`、JUnit、`current-fixed-independent-install-verified-step1063.json`核对25份证据文件hash/大小与原观测。此步证明新的不可变源码/固定依赖可离线独立安装及导入；不替代真实服务生命周期/数据库恢复/领域Runner/供应商质量/生产E4或新等待分支的完整跨Worker业务恢复。后者已有§1059受控真实存储证明与各独立出口，不能混称本测试执行了它们。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F；§14.1/§15 | §1063 | 原独立安装入口；当前441bebcc6/前版bc3340ec4真实Git归档；无源码修改 | 两全新venv、原锁离线/两次pip check、两版恢复/能力/官方合成回复；1绿571.11s | 当前服务/E4发布、D/E质量与自然短租约、旧工作谱系与兼容退役 | 本节独立提交，ID见Git历史 |

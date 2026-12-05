@@ -2003,3 +2003,6 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 
 §1061用户另授权的8次已全用：前后固定源码各4次真实HTTP200/有效工具，但都在第5次调用前因calls预算中断，两个CLI命令分别1 failed，capture0；不再用连接正常称质量通过。8份wire均请求max_completion_tokens2048；响应重复两条usage，固定官方SDK离线8/8重现双倍聚合；后例第4次单条usage自报4509输出（账本9018），供应商自报/实际账单不可混同。32原对象hash已核验，原失败和原账本不改，无SDK升级/去重fallback/新付费重试。详细授权/命令/范围见§1061。
+
+
+§1063在§1059源码修复后重新执行原独立安装入口：当前441bebcc6与前版bc3340ec4两真实Git归档，两干净venv按原hash锁离线安装/pip check，consumer恢复/全能力/导入来源与官方合成图均通过，1 passed571.11s。原115锁包不升级、未启动服务；新归档SHA e8a900e1280d387ea40dbed5a95f01caa51d21fff581505d76b7ab4cba210424。不能用此前§1057制品绿色冒充本版本，也不能用本场import证明E4或真实供应商/领域恢复已验收。
