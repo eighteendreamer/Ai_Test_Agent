@@ -47,6 +47,8 @@ class NativePendingProof(BaseModel):
 class NativePendingRead:
     proof: NativePendingProof
     snapshot: StateSnapshot
+    checkpoint_timestamp: str | None = None
+    checkpoint_event_prefix: dict | None = None
 
 
 def _snapshot_material(snapshot):
@@ -110,4 +112,8 @@ async def collect_native_pending(agent, saver, config) -> NativePendingRead:
     logger.info("framework_native_pending_read", extra={"binding_id": binding.binding_id,
         "checkpoint_id": proof.checkpoint_id, "task_count": proof.task_count,
         "pending_write_count": proof.pending_write_count})
-    return NativePendingRead(proof=proof, snapshot=deepcopy(snapshot))
+    from src.runtime.framework_event_completion import CHECKPOINT_PREFIX_KEY
+
+    return NativePendingRead(proof=proof, snapshot=deepcopy(snapshot),
+        checkpoint_timestamp=original.checkpoint.get("ts"),
+        checkpoint_event_prefix=deepcopy(original.metadata.get(CHECKPOINT_PREFIX_KEY)))

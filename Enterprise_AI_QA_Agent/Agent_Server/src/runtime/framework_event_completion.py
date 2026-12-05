@@ -258,12 +258,20 @@ def read_checkpoint_event_prefix(cur, settings, source, preparation, native):
             and preparation.feature_flags.get("terminal_event_projection_version") == 1,
             "Checkpoint event prefix requires its original prepared event rules")
         check_phase = "native_source"
-        terminal = _require_terminal(source.binding, native.proof.model_dump(mode="json"))
+        from src.application.deep_agents.native_pending import NativePendingRead, NativePendingProof
+
+        if isinstance(native, NativePendingRead):
+            checkpoint = NativePendingProof.model_validate(native.proof.model_dump(mode="json"))
+            _require(checkpoint.binding_fingerprint == source.binding.fingerprint
+                and checkpoint.thread_id == source.binding.thread_id and checkpoint.checkpoint_namespace == "",
+                "Checkpoint event prefix native pending binding differs")
+        else:
+            checkpoint = _require_terminal(source.binding, native.proof.model_dump(mode="json"))
         _require((material.binding_fingerprint, material.task_id, material.attempt_id, material.owner_epoch, material.worker_id)
             == (source.binding.fingerprint, source.task_id, source.attempt_id, source.owner_epoch, source.worker_id)
             and material.graph_input_sha256 == preparation.asset_sha256
             and preparation.runtime_preparation.identity.binding == source.binding
-            and material.checkpoint_id == terminal.checkpoint_id and material.checkpoint_sha256 == terminal.checkpoint_sha256
+            and material.checkpoint_id == checkpoint.checkpoint_id and material.checkpoint_sha256 == checkpoint.checkpoint_sha256
             and material.checkpoint_timestamp == native.checkpoint_timestamp,
             "Checkpoint event prefix differs from its exact original source or checkpoint")
         check_phase = "producer_claim"

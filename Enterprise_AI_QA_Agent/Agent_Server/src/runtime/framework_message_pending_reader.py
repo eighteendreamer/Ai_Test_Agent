@@ -1,0 +1,157 @@
+"""Read settled ordinary-tool pending originals; never admit or run a graph.
+
+No upstream counterpart (checked: message result reader, native_pending,
+ToolGovernanceService terminal replay, v4 §10.1): unfinished SDK tasks do not
+prove domain settlement. Match the pre-effect SDK identities to actual Jobs;
+reuse the original input, ACK prefix, budget and tool projection verifiers.
+"""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+import logging
+from typing import Literal
+
+from langchain_core.messages import AIMessage, ToolMessage
+from pydantic import ValidationError
+
+from src.application.deep_agents.native_pending import NativePendingRead, collect_native_pending
+from src.application.deep_agents.native_terminal import _require
+from src.application.models.framework_model_budget_projection import read_model_budget_material
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime.framework_event_completion import RuntimeCheckpointEventPrefix, read_checkpoint_event_prefix
+from src.runtime.framework_message_result_reader import _originals, read_message_originals
+from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+from src.runtime.framework_tool_materials import read_projected_job_outputs, read_unapproved_tool_materials
+from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
+from src.schemas.framework_approval import framework_tool_call_id, approval_value_hash
+from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
+from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
+from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
+from src.schemas.runtime_binding import RuntimeCheckpointSource
+from src.schemas.tool_job import ToolJobRecord
+
+
+logger = logging.getLogger(__name__)
+SETTLED_TOOL_STATUSES = frozenset({"completed", "partial", "failed", "denied", "cancelled"})
+
+
+@dataclass(frozen=True)
+class FrameworkMessagePendingRead:
+    graph_input_asset: FrameworkPreparedGraphInputAsset
+    source: RuntimeCheckpointSource
+    native_read: NativePendingRead
+    checkpoint_event_prefix: RuntimeCheckpointEventPrefix
+    event_log: list[dict]
+    tool_jobs: tuple[ToolJobRecord, ...]
+    tool_materials: tuple
+    projected_outputs: dict = field(repr=False)
+    model_calls_sha256: str
+    tool_jobs_sha256: str
+    originals: tuple = field(repr=False)
+    execution_authority: Literal[False] = False
+
+
+def require_pending_tool_originals(original, binding, native, jobs, *, event_log, projected_outputs):
+    """Verify a settled root tools batch, including already saved sibling writes.
+
+    This deliberately supplies no general model/child/error/interrupt recovery
+    rule. Those facts remain visible in native_pending and need reconciliation.
+    """
+    snapshot = native.snapshot
+    tasks = {task.id: task for task in snapshot.tasks}
+    _require(snapshot.next == ("tools",) and tasks and len(tasks) == len(snapshot.tasks)
+        and not snapshot.interrupts and all(task.name == "tools" and task.error is None
+            and not task.interrupts and task.state is None for task in tasks.values()),
+        "Ordinary pending originals require an unresolved-error-free root tools batch")
+    messages = snapshot.values.get("messages", [])
+    source = next((message for message in reversed(messages) if isinstance(message, AIMessage)), None)
+    _require(source is not None and source.id and not source.invalid_tool_calls
+        and len(source.tool_calls) == len(tasks)
+        and len({call.get("id") for call in source.tool_calls}) == len(tasks),
+        "Ordinary pending tools have no unambiguous original source batch")
+    by_task = {}
+    represented = {}
+    for message in messages:
+        if isinstance(message, ToolMessage) and isinstance(message.artifact, dict) and TOOL_PROJECTION_KEY in message.artifact:
+            material = parse_tool_projection(message.artifact[TOOL_PROJECTION_KEY])
+            if material.binding_fingerprint == binding.fingerprint:
+                represented[material.record.job_id] = message
+    for job in jobs:
+        _require(job.metadata.get("framework_binding_id") == binding.binding_id
+            and (job.session_id, job.turn_id) == (binding.session_id, binding.turn_id)
+            and job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None,
+            "Ordinary pending ToolJob has an unknown or unsettled original effect")
+        try:
+            position = FrameworkNativeToolTask.model_validate(job.metadata.get(NATIVE_TASK_KEY))
+        except ValidationError as exc:
+            raise FrameworkMessageStageRecoveryRequired("Ordinary pending ToolJob has no supported pre-effect native identity") from exc
+        _require(position.binding_fingerprint == binding.fingerprint and position.thread_id == binding.thread_id
+            and position.checkpoint_namespace == "" and position.tool_name == job.tool_key
+            and framework_tool_call_id(binding, position) == job.call_id
+            and approval_value_hash(position.arguments) == approval_value_hash(job.input_payload),
+            "Ordinary pending ToolJob differs from its original native call")
+        if position.graph_task_id not in tasks:
+            _require(job.id in represented, "Ordinary pending has an unrelated unprojected ToolJob")
+            continue
+        calls = [call for call in source.tool_calls if call.get("id") == position.tool_call_id]
+        _require(position.graph_task_id not in by_task and position.source_message_id == source.id
+            and len(calls) == 1 and calls[0].get("name") == position.tool_name
+            and approval_value_hash(calls[0].get("args")) == approval_value_hash(position.arguments),
+            "Ordinary pending task has no exact original business call")
+        task = tasks[position.graph_task_id]
+        if task.result is not None:
+            _require(isinstance(task.result, dict) and set(task.result) == {"messages"}
+                and job.id in represented and task.result["messages"] == [represented[job.id]],
+                "Ordinary pending saved sibling result differs from its original tool message")
+        else:
+            _require(job.id not in represented, "Ordinary pending unfinished task already has a projected result")
+        by_task[position.graph_task_id] = job
+    _require(set(by_task) == set(tasks), "Ordinary pending has a task without its original settled ToolJob")
+    return tuple(read_unapproved_tool_materials(original, binding, messages,
+        [job for job in jobs if job.id in represented], event_log=event_log, projected_outputs=projected_outputs))
+
+
+def _read_originals(tasks, binding, task_id, before, native):
+    with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
+        configure_runtime_owner_transaction(cur, tasks._settings)
+        current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True)
+        _require(current == before, "Ordinary pending original materials changed during native read")
+        original, source, completion, jobs, model_hash, tool_hash, _, _, budget = current
+        _require(completion is None and all(call.phase == "completed" for call in budget.calls),
+            "Ordinary pending model attempts are unresolved or already completed as a graph")
+        events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
+        prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
+        _require(prefix.schema_version == 2
+            and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
+            "Ordinary pending checkpoint model settlement differs from its original ledger")
+        outputs = read_projected_job_outputs(cur, tasks._settings, jobs)
+        materials = require_pending_tool_originals(original, binding, native, jobs,
+            event_log=events, projected_outputs=outputs)
+        return FrameworkMessagePendingRead(original, source, native, prefix, events, tuple(jobs), materials,
+            outputs, model_hash, tool_hash, current)
+
+
+async def read_pending_message(tasks, binding, task_id, *, native_reader):
+    """Stable read evidence only; admission must recheck the head under its locks."""
+    try:
+        before = await asyncio.to_thread(_originals, tasks, binding, task_id)
+        original, source = before[:2]
+        async with native_reader(original, source=source) as (graph, saver):
+            config = {"configurable": {"thread_id": binding.thread_id}}
+            native = await collect_native_pending(graph, saver, config)
+            _require(await collect_native_pending(graph, saver, native.snapshot.config) == native,
+                "Ordinary pending native head or writes changed during original read")
+        # Match the completed-message reader's boundary: disposing native I/O
+        # can yield too. Recheck application originals only after that boundary.
+        assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native)
+    except Exception as exc:
+        logger.warning("framework_message_pending_originals_rejected", extra={"binding_id": binding.binding_id,
+            "task_id": task_id, "error_type": type(exc).__name__})
+        if isinstance(exc, (ValueError, TypeError)):
+            raise FrameworkMessageStageRecoveryRequired("Ordinary pending originals are missing or unsupported") from exc
+        raise
+    logger.info("framework_message_pending_originals_read", extra={"binding_id": binding.binding_id,
+        "task_id": task_id, "checkpoint_id": native.proof.checkpoint_id,
+        "tool_jobs": len(assembled.tool_jobs), "saved_sibling_materials": len(assembled.tool_materials)})
+    return assembled

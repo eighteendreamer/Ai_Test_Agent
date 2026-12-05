@@ -40233,3 +40233,38 @@ $env:RUN_LIVE_DOCUMENT_IMPACT_TASKS='1'
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§10.1/H07/H11 | §1071 | 新native task事实schema、正常派发/Governance、PG不可变规则、新12与bridge断言；无执行资格扩展 | 真实缺原件红→86绿；审批等178绿/强杀1失租红、5未运行；compile通过 | 普通等待恢复资格/原图续跑/唯一投影、P0强杀当前绿及全部原D/E/F门 | 本节独立提交，ID见Git历史 |
+
+## 1072. v4 C、§10.1/H11：非审批已结算工具待办的跨层原件读取与 I/O 后漂移复核（2026-12-05）
+
+承接§1069原整体等待恢复返回None和§1071已提交的派发前位置。开始前检查原message result reader、checkpoint event prefix、模型预算codec、ToolGovernanceService终态重放及tool materials投影调用链。本节新增FrameworkMessagePendingRead，只提供完整原件的只读关联，execution_authority=false；没有修改ensure/claim/Worker、stage格式或生产调用入口，不能将其读出当自动恢复已接线。§1069整体红仍开放；§1071强杀失租失败未重跑、未改参数。
+
+参考位置→问题→采用：①framework_message_result_reader.read_message_originals/_originals→原输入/原producer/谱系/模型/Job必须来自同一原资产缺口→直接复用，不另写应用查询或匹配协议；②native_pending完整latest proof和§1071 FrameworkNativeToolTask→SDK未完成task不含可信业务输入→按原graph_task_id、thread/binding/namespace、AI source/call/参数精确关联，禁止工具名或数组索引猜测；③framework_event_completion.read_checkpoint_event_prefix→回调ACK前缀应保留且不能伪装终态→同一前缀校验显式支持NativePendingRead，其余终态入口继续要求NativeTerminalProof；④read_projected_job_outputs/read_unapproved_tool_materials→兄弟任务已返回的原消息与工件投影不可丢→复用原kernel核对完整消息/Job输出/原ordinal，不新增投影链。
+
+native_pending仅在内存read增加原checkpoint timestamp/prefix，不修改schema-1 proof序列化、checkpoint或旧manifest。新reader先读取原冻结输入与全部应用事实，再用source-only schema读取同一当前头和pending writes并复查一致；完整退出原生I/O后，在原PG短事务核对应用事实未变、前缀producer/ACK行/原输入及checkpoint hash/time、schema2原模型预算与真实ledger完全一致、所有模型调用completed。工具候选限定无error/interrupt/嵌套state的root tools batch，所有任务必须关联原已结算Job；旧缺身份、未知格式、未知效果和未结算任务均需对账。已返回兄弟task.result必须与原native ToolMessage全量一致；尚未返回的任务不能已投影同一结果。返回原Job、已返回材料、原事件、模型/Job摘要与原生proof，**不签发Task/owner、不invoke、不补写结果/终态/事件**。后续准入仍须在Session/owner锁中复核最新头与全部原件，不能直接消费本read对象授权。
+
+TDD历史均保留在私有证据根：
+
+| JUnit | 实际结果 | 事实 |
+| --- | --- | --- |
+| message-pending-reader-red-step1072.xml | 1 failed/16.46s | 同一真实非审批等待fixture已成立，尚无新读取模块 |
+| message-pending-reader-first-step1072.xml | 1 failed/20.63s | 正例已读出，缺位置负例抛ValueError而非既有需对账类型；统一异常边界，无放宽断言 |
+| message-pending-reader-validated-step1072.xml | 122 passed/129.25s | 第一轮新正例/14类原件负例与既有消费者；不包含后增PG漂移4场 |
+| message-pending-reader-drift-red-step1072.xml | 1 failed/16.24s | 新真实Job漂移发生于native context退出，原实现在退出前已复核，DID NOT RAISE；其余3参数因-x未执行 |
+| message-pending-reader-final-step1072.xml | **126 passed/222.43s** | 最终5新测试及原pending/event prefix/message result/terminal消费者全部通过，无skip/deselect/error/failure/pytest warning |
+
+漂移根因不是摘要算法：async context退出也会让出执行，复核必须放在完整I/O边界之后。按原已完成message reader的做法移动复核，而非多加fallback、重试或忽略变化。四场真实PG分别改测试自有Job summary、原runtime.turn_started事件payload、模型record为unknown、生产者attempt；全部拒绝，拒绝后stage/Job/事件/Task保持当时原件，无修复/覆盖篡改、无新请求或工具效果。14类副本负例来自同一实际checkpoint，覆盖缺位置、错task/source/参数/binding/格式、未知效果/缺终态时间/缺Job、原生error/interrupt/嵌套/非tool及丢失兄弟结果；它们是纯材料校验，不冒称14个独立进程或真实DB损坏测试。
+
+```powershell
+# Agent_Server；固定Agent Python；RUN_LIVE_POSTGRES_TESTS=1/RUN_LIVE_REDIS_TESTS=1；既有PG5432/QA_Agent、Redis6379/15，QA_ISOLATED_RUNTIME_REDIS_URL同Redis。
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_message_pending_reader.py tests/test_framework_native_pending.py tests/test_framework_event_completion.py tests/test_framework_message_result_reconstruction.py tests/test_framework_native_terminal.py -x -q -rs --tb=short --basetemp=C:/qa-1072-pending-final --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/message-pending-reader-final-step1072.xml
+```
+
+真实正例仍只有本机受控模型1请求、A/B marker共2效果；两Job均completed，B合法空输出{}不被判丢失，一份兄弟工具材料、两原native任务精确关联、原prefix/预算/事件原件相符。所有读取和负例未增加模型/handler执行；不是真实供应商、领域Runner或独立恢复Worker。新5项=1正例含14材料负例+4真实PG漂移；其余原消费者121项，具体模块计数以JUnit为准，不将122/126重叠加总。最终wrapper退出0/stderr0，预期waiting/rejection日志保留，不宣称无warning日志。原件C:/qa-1072-pending-final/内pending-message-originals.json及私有message-pending-reader-verified-step1072.json绑定代码/命令/JUnit/双流/事实hash。
+
+4源/测试文件compile与scoped diff check通过；ruff/mypy仍未安装未运行。新增入口当前仅测试消费，全局引用已查；旧终态messages/前缀schema/结算断言未削弱。仅fixture所有PG数据与既有Redis服务，无依赖升级、镜像pull/部署、共享配置/服务操作、真实供应商/安全调用或生产开放。提交只含本步相关文件；用户55260项历史删除/v3草稿/私有日志保留。
+
+剩余出口明确：本节是原件读取子步，尚未实现非终态恢复准入、版本化resume_phase/旧读者能力、claim时同连接最新头/pending writes复核、继承原预算/回调前缀的原图继续、正常/恢复唯一投影及独立Worker强杀闭环。其它非工具/嵌套/未发送安全任务/未知效果场景仍按v4完整范围保留。供应商质量/自然短租约/D/E逐模式及F发布/回滚/存量继续开放，不以本步替代整体目标。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H11 | §1072 | 新pending message只读关联、原native read时间/前缀、共用前缀校验、新5测试；无准入/调用入口 | 新行为红、异常类型红、I/O后真实PG漂移红→最终126绿222.43s；compile/diff通过 | 原message_recover版本/准入/claim/原图续跑/统一投影及独立强杀，全部原D/E/F出口 | 本节独立提交，ID见Git历史 |
