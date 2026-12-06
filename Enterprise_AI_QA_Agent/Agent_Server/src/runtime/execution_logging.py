@@ -79,6 +79,49 @@ async def append_graph_event_durable(
     await _persist_graph_event_durable(event)
 
 
+def governed_tool_event_type(status: str) -> str:
+    if status not in {"completed", "partial", "failed", "denied"}:
+        raise ValueError("Governed tool event requires a settled original status")
+    return {"completed": "tool.execution_completed", "denied": "tool.execution_denied"}.get(
+        status, "tool.execution_failed")
+
+
+def _governed_tool_event_details(event_type, tool_harness, *, tool_key, call_id, record=None, replayed=None):
+    phase = f"{tool_harness}.tool_governance"
+    if event_type == "tool.execution_requested":
+        if record is not None or replayed is not None:
+            raise ValueError("Governed tool request cannot carry a completion record")
+        message = ("Controlled graph requested a governed business tool." if tool_harness == "langgraph"
+            else "Deep Agents requested a governed business tool.")
+        payload = {"tool_key": tool_key, "call_id": call_id, "harness": tool_harness}
+    else:
+        if record is None or type(replayed) is not bool:
+            raise ValueError("Governed tool completion requires its original settled record")
+        values = record.model_dump(mode="python") if hasattr(record, "model_dump") else dict(record)
+        if (governed_tool_event_type(values.get("status")) != event_type
+            or (values.get("tool_key"), values.get("call_id")) != (tool_key, call_id)):
+            raise ValueError("Governed tool completion differs from its original record")
+        message = values["summary"]
+        payload = {"tool_key": values["tool_key"], "call_id": values["call_id"],
+            "tool_job_id": values.get("job_id"), "approval_id": values.get("approval_id"),
+            "status": values["status"], "replayed": replayed, "harness": tool_harness}
+    return phase, message, payload
+
+
+def governed_tool_event_payload(state, event_type, tool_harness, *, tool_key, call_id, record=None, replayed=None):
+    """One event shape for normal governed calls and original-source reads."""
+    phase, message, payload = _governed_tool_event_details(event_type, tool_harness,
+        tool_key=tool_key, call_id=call_id, record=record, replayed=replayed)
+    return _graph_event_payload(state, phase, message, **payload)
+
+
+async def append_governed_tool_event_durable(state, event_type, tool_harness, *,
+                                               tool_key, call_id, record=None, replayed=None):
+    phase, message, payload = _governed_tool_event_details(event_type, tool_harness,
+        tool_key=tool_key, call_id=call_id, record=record, replayed=replayed)
+    await append_graph_event_durable(state, event_type, phase, message, **payload)
+
+
 async def append_graph_event_intent_durable(state, event: ExecutionEvent):
     """Append a supplied intent using the same ordered owner-bound ACK port."""
     if (event.session_id != state.get("session_id") or event.payload.get("turn_id") != state.get("turn_id")

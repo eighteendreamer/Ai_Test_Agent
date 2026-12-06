@@ -473,3 +473,189 @@ def _read_event_references(cur, settings, binding, references, *, before_sequenc
         _require_event_intent(original, ExecutionEvent(session_id=binding.session_id, **intent))
         event_log.append(intent)
     return event_log
+
+
+def read_pending_tool_event_tail(cur, settings, binding, prefix, native, jobs, *, prefix_event_log):
+    """Read only the callback suffix proven by already returned native tools.
+
+    A checkpoint prefix can predate the durable application callback for a
+    successful sibling task. Reuse the saved native ToolMessage and its
+    original projection to identify that one callback; reject missing,
+    duplicate, reordered, foreign, or unrelated turn events. This remains a
+    source read and grants no continuation or execution authority.
+    """
+    from langchain_core.messages import ToolMessage
+
+    from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
+    from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
+    from src.schemas.framework_approval import framework_tool_call_id
+    from src.infrastructure.storage_utils import ensure_utc_datetime
+    from src.runtime.execution_logging import governed_tool_event_payload, governed_tool_event_type
+
+    by_job = {item.id: item for item in jobs}
+    messages = native.snapshot.values.get("messages", [])
+    _require(isinstance(messages, list), "Ordinary pending native messages are unavailable for callback recovery")
+    materials = []
+    for message in messages:
+        if (not isinstance(message, ToolMessage) or not isinstance(message.artifact, dict)
+            or TOOL_PROJECTION_KEY not in message.artifact):
+            continue
+        material = parse_tool_projection(message.artifact[TOOL_PROJECTION_KEY])
+        if material.binding_fingerprint != binding.fingerprint:
+            continue
+        record = material.record
+        _require(record.approval_id is None,
+            "Ordinary pending callback tail cannot import approval projection material")
+        if record.job_id is None:
+            _require(record.status in {"denied", "failed"} and record.started_at is None
+                and record.completed_at is None,
+                "Ordinary pending callback without a ToolJob is not a pre-execution refusal")
+        else:
+            _require(record.job_id in by_job,
+                "Ordinary pending callback has no original ToolJob")
+        ordinal = material.message.metadata.get("ordinal")
+        _require(type(ordinal) is int and ordinal >= 1,
+            "Ordinary pending callback has no original application ordinal")
+        materials.append(material)
+    materials.sort(key=lambda item: item.message.metadata["ordinal"])
+    _require(len({item.record.call_id for item in materials}) == len(materials)
+        and len({item.record.job_id for item in materials if item.record.job_id is not None})
+            == len([item for item in materials if item.record.job_id is not None]),
+        "Ordinary pending callback materials have duplicate source identities")
+
+    expected = []
+
+    def add_expected(kind, *, call_id, tool_key, trace_id, record=None):
+        expected.append({"type": kind, "call_id": call_id,
+            "job_id": record.job_id if record is not None else None,
+            "tool_key": tool_key, "trace_id": trace_id or "", "record": record})
+
+    # The event stream records each governed call before invoking its handler,
+    # including a sibling that later became the pending task. These requests
+    # are sourced from the immutable native-task/job identity, not guessed from
+    # event rows.
+    for job in jobs:
+        try:
+            position = FrameworkNativeToolTask.model_validate(job.metadata.get(NATIVE_TASK_KEY))
+        except ValueError as exc:
+            raise FrameworkMessageStageRecoveryRequired(
+                "Ordinary pending ToolJob has no supported event request identity") from exc
+        _require(position.binding_fingerprint == binding.fingerprint
+            and position.thread_id == binding.thread_id and position.checkpoint_namespace == ""
+            and position.tool_name == job.tool_key and framework_tool_call_id(binding, position) == job.call_id,
+            "Ordinary pending request event differs from its original native ToolJob")
+        add_expected("tool.execution_requested", call_id=job.call_id, tool_key=job.tool_key,
+            trace_id=job.trace_id)
+
+    for material in materials:
+        record = material.record
+        if record.job_id is None:
+            source = material.source
+            _require(framework_tool_call_id(binding, source) == record.call_id,
+                "Ordinary pending refusal request differs from its original native call")
+            add_expected("tool.execution_requested", call_id=record.call_id, tool_key=record.tool_key,
+                trace_id=record.trace_id)
+        event_kind = governed_tool_event_type(record.status)
+        add_expected(event_kind, call_id=record.call_id, tool_key=record.tool_key,
+            trace_id=record.trace_id, record=record)
+
+    def identity_matches(item, expected_event):
+        return (item["type"] == expected_event["type"]
+            and item["payload"].get("call_id") == expected_event["call_id"]
+            and (expected_event["type"] == "tool.execution_requested"
+                or item["payload"].get("tool_job_id") == expected_event["job_id"]))
+
+    def full_payload(expected_event, state, replayed=None):
+        return governed_tool_event_payload(state, expected_event["type"], binding.runtime_kind,
+            tool_key=expected_event["tool_key"], call_id=expected_event["call_id"],
+            record=expected_event["record"], replayed=replayed)
+
+    remaining = list(expected)
+    seen_requests = set()
+    for item in prefix_event_log:
+        matches = [candidate for candidate in expected if identity_matches(item, candidate)]
+        if not matches:
+            continue
+        _require(len(matches) == 1, "Ordinary pending prefix ambiguously matches original tool events")
+        candidate = matches[0]
+        _require(candidate in remaining, "Ordinary pending callback is duplicated in its checkpoint prefix")
+        replayed = item["payload"].get("replayed") if candidate["record"] is not None else None
+        if candidate["record"] is not None:
+            _require(type(replayed) is bool,
+                "Ordinary pending prefix tool completion has no original replay marker")
+        step = item["payload"].get("step")
+        _require(type(step) is int, "Ordinary pending prefix tool event has no original step")
+        state = {"session_id": binding.session_id, "turn_id": binding.turn_id,
+            "trace_id": candidate["trace_id"], "event_log": prefix_event_log[:step - 1]}
+        _require(item["payload"] == full_payload(candidate, state, replayed),
+            "Ordinary pending event in its checkpoint prefix differs from the original tool call")
+        if candidate["type"] == "tool.execution_requested":
+            seen_requests.add(candidate["call_id"])
+        else:
+            _require(candidate["call_id"] in seen_requests,
+                "Ordinary pending prefix tool result has no preceding original request")
+        remaining.remove(candidate)
+
+    last_sequence = prefix.events[-1].event_sequence
+    last_step = prefix_event_log[-1]["payload"].get("step")
+    _require(type(last_step) is int, "Ordinary pending callback prefix has no original event step")
+    cur.execute(f"SELECT id,session_id,type,timestamp,payload,event_sequence FROM "
+        f"{settings.database.postgres_event_table} WHERE session_id=%s AND payload->>'turn_id'=%s "
+        "AND payload ? 'step' AND event_sequence>%s ORDER BY event_sequence FOR SHARE",
+        (binding.session_id, binding.turn_id, last_sequence))
+    rows = [dict(row) for row in cur.fetchall()]
+    if len(rows) != len(remaining):
+        logger.warning("framework_pending_tool_event_tail_count_mismatch", extra={
+            "binding_id": binding.binding_id, "checkpoint_id": prefix.checkpoint_id,
+            "expected_events": len(remaining), "observed_turn_events": len(rows),
+            "observed_event_types": [row["type"] for row in rows],
+            "observed_steps": [(row["payload"] or {}).get("step") for row in rows]})
+    _require(len(rows) == len(remaining),
+        f"Ordinary pending callback tail has missing or unrelated original events "
+        f"(expected={len(remaining)}, observed={len(rows)}, "
+        f"types={[row['type'] for row in rows]})")
+
+    event_log, references = [], []
+    previous_sequence = last_sequence
+    for index, row in enumerate(rows, start=1):
+        step = last_step + index
+        payload = dict(row["payload"] or {})
+        payload.pop("_harness_context", None)
+        matches = [candidate for candidate in remaining if candidate["type"] == row["type"]
+            and candidate["call_id"] == payload.get("call_id")
+            and (candidate["type"] == "tool.execution_requested"
+                or candidate["job_id"] == payload.get("tool_job_id"))]
+        _require(len(matches) == 1,
+            "Ordinary pending callback tail has an unknown or duplicate original event")
+        candidate = matches[0]
+        replayed = payload.get("replayed") if candidate["record"] is not None else None
+        if candidate["record"] is not None:
+            _require(type(replayed) is bool,
+                "Ordinary pending callback has no original replay marker")
+        state = {"session_id": binding.session_id, "turn_id": binding.turn_id,
+            "trace_id": candidate["trace_id"], "event_log": prefix_event_log + event_log}
+        _require(payload == full_payload(candidate, state, replayed)
+            and row["event_sequence"] > previous_sequence,
+            "Ordinary pending callback tail differs from its original native result or order")
+        if candidate["type"] == "tool.execution_requested":
+            seen_requests.add(candidate["call_id"])
+        else:
+            _require(candidate["call_id"] in seen_requests,
+                "Ordinary pending tool result has no preceding original request")
+        remaining.remove(candidate)
+        timestamp = ensure_utc_datetime(row["timestamp"])
+        _require(timestamp is not None, "Ordinary pending callback has no original timestamp")
+        intent = dict(id=row["id"], timestamp=timestamp.isoformat(), type=row["type"], payload=payload)
+        _require_event_intent(row, ExecutionEvent(session_id=binding.session_id, **intent))
+        reference = RuntimeEventReference(event_id=intent["id"], timestamp=intent["timestamp"],
+            event_sequence=row["event_sequence"], intent_sha256=approval_value_hash(intent),
+            row_sha256=_event_row_hash(row))
+        event_log.append(intent)
+        references.append(reference)
+        previous_sequence = row["event_sequence"]
+
+    _require_ordered_log(binding, prefix_event_log + event_log, prefix.returned_event_offset)
+    logger.info("framework_pending_tool_event_tail_read", extra={"binding_id": binding.binding_id,
+        "checkpoint_id": prefix.checkpoint_id, "tail_events": len(event_log),
+        "expected_tool_events": len(expected)})
+    return event_log, tuple(references)

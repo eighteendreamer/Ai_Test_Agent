@@ -21,7 +21,10 @@ from src.application.deep_agents.native_pending import (
 from src.application.deep_agents.native_terminal import _require
 from src.application.models.framework_model_budget_projection import read_model_budget_material
 from src.infrastructure.postgres_runtime import postgres_connect
-from src.runtime.framework_event_completion import RuntimeCheckpointEventPrefix, read_checkpoint_event_prefix
+from src.runtime.framework_event_completion import (
+    RuntimeCheckpointEventPrefix, RuntimeEventReference, read_checkpoint_event_prefix,
+    read_pending_tool_event_tail,
+)
 from src.runtime.framework_message_result_reader import _originals, read_message_originals
 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 from src.runtime.framework_tool_materials import read_projected_job_outputs, read_unapproved_tool_materials
@@ -45,6 +48,7 @@ class FrameworkMessagePendingRead:
     native_read: NativePendingRead
     checkpoint_event_prefix: RuntimeCheckpointEventPrefix
     event_log: list[dict]
+    event_references: tuple[RuntimeEventReference, ...]
     tool_jobs: tuple[ToolJobRecord, ...]
     tool_materials: tuple
     projected_outputs: dict = field(repr=False)
@@ -124,16 +128,20 @@ def _read_originals(tasks, binding, task_id, before, native):
         _require(checked_native == native, "Ordinary pending native originals changed after native I/O")
         _require(completion is None and all(call.phase == "completed" for call in budget.calls),
             "Ordinary pending model attempts are unresolved or already completed as a graph")
-        events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
+        prefix_events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
         prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
         _require(prefix.schema_version == 2
             and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
             "Ordinary pending checkpoint model settlement differs from its original ledger")
         outputs = read_projected_job_outputs(cur, tasks._settings, jobs)
+        tail_events, tail_references = read_pending_tool_event_tail(cur, tasks._settings, binding,
+            prefix, native, jobs, prefix_event_log=prefix_events)
+        events = [*prefix_events, *tail_events]
         materials = require_pending_tool_originals(original, binding, native, jobs,
             event_log=events, projected_outputs=outputs)
-        return FrameworkMessagePendingRead(original, source, native, prefix, events, tuple(jobs), materials,
-            outputs, model_hash, tool_hash, current)
+        references = (*prefix.events, *tail_references)
+        return FrameworkMessagePendingRead(original, source, native, prefix, events, references, tuple(jobs),
+            materials, outputs, model_hash, tool_hash, current)
 
 
 async def read_pending_message(tasks, binding, task_id, *, native_reader):

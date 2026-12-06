@@ -69,7 +69,8 @@ from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.execution_context import graph_event_scope, current_framework_owner
 from src.runtime.execution_logging import (
     GRAPH_EVENT_LOG_VERSION_KEY, append_graph_event, append_graph_event_durable,
-    complete_graph_event_log, prepare_graph_event_log, truncate_text, append_graph_event_intent_durable,
+    append_governed_tool_event_durable, complete_graph_event_log, governed_tool_event_type,
+    prepare_graph_event_log, truncate_text, append_graph_event_intent_durable,
 )
 from src.schemas.model_config import ModelConfigRecord, is_model_failure_summary
 from src.schemas.session import (
@@ -2003,12 +2004,8 @@ class RuntimeService:
                 if call_id in gates and saved is None:
                     raise FrameworkApprovalRecoveryRequired("Native tool approval disappeared after gate restoration")
                 approved = saved.model_dump(mode="python") if saved is not None else None
-            await append_graph_event_durable(
-                state, "tool.execution_requested", f"{tool_harness}.tool_governance",
-                "Controlled graph requested a governed business tool." if tool_harness == "langgraph"
-                    else "Deep Agents requested a governed business tool.",
-                tool_key=descriptor.key, call_id=call_id, harness=tool_harness,
-            )
+            await append_governed_tool_event_durable(state, "tool.execution_requested", tool_harness,
+                tool_key=descriptor.key, call_id=call_id)
             result = await self._tool_governance_service.execute(
                 ModelToolCall(id=call_id, name=descriptor.key, arguments=arguments),
                 self._deep_agent_governance_context(state),
@@ -2045,16 +2042,9 @@ class RuntimeService:
                 # The unbound pilot retains its historical latest-result order.
                 tool_records[:] = [item for item in tool_records if item.get("call_id") != call_id]
                 tool_records.append(payload)
-            event_type = {
-                "completed": "tool.execution_completed",
-                "denied": "tool.execution_denied",
-            }.get(result.record.status, "tool.execution_failed")
-            await append_graph_event_durable(
-                state, event_type, f"{tool_harness}.tool_governance", result.record.summary,
-                tool_key=result.record.tool_key, call_id=call_id,
-                tool_job_id=result.record.job_id, approval_id=result.record.approval_id,
-                status=result.record.status, replayed=result.replayed, harness=tool_harness,
-            )
+            event_type = governed_tool_event_type(result.record.status)
+            await append_governed_tool_event_durable(state, event_type, tool_harness,
+                tool_key=result.record.tool_key, call_id=call_id, record=result.record, replayed=result.replayed)
             # Native tool_call_id stays provider-owned. The shared model slot
             # exposes the settled business evidence identity used by receipts;
             # historical native/material strings are still read verbatim.

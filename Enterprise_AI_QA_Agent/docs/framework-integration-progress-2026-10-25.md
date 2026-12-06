@@ -40313,3 +40313,38 @@ TDD/失败原件均保留：
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§10.1/H07/H11 | §1073 | 共享native_source_graph、同规则pending物化/事务复核、上层读取接入、新5测试；终态规则不改 | 真正迟到write红→157绿；消费者分批去重307绿/1失租红/5未运行；compile/diff通过 | 原message_recover读者/版本/准入/claim/原图执行与投影、失败强杀及全部原D/E/F门 | 本节独立提交，ID见Git历史 |
+
+## 1074. v4 C、§10.1/H11：保留checkpoint之后已落库的工具请求与完成事件（2026-12-06）
+
+承接§1069普通非审批待办整体恢复返回`None`、§1072只读原件reader和§1073同连接最新头/迟到write复核。先用同一真实等待fixture复现：A工具已有原ToolMessage/原ToolJob结算，SDK latest checkpoint仍是`next=('tools',)`；event prefix只覆盖请求前缀，原`tool.execution_completed`未在`FrameworkMessagePendingRead.event_log`内。初始失败`ordinary-pending-callback-red-step1074.xml`为1 failed/15.56s，断言直接报告原完成事件ID被pending read丢弃。
+
+查证调用链后未把数据库中的任意session尾事件拼入checkpoint，也未从摘要或工具名猜事件。参考位置→问题→本项目采用：①`framework_event_completion.read_checkpoint_event_prefix/_read_event_references`→原checkpoint只证明已ACK前缀→pending reader继续复用并逐行核验该前缀；②§1071 `FrameworkNativeToolTask`与原ToolJob→SDK task身份、call/job/key有冻结原件→请求事件期望由该原Job中的native task身份形成；③原SDK `ToolMessage.artifact`与`FrameworkToolProjection`→已返回兄弟才有原完成材料→完成事件期望仅由同binding原投影记录形成；④`execution_logging`与`RuntimeService._build_deep_agent_business_tools`→normal与recovery不得各手写事件格式→新增同一`governed_tool_event_payload/type`，生产事件与pending源读共享它。所有event row仍以原DB intent/row SHA、时间和event_sequence为依据，运行时读取不新增数据库写入或执行权限。
+
+原件检查只允许前缀之后的原turn graph事件精确覆盖待验证的`tool.execution_requested`与已投影结果事件：字段、步骤、顺序、请求先于同call结果、job/call/tool/status/harness/trace、重放标记及事件哈希都核对；多余、缺失、重复、摘要变更、错误call、没有已返回native结果的兄弟回调及其它事件均拒绝。真实样本暴露尾部实际有A/B两条request和A一条completion；原测试“前缀仅增加一个事件”过窄，已改为逐类断言这三个原件及其引用，未放松根身份或事件序列断言。`FrameworkMessagePendingRead`增加进程内`event_references`，`execution_authority`仍为false；不改变checkpoint持久schema或终态reader。
+
+TDD与实现中的实际失败均保留：
+
+| 私有证据根JUnit | 实际结果 | 事实 |
+| --- | --- | --- |
+| `ordinary-pending-callback-red-step1074.xml` | 1 failed/15.56s | 生产真实等待样本已完成A兄弟任务，reader丢弃原完成事件 |
+| `ordinary-pending-callback-green-step1074.xml` | 1 failed/20.17s | 第一版尾部只预期完成事件；严格查行发现还有请求事实，未忽略多余尾部 |
+| `ordinary-pending-callback-diagnostic2-step1074.xml` | 1 failed/11.65s | 精确诊断为expected1/observed3，实际类型是两`tool.execution_requested`加一`tool.execution_completed`；据此修正事实契约 |
+| `ordinary-pending-callback-green3-step1074.xml` | 1 failed/14.05s | 误用要求`runtime.turn_completed`的终态`_require_log`；pending仍在图内，改用既有`_require_ordered_log` |
+| `ordinary-pending-callback-green4-step1074.xml` | 1 failed/10.33s | PG aware timestamp与Session event list的UTC-naive序列化差异；按既有`ensure_utc_datetime`读模型归一，不造新时间 |
+| `ordinary-pending-events-verified-step1074.xml` | **7 passed/29.40s** | 当前源码1正例＋missing/duplicate/summary/foreign_call/unprojected_callback/unrelated_event六个真实PG漂移负例；无skip/deselect |
+| `ordinary-pending-consumers-final-step1074.xml` | **89 passed/94.72s** | pending reader、共享event completion、原message result reconstruction三模块跨层回归；无skip/deselect |
+
+最终两条pytest实际命令（cwd为`Agent_Server`；`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、PostgreSQL `127.0.0.1:5432/QA_Agent`、Redis `127.0.0.1:6379/15`，隔离runtime Redis同一fixture DB15）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -B -X utf8 -u -m pytest tests/test_framework_message_pending_events.py -q -rs --tb=short --basetemp=C:/qa-1074-events-verified --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/ordinary-pending-events-verified-step1074.xml
+& 'E:/MiniConda3/envs/Agent/python.exe' -B -X utf8 -u -m pytest tests/test_framework_message_pending_reader.py tests/test_framework_event_completion.py tests/test_framework_message_result_reconstruction.py -q -rs --tb=short --basetemp=C:/qa-1074-pending-consumers-final --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/ordinary-pending-consumers-final-step1074.xml
+```
+
+5个改动Python文件用固定Agent Python逐文件`compile()`成功；对应`git diff --check`退出0（Git仅报告LF将被工作区转成CRLF）。pytest无skip/deselect；ruff/mypy未运行。代码引用已核对：正常工具请求/完成事件仍走既有持久sink/状态追加，只抽取共用字段构造；终态event completion消费者与旧prefix schema没有放宽。没有依赖变更、镜像pull/服务部署、共享配置/重启/数据变更、付费模型调用或生产路由开启。此步改动限`execution_logging.py`、`runtime_service.py`、`framework_event_completion.py`、`framework_message_pending_reader.py`及被忽略测试目录内精确测试文件；忽略测试按规则仅单文件`git add -f`。用户v3草稿、55260项历史删除与私有日志不入提交。
+
+本节只关闭回调原件读取缺口，不签发恢复资格，也不表示图继续：§1073的3秒自然租约Worker失败及5个未运行强杀节点仍原样保留；普通待办当前仍没有`message_recover` successor/claim/原图续跑/唯一最终投影。下一子步必须从该生产入口失败先红，完成格式兼容、准入/claim时同事务原件复核与唯一恢复执行，再以原独立Worker严格比较messages验收。P0审批原生messages、A1/A2/A3及B/C/D/E/F剩余出口继续按完整v4范围，不以本step缩小目标。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H11 | §1074 | 共用正常/恢复工具事件投影、pending原事件尾引用、新1正例+6漂移负例；无恢复准入 | 丢事件真实红→7绿/29.40s；三模块89绿/94.72s；5源码compile与diff check通过 | message_recover格式/准入/claim/原图续跑/唯一投影，§1073 lease红及5未运行强杀、全部A/B/C/D/E/F门 | 本节独立提交，ID见Git历史 |
