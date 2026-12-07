@@ -5,6 +5,7 @@ from copy import deepcopy
 import pytest
 
 from src.runtime.framework_message_pending_reader import read_pending_message
+from src.infrastructure.postgres_runtime import postgres_connect
 from tests.framework_pending_message_fixture import (
     harness, checkpoint_harness, projection_harness, root_budget_provider, ordinary_pending_message,
 )
@@ -56,3 +57,36 @@ async def test_settled_ordinary_wait_recovers_original_graph_and_all_application
     before_replay = (deepcopy(events), deepcopy(snapshot), len(h.pending_requests))
     await run_delivery(h, successor.id)
     assert (await h.store.list_events(h.session_id), await h.store.get_latest_snapshot(h.session_id), len(h.pending_requests)) == before_replay
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("ordinary_pending_message", ["inline_artifact"], indirect=True)
+async def test_pending_recovery_claim_rejects_artifact_content_drift_after_admission(ordinary_pending_message):
+    h = ordinary_pending_message
+    original_task = await h.tasks.get(h.owner.id)
+    candidate = await read_pending_message(h.tasks, h.binding, h.owner.id,
+        native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+    source_job = next(job for job in candidate.tool_jobs if job.input_payload.get('value') == 'A')
+    artifacts = await h.jobs.list_artifacts(tool_job_id=source_job.id)
+    assert len(artifacts) == 1
+    assert artifacts[0].metadata['__storage_mode'] == 'inline_text'
+    assert artifacts[0].metadata['__content_text'] == 'original attachment bytes'
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
+        native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+    assert successor is not None and successor.operation == 'message_recover'
+
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        cur.execute(f"UPDATE {h.settings.database.postgres_tool_artifact_table} "
+            "SET content_text=%s WHERE id=%s AND storage_mode='inline_text'",
+            ('changed attachment bytes', artifacts[0].id))
+        assert cur.rowcount == 1
+
+    requests_before, effects_before = deepcopy(h.pending_requests), deepcopy(h.effects)
+    rejected = await h.tasks.claim(successor.id, worker_id='artifact-drift', expected_binding=h.binding)
+    assert rejected.status == 'recovery_required'
+    assert rejected.attempt_no == 0
+    assert await h.tasks.get(h.owner.id) == original_task
+    assert h.pending_requests == requests_before and h.effects == effects_before
+    current = await h.jobs.list_artifacts(tool_job_id=source_job.id)
+    assert current[0].metadata['__content_text'] == 'changed attachment bytes'

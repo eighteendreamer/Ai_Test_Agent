@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from src.application.deep_agents.framework_transcript import deserialize_messages
 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_tool_projection import (
     FrameworkToolProjection, FrameworkRuntimeToolProjection, TOOL_PROJECTION_KEY, parse_tool_projection,
 )
@@ -20,12 +21,13 @@ def _require(condition, message):
         raise FrameworkMessageStageRecoveryRequired(message)
 
 
-def read_projected_job_outputs(cur, settings, jobs):
+def read_projected_job_outputs(cur, settings, jobs, *, include_artifact_digest=False):
     """Original artifacts and the existing enrichment rule on this connection."""
     from src.application.runtime.tool_runtime_service import ToolRuntimeService
     from src.runtime.postgres_tool_job_store import _artifact_from_row
 
     outputs = {}
+    artifact_materials = []
     for job in jobs:
         cur.execute(f"SELECT * FROM {settings.database.postgres_tool_artifact_table} WHERE tool_job_id=%s "
             "ORDER BY created_at ASC FOR SHARE", (job.id,))
@@ -35,6 +37,11 @@ def read_projected_job_outputs(cur, settings, jobs):
             "Controlled original artifacts differ from their ToolJob")
         outputs[job.id] = ToolRuntimeService.project_record_output(tool_key=job.tool_key,
             result=job.output_payload, session_id=job.session_id, artifacts=artifacts, metadata=job.metadata)
+        if include_artifact_digest:
+            artifact_materials.append({"tool_job_id": job.id, "artifacts": [
+                artifact.model_dump(mode="json") for artifact in sorted(artifacts, key=lambda item: item.id)]})
+    if include_artifact_digest:
+        return outputs, approval_value_hash(artifact_materials)
     return outputs
 
 

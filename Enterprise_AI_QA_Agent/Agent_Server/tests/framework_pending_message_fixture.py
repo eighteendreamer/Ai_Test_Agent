@@ -26,8 +26,9 @@ from tests.test_framework_chat_models import _config
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
 @pytest_asyncio.fixture
-async def ordinary_pending_message(projection_harness, root_budget_provider):
+async def ordinary_pending_message(request, projection_harness, root_budget_provider):
     h = projection_harness
+    inline_artifact = getattr(request, 'param', None) == 'inline_artifact'
     transport, (url, requests) = root_budget_provider
     config = _config(transport, url, key='fake')
     fingerprint = model_config_fingerprint(config)
@@ -60,7 +61,11 @@ async def ordinary_pending_message(projection_harness, root_budget_provider):
         h.effects.append((arguments['value'], context.tool_job_id))
         if arguments['value'] == 'B':
             return {'status': 'waiting_resource', 'waiting_reason': 'browser_lease_lost'}
-        return {'status': 'completed', 'summary': 'original A result', 'value': 'A'}
+        result = {'status': 'completed', 'summary': 'original A result', 'value': 'A'}
+        if inline_artifact:
+            result['artifacts'] = [{'type': 'text', 'label': 'evidence.txt',
+                'content': 'original attachment bytes'}]
+        return result
     h.runtime._tool_runtime_service._handlers['inspect_value'] = waiting
     session = await h.store.get_session(h.session_id)
     request = ExecutionRequest(session_id=h.session_id, turn_id=h.binding.turn_id, trace_id=h.owner.trace_id,

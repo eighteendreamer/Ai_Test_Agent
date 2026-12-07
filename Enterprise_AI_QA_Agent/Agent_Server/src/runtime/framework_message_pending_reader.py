@@ -54,6 +54,7 @@ class FrameworkMessagePendingRead:
     projected_outputs: dict = field(repr=False)
     model_calls_sha256: str
     tool_jobs_sha256: str
+    tool_artifacts_sha256: str
     originals: tuple = field(repr=False)
     execution_authority: Literal[False] = False
 
@@ -146,7 +147,8 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
     _require(prefix.schema_version == 2
         and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
         "Ordinary pending checkpoint model settlement differs from its original ledger")
-    outputs = read_projected_job_outputs(cur, tasks._settings, jobs)
+    outputs, artifacts_hash = read_projected_job_outputs(cur, tasks._settings, jobs,
+        include_artifact_digest=True)
     tail_events, tail_references = read_pending_tool_event_tail(cur, tasks._settings, binding,
         prefix, native, jobs, prefix_event_log=prefix_events)
     events = [*prefix_events, *tail_events]
@@ -154,7 +156,7 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
         event_log=events, projected_outputs=outputs)
     references = (*prefix.events, *tail_references)
     return FrameworkMessagePendingRead(original, source, native, prefix, events, references, tuple(jobs),
-        materials, outputs, model_hash, tool_hash, current)
+        materials, outputs, model_hash, tool_hash, artifacts_hash, current)
 
 
 def read_pending_message_in_transaction(cur, tasks, binding, task_id, proof, *, allow_recovery_predecessor=False):
@@ -181,6 +183,7 @@ def pending_recovery_sha256(read):
         "event_log_sha256": approval_value_hash(read.event_log),
         "model_calls_sha256": read.model_calls_sha256,
         "tool_jobs_sha256": read.tool_jobs_sha256,
+        "tool_artifacts_sha256": read.tool_artifacts_sha256,
     })
 
 

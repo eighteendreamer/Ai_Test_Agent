@@ -40377,3 +40377,25 @@ P0差异根因仍以§54及§1030记录为准：固定Postgres saver按task path
 | v4阶段/条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§10.1/H07/H11；P0当前状态复核 | §1075 | native_continuing v46 proof/claim、原图续跑、原pending材料进入统一投影；新`test_framework_message_pending_recovery.py`正例 | 精确两次红；目标1绿/16.87s；跨层799绿/524.64s；P0读取59绿，独立Worker精确场因lease_missing红；10 Python compile与diff check通过 | 原独立Worker短租约窗口及其它pending/并发形态；完整P0与A1/A2/A3/B/C/D/E/F发布出口 | 本节与代码/测试同一提交，完整ID见交付 |
+
+## 1076. v4 C、§10.1/H11：普通待办恢复指纹覆盖 ToolArtifact 原件（2026-12-07）
+
+承接§1075普通root tools `native_continuing` successor/claim。只关闭“准入后、claim前，已投影工具附件原件变化”的一项负例；不扩展等待类型，不宣称全部普通待办/并发恢复或C阶段完成。
+
+依据位置→问题→采用：①`framework_tool_materials.read_projected_job_outputs`已在同一数据库连接读取ToolJob附件并构造正式下载投影→恢复指纹原来只覆盖ToolJob行，未覆盖附件表的内联正文/metadata，导致相同artifact ID/URL可指向已变化正文→以同一批已读`ToolArtifactRecord`的确定性序列化摘要进入pending恢复指纹；②`FrameworkMessagePendingRead`、`pending_recovery_sha256`与`require_message_recovery_claim`→admission及claim本来共用同一reader且claim事务会重读→新增`tool_artifacts_sha256`，复用已有claim漂移拒绝和`recovery_required`状态；常规ToolJob输出投影调用保持原返回类型。未加恢复分支/调度层，也未重放任何图或工具。
+
+真实PG红测在已建立successor后，只改写fixture自有ToolArtifact行的`inline_text`正文。现有claim返回`claimed`，而正确出口应为`recovery_required`且attempt仍为0、原图/模型/工具无新增调用。实现后，same-connection claim重读附件并因恢复摘要不一致拒绝。测试使用本项目服务目标`127.0.0.1:5432/QA_Agent`（PostgreSQL 19，pgvector 0.8.7）及`127.0.0.1:6379/0`（Redis 8.12）；表名、checkpoint schema、Redis key均由fixture随机隔离。没有启动/重启容器或服务、改共享配置、拉镜像、接触业务目标或发起供应商调用。
+
+| JUnit/验证 | 结果 | 证据范围 |
+| --- | --- | --- |
+| `pending-artifact-drift-claim-setup-error.xml` | 1 error／13.98s | 首次试跑错误地将pytest保留的`request` fixture改名；pytest报告fixture不存在，属测试装配错误，随后修正为保留`request`并在闭包前读取参数 |
+| `pending-artifact-drift-claim-red-repro.xml` | **1 failed／17.39s** | 目标行为真实红：claim返回`claimed`，断言期望`recovery_required` |
+| `pending-artifact-drift-and-recovery-green.xml` | **2 passed／20.25s** | 普通成功续跑仍保留A/B结果；附件漂移claim拒绝、attempt为0且没有新增模型请求/领域副作用 |
+| `pending-material-cross-layer-regression.xml` | **17 passed／51.83s** | pending reader、原生事件尾、原生事务漂移复核的跨层回归，无skip/deselect |
+| compile/diff | 4个变更Python文件compileall成功；限定diff check退出0 | 不代表未运行Ruff/mypy；项目当前未配置/安装该lint/typecheck |
+
+私有JUnit证据目录：`C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261207-step1076\`。SHA256：红测`9BAB56C45A728A5012142598DDECCEF459D42D55F383F00BEEC2AEAA0E5EDEA0`，绿测`EB14444187FE4DC4495E2FA570B424E656FEA7A9F305A7D1E7CFB4316F6453FD`，跨层`9C0C905F1F818967F0370E55298721F64E343286099BD804E978D1DCE81D6308`。原件摘要覆盖本项目PostgreSQL `ToolArtifactRecord`字段，包括`inline_text`正文；本步没有从RustFS/外部对象存储读取并核验对象字节，该E类出口仍开放。
+
+| v4阶段/条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H11、§15公共故障恢复 | §1076 | `framework_tool_materials.read_projected_job_outputs`可选原件摘要；pending恢复digest/claim同一reader；新增真实PG附件漂移负例 | 目标红1；恢复/拒绝2绿；pending reader/事件/事务17绿；4文件compileall及diff check通过 | RustFS外部对象字节、更多pending形态、强杀/并发/重复claim、自然短租约H07、完整P0及A1/A2/A3/B/C/D/E/F发布出口 | 独立提交，ID见Git历史 |
