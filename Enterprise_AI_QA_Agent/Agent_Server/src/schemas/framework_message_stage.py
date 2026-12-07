@@ -18,12 +18,14 @@ class FrameworkMessageRecoveryLink(BaseModel):
     predecessor_owner_epoch: int = Field(ge=1)
     budget_sha256: str = Field(min_length=1)
     admitted_at: datetime
-    resume_phase: Literal["submitted", "orchestrating", "orchestrated", "runtime_submitted", "finalizing", "settling", "settlement_only", "pause_finalizing"] = "submitted"
+    resume_phase: Literal["submitted", "orchestrating", "orchestrated", "runtime_submitted", "finalizing", "settling", "settlement_only", "pause_finalizing", "native_continuing"] = "submitted"
     source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     execution_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     model_calls_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     result_reference: str | None = Field(default=None, min_length=1)
     result_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    pending_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    native_pending_proof: dict[str, Any] | None = None
 
 
 class FrameworkApprovalFinalizationLink(FrameworkMessageRecoveryLink):
@@ -123,7 +125,7 @@ class FrameworkPausedInvocationArchive(BaseModel):
 class FrameworkMessageStage(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45] = 3
+    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46] = 3
     task_id: str
     binding_id: str
     input_sha256: str

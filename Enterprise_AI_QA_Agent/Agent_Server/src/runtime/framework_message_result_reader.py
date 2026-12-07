@@ -64,7 +64,7 @@ def _originals(tasks, binding, task_id, *, native=None, expected=None):
         return read_terminal_event_materials(cur, settings, source, original, native, budget, read)
 
 
-def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False):
+def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False, allow_recovery_predecessor=False):
     """Share exact material verification with the separate admission transaction."""
     settings = tasks._settings
     cur.execute(f"SELECT id,project_id::text AS project_id FROM {settings.database.postgres_session_table} WHERE id=%s FOR SHARE", (binding.session_id,))
@@ -80,8 +80,12 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
     _require(row is not None, "Message result original stage is missing")
     stage = validate_message_stage(row["record"])
     manifest = stage.source_manifest or {}
+    recovery = stage.recoveries[-1] if stage.recoveries else None
+    linked_predecessor = (allow_recovery_predecessor and recovery is not None
+        and recovery.resume_phase == "native_continuing" and recovery.predecessor_task_id == task_id
+        and recovery.predecessor_attempt_id == task["attempt_id"] and stage.current_task_id == recovery.task_id)
     _require(stage.phase == "runtime_submitted" and RESULT_KEY not in manifest and COMMIT_KEY not in manifest
-        and (stage.current_task_id == task_id or task["operation"] == "manual_resume"),
+        and (stage.current_task_id == task_id or task["operation"] == "manual_resume" or linked_predecessor),
         "Message result reader requires its original unprojected asset gap")
     raw_graph = manifest.get("graph_input_asset")
     if task["operation"] == "manual_resume":

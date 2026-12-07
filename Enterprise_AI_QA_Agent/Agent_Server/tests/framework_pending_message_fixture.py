@@ -67,7 +67,8 @@ async def ordinary_pending_message(projection_harness, root_budget_provider):
         user_message='Inspect A/B', normalized_input='Inspect A/B', mode_key='default', agent_key='coordinator',
         model_key='fake', runtime_binding=h.binding, context={'requested_tool_keys': ['inspect_value']})
     stages = FrameworkMessageStages(h.tasks)
-    await stages.begin(h.owner.runtime_owner, message_source_manifest(session, h.binding, SendMessageRequest.model_validate(h.owner.input)))
+    await stages.begin(h.owner.runtime_owner, message_source_manifest(session, h.binding,
+        SendMessageRequest.model_validate(h.owner.input), modes=h.sessions._mode_registry.list()))
     await stages.freeze_execution(h.owner.runtime_owner, request)
     await stages.submit_runtime(h.owner.runtime_owner)
     identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id='ordinary-wait-assistant',

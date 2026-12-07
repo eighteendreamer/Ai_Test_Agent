@@ -260,6 +260,9 @@ class SessionService:
                     await self._require_active_project(session.project_id)
                 with framework_owner_scope(task.runtime_owner):
                     stages = None
+                    native_pending_continuation = False
+                    continuation_graph_input = None
+                    continuation_tool_materials = ()
                     if task.runtime_owner is not None:
                         from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
 
@@ -277,12 +280,35 @@ class SessionService:
                         elif existing is not None and existing.phase == "orchestrating":
                             prepared_stage = await stages.resume_orchestrating(task.runtime_owner, modes=self._mode_registry.list())
                         elif existing is not None and existing.phase == "runtime_submitted":
-                            return await self._recover_projected_framework_message(
-                                session=session,
-                                task=task,
-                                stage=existing,
-                                stages=stages,
-                            )
+                            if (existing.recoveries
+                                and existing.recoveries[-1].resume_phase == "native_continuing"):
+                                native_pending_continuation = True
+                                from src.runtime.framework_message_pending_reader import (
+                                    pending_recovery_sha256, read_pending_message,
+                                )
+
+                                pending = await read_pending_message(self._agent_task_store, task.runtime_binding,
+                                    existing.task_id, native_reader=self._runtime_service._deep_agent_bound_runtime_adapter.open_native_reader,
+                                    allow_recovery_predecessor=True)
+                                if pending_recovery_sha256(pending) != existing.recoveries[-1].pending_sha256:
+                                    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+                                    raise FrameworkMessageStageRecoveryRequired("Native pending source changed after claim")
+                                continuation_tool_materials = pending.tool_materials
+                                continuation_graph_input = (existing.source_manifest or {}).get("graph_input_asset")
+                                if continuation_graph_input is None:
+                                    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+                                    raise FrameworkMessageStageRecoveryRequired("Native continuation has no frozen GraphInput")
+                                frozen = await stages.resume_native_continuing(
+                                    task.runtime_owner, modes=self._mode_registry.list())
+                            else:
+                                return await self._recover_projected_framework_message(
+                                    session=session,
+                                    task=task,
+                                    stage=existing,
+                                    stages=stages,
+                                )
                     if (frozen is None and prepared_stage is None and task.runtime_binding is not None
                         and task.runtime_binding.runtime_version in IDENTITY_CONTEXT_RUNTIME_VERSIONS):
                         from src.runtime.session_message_order import require_context_message_order
@@ -333,7 +359,8 @@ class SessionService:
                         if frozen is None:
                             frozen = await stages.freeze_execution(task.runtime_owner, request)
                         request = ExecutionRequest.model_validate(frozen.execution_request)
-                        await stages.submit_runtime(task.runtime_owner)
+                        if not native_pending_continuation:
+                            await stages.submit_runtime(task.runtime_owner)
                     result = await self._run_owned_submission_locked(
                         session,
                         payload,
@@ -344,8 +371,12 @@ class SessionService:
                         projection_owner=task.runtime_owner,
                         on_graph_input=(
                             (lambda asset: stages.record_graph_input(task.runtime_owner, asset))
-                            if stages is not None else None
+                            if stages is not None and not native_pending_continuation else None
                         ),
+                        **({"framework_graph_input": continuation_graph_input,
+                            "continue_from_checkpoint": True,
+                            "framework_pending_tool_materials": continuation_tool_materials}
+                            if native_pending_continuation else {}),
                     )
                     if stages is not None:
                         projection_status = (result.stage if isinstance(result, SessionSnapshot)
@@ -2294,6 +2325,9 @@ class SessionService:
         capture_snapshot: bool = False,
         on_graph_input: Callable[[dict], Awaitable[None]] | None = None,
         projection_owner=None,
+        framework_graph_input=None,
+        continue_from_checkpoint: bool = False,
+        framework_pending_tool_materials=(),
     ) -> ConversationResponse | SessionSnapshot:
         session_id = session.id
         turn_fenced_write = {"turn_lease_token": turn_lease_token}
@@ -2564,6 +2598,16 @@ class SessionService:
                 snapshot_version=session.snapshot_count + 1, snapshot_created_at=datetime.utcnow())
             if projection_owner is not None else None
         )
+        if continue_from_checkpoint:
+            from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+            from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, parse_graph_input_asset
+
+            prepared = parse_graph_input_asset(framework_graph_input)
+            if (not isinstance(prepared, FrameworkPreparedGraphInputAsset) or projection_owner is None
+                or prepared.runtime_preparation.identity.binding != projection_owner.binding):
+                raise FrameworkMessageStageRecoveryRequired("Native continuation projection identity has no original bound GraphInput")
+            projection_identity = prepared.runtime_preparation.identity
+            assistant_message_id = projection_identity.assistant_message_id
         try:
             projection_asset_holder = {}
             interrupted_response_holder = {}
@@ -2611,6 +2655,10 @@ class SessionService:
                 on_model_chunk=stream_chunk_handler,
                 on_graph_input=on_graph_input,
                 on_runtime_result=on_runtime_result,
+                **({"framework_graph_input": framework_graph_input,
+                    "continue_from_checkpoint": True,
+                    "framework_pending_tool_materials": framework_pending_tool_materials}
+                    if continue_from_checkpoint else {}),
                 **({"projection_identity": projection_identity} if projection_identity is not None else {}),
             )
             response = interrupted_response_holder.get("response")

@@ -298,6 +298,34 @@ def validate_message_stage(record):
                 or "application_projection_commit" not in (stage.source_manifest or {})))
             or (link.resume_phase == "submitted" and any(assets))):
             raise FrameworkMessageStageRecoveryRequired("Message recovery phase has no matching frozen proof")
+        if link.resume_phase == "native_continuing":
+            from src.application.deep_agents.native_pending import NativePendingProof
+            from src.runtime.framework_runtime_results import RESULT_KEY, runtime_result_source
+            from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset
+
+            try:
+                pending_proof = NativePendingProof.model_validate(link.native_pending_proof)
+            except (TypeError, ValueError) as exc:
+                raise FrameworkMessageStageRecoveryRequired("Native continuation has no supported pending proof") from exc
+            manifest = stage.source_manifest or {}
+            if (stage.schema_version < 46 or stage.phase not in {"runtime_submitted", "projected"} or not all(assets)
+                or not link.pending_sha256 or link.result_reference is not None or link.result_sha256 is not None
+                or link.source_sha256 != approval_value_hash(runtime_result_source(stage))
+                or link.execution_sha256 != stage.execution_sha256
+                or pending_proof.execution_authority is not False or pending_proof.checkpoint_namespace != ""):
+                raise FrameworkMessageStageRecoveryRequired("Native continuation differs from its frozen pending stage")
+            raw_result = manifest.get(RESULT_KEY)
+            if raw_result is not None:
+                try:
+                    result = FrameworkRuntimeResultAsset.model_validate(raw_result)
+                except (TypeError, ValueError) as exc:
+                    raise FrameworkMessageStageRecoveryRequired("Native continuation result asset is unsupported") from exc
+                if (result.task_id != link.task_id or result.binding.binding_id != stage.binding_id
+                    or result.source_sha256 != link.source_sha256
+                    or result.execution_sha256 != link.execution_sha256):
+                    raise FrameworkMessageStageRecoveryRequired("Native continuation result differs from its admitted predecessor")
+        elif link.pending_sha256 is not None or link.native_pending_proof is not None:
+            raise FrameworkMessageStageRecoveryRequired("Non-native recovery cannot carry native pending authority")
         predecessor = link.task_id
         identities.add(link.task_id)
     if stage.pause_resumes:
@@ -861,6 +889,12 @@ class FrameworkMessageStages:
         return await self._advance(owner, expected="runtime_submitted", phase="runtime_submitted",
             values={"owner_epoch": owner.owner_epoch, "owner_attempt_id": owner.attempt_id})
 
+    async def resume_native_continuing(self, owner, *, modes):
+        """Adopt only a lock-revalidated settled ordinary pending checkpoint."""
+        return await self._advance(owner, expected="runtime_submitted", phase="runtime_submitted",
+            values={"owner_epoch": owner.owner_epoch, "owner_attempt_id": owner.attempt_id},
+            recovery_modes_sha256=mode_registry_hash(modes))
+
     async def begin_pause_resume(self, owner, continuation):
         """Persist the claimed native-pause owner on the original message stage."""
         from src.infrastructure.storage_utils import ensure_utc_datetime
@@ -1106,6 +1140,8 @@ class FrameworkMessageStages:
                     and original.recoveries[-1].resume_phase == "orchestrating")
                 resuming_projected = (task["operation"] == "message_recover" and original.recoveries
                     and original.recoveries[-1].resume_phase in {"runtime_submitted", "finalizing", "pause_finalizing"})
+                resuming_native = (task["operation"] == "message_recover" and original.recoveries
+                    and original.recoveries[-1].resume_phase == "native_continuing")
                 if (task is None or task["operation"] not in {"message", "message_recover"} or task["status"] != "running"
                     or task["runtime_binding"] != owner.binding.model_dump(mode="json")
                     or task["attempt_id"] != owner.attempt_id or task["lease_token"] != owner.owner_token
@@ -1159,7 +1195,8 @@ class FrameworkMessageStages:
                     values.update(source_manifest=manifest, source_sha256=approval_value_hash(manifest))
                     if asset.schema_version == 2:
                         values["schema_version"] = max(asset.required_message_stage_version, original.schema_version)
-                if recovery_modes_sha256 is not None or (resuming_frozen and expected == "orchestrated") or resuming_projected:
+                if (recovery_modes_sha256 is not None or (resuming_frozen and expected == "orchestrated")
+                    or resuming_projected or (resuming_native and recovery_modes_sha256 is not None)):
                     from src.runtime.framework_message_recovery import require_message_recovery_claim
 
                     if (task["operation"] != "message_recover" or (recovery_modes_sha256 is not None
@@ -1168,6 +1205,8 @@ class FrameworkMessageStages:
                     session = self._tasks._lock_session(cur, owner.binding.session_id)
                     require_message_recovery_claim(cur, self._tasks, session, owner.binding, task,
                         {"task_id": owner.task_id, "attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch})
+                    if resuming_native and (expected != "runtime_submitted" or phase != "runtime_submitted"):
+                        raise FrameworkMessageStageRecoveryRequired("Native continuation cannot change message stage before graph completion")
                     if resuming_projected and phase == "projected":
                         from src.runtime.framework_application_projection import require_application_commit
 

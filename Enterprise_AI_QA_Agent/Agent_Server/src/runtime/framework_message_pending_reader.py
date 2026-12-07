@@ -25,7 +25,7 @@ from src.runtime.framework_event_completion import (
     RuntimeCheckpointEventPrefix, RuntimeEventReference, read_checkpoint_event_prefix,
     read_pending_tool_event_tail,
 )
-from src.runtime.framework_message_result_reader import _originals, read_message_originals
+from src.runtime.framework_message_result_reader import read_message_originals
 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 from src.runtime.framework_tool_materials import read_projected_job_outputs, read_unapproved_tool_materials
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
@@ -118,36 +118,77 @@ def require_pending_tool_originals(original, binding, native, jobs, *, event_log
         [job for job in jobs if job.id in represented], event_log=event_log, projected_outputs=projected_outputs))
 
 
-def _read_originals(tasks, binding, task_id, before, native):
+def _read_originals(tasks, binding, task_id, before, native, *, allow_recovery_predecessor=False):
     with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
         configure_runtime_owner_transaction(cur, tasks._settings)
-        current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True)
-        _require(current == before, "Ordinary pending original materials changed during native read")
-        original, source, completion, jobs, model_hash, tool_hash, _, _, budget = current
-        checked_native = read_native_pending_original(cur, tasks._settings, source, native.proof, original)
-        _require(checked_native == native, "Ordinary pending native originals changed after native I/O")
-        _require(completion is None and all(call.phase == "completed" for call in budget.calls),
-            "Ordinary pending model attempts are unresolved or already completed as a graph")
-        prefix_events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
-        prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
-        _require(prefix.schema_version == 2
-            and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
-            "Ordinary pending checkpoint model settlement differs from its original ledger")
-        outputs = read_projected_job_outputs(cur, tasks._settings, jobs)
-        tail_events, tail_references = read_pending_tool_event_tail(cur, tasks._settings, binding,
-            prefix, native, jobs, prefix_event_log=prefix_events)
-        events = [*prefix_events, *tail_events]
-        materials = require_pending_tool_originals(original, binding, native, jobs,
-            event_log=events, projected_outputs=outputs)
-        references = (*prefix.events, *tail_references)
-        return FrameworkMessagePendingRead(original, source, native, prefix, events, references, tuple(jobs),
-            materials, outputs, model_hash, tool_hash, current)
+        return _assemble_originals(cur, tasks, binding, task_id, before, native,
+            allow_recovery_predecessor=allow_recovery_predecessor)
 
 
-async def read_pending_message(tasks, binding, task_id, *, native_reader):
+def _pending_originals(tasks, binding, task_id, *, allow_recovery_predecessor=False):
+    with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
+        configure_runtime_owner_transaction(cur, tasks._settings)
+        return read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+            allow_recovery_predecessor=allow_recovery_predecessor)
+
+
+def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_recovery_predecessor=False):
+    current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+        allow_recovery_predecessor=allow_recovery_predecessor)
+    _require(current == before, "Ordinary pending original materials changed during native read")
+    original, source, completion, jobs, model_hash, tool_hash, _, _, budget = current
+    checked_native = read_native_pending_original(cur, tasks._settings, source, native.proof, original)
+    _require(checked_native == native, "Ordinary pending native originals changed after native I/O")
+    _require(completion is None and all(call.phase == "completed" for call in budget.calls),
+        "Ordinary pending model attempts are unresolved or already completed as a graph")
+    prefix_events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
+    prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
+    _require(prefix.schema_version == 2
+        and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
+        "Ordinary pending checkpoint model settlement differs from its original ledger")
+    outputs = read_projected_job_outputs(cur, tasks._settings, jobs)
+    tail_events, tail_references = read_pending_tool_event_tail(cur, tasks._settings, binding,
+        prefix, native, jobs, prefix_event_log=prefix_events)
+    events = [*prefix_events, *tail_events]
+    materials = require_pending_tool_originals(original, binding, native, jobs,
+        event_log=events, projected_outputs=outputs)
+    references = (*prefix.events, *tail_references)
+    return FrameworkMessagePendingRead(original, source, native, prefix, events, references, tuple(jobs),
+        materials, outputs, model_hash, tool_hash, current)
+
+
+def read_pending_message_in_transaction(cur, tasks, binding, task_id, proof, *, allow_recovery_predecessor=False):
+    """Revalidate the exact ordinary pending source while caller locks are held."""
+    before = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+        allow_recovery_predecessor=allow_recovery_predecessor)
+    original, source = before[:2]
+    native = read_native_pending_original(cur, tasks._settings, source, proof, original)
+    return _assemble_originals(cur, tasks, binding, task_id, before, native,
+        allow_recovery_predecessor=allow_recovery_predecessor)
+
+
+def pending_recovery_sha256(read):
+    """Digest every source family needed to admit the original pending graph."""
+    return approval_value_hash({
+        "schema_version": 1,
+        "scope": "settled_ordinary_graph_pending",
+        "binding": read.source.binding.model_dump(mode="json"),
+        "source": read.source.model_dump(mode="json"),
+        "graph_input_sha256": read.graph_input_asset.asset_sha256,
+        "native_pending": read.native_read.proof.model_dump(mode="json"),
+        "checkpoint_event_prefix": read.checkpoint_event_prefix.model_dump(mode="json"),
+        "event_references": [item.model_dump(mode="json") for item in read.event_references],
+        "event_log_sha256": approval_value_hash(read.event_log),
+        "model_calls_sha256": read.model_calls_sha256,
+        "tool_jobs_sha256": read.tool_jobs_sha256,
+    })
+
+
+async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_recovery_predecessor=False):
     """Stable read evidence only; admission must recheck the head under its locks."""
     try:
-        before = await asyncio.to_thread(_originals, tasks, binding, task_id)
+        before = await asyncio.to_thread(_pending_originals, tasks, binding, task_id,
+            allow_recovery_predecessor=allow_recovery_predecessor)
         original, source = before[:2]
         async with native_reader(original, source=source) as (graph, saver):
             config = {"configurable": {"thread_id": binding.thread_id}}
@@ -156,7 +197,8 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader):
                 "Ordinary pending native head or writes changed during original read")
         # Match the completed-message reader's boundary: disposing native I/O
         # can yield too. Recheck application originals only after that boundary.
-        assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native)
+        assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
+            allow_recovery_predecessor=allow_recovery_predecessor)
     except Exception as exc:
         logger.warning("framework_message_pending_originals_rejected", extra={"binding_id": binding.binding_id,
             "task_id": task_id, "error_type": type(exc).__name__})

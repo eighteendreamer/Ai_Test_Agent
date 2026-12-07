@@ -93,7 +93,7 @@ from src.schemas.framework_graph_input import (
     FrameworkTerminalEventPreparation, TERMINAL_EVENT_PREPARATION_KEY,
 )
 from src.schemas.framework_tool_projection import (
-    FrameworkToolProjection, TOOL_PROJECTION_KEY, TOOL_PROJECTION_VERSION_KEY,
+    FrameworkRuntimeToolProjection, FrameworkToolProjection, TOOL_PROJECTION_KEY, TOOL_PROJECTION_VERSION_KEY,
 )
 from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
 from src.runtime.framework_approval_continuation import TERMINAL_JOBS, FrameworkToolResultUnsettled
@@ -227,12 +227,18 @@ class RuntimeService:
         on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         on_runtime_result: Callable[[RuntimeTurnResult], Awaitable[None]] | None = None,
         projection_identity: FrameworkProjectionIdentity | None = None,
+        framework_graph_input=None,
+        continue_from_checkpoint: bool = False,
+        framework_pending_tool_materials=(),
     ) -> RuntimeTurnResult:
         with self._runtime_control.execution_scope(session.id), graph_event_scope(event_queue):
             result = await self._execute_turn(
                 session, request, on_model_chunk=on_model_chunk, event_queue=event_queue,
                 on_graph_input=on_graph_input,
                 projection_identity=projection_identity,
+                framework_graph_input=framework_graph_input,
+                continue_from_checkpoint=continue_from_checkpoint,
+                framework_pending_tool_materials=framework_pending_tool_materials,
             )
             # The result callback is part of the runtime boundary: callers can
             # persist the exact terminal result before this method returns.
@@ -272,6 +278,9 @@ class RuntimeService:
         event_queue: asyncio.Queue | None = None,
         on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         projection_identity: FrameworkProjectionIdentity | None = None,
+        framework_graph_input=None,
+        continue_from_checkpoint: bool = False,
+        framework_pending_tool_materials=(),
     ) -> RuntimeTurnResult:
         if self._should_use_deep_agent(request):
             pilot_stage = self._deep_agent_pilot_stage()
@@ -339,6 +348,9 @@ class RuntimeService:
                     on_model_chunk=on_model_chunk,
                     on_graph_input=on_graph_input,
                     projection_identity=projection_identity,
+                    framework_graph_input=framework_graph_input,
+                    continue_from_checkpoint=continue_from_checkpoint,
+                    framework_pending_tool_materials=framework_pending_tool_materials,
                 ),
             )
         compaction_info = None
@@ -432,6 +444,8 @@ class RuntimeService:
         on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         continuation_plan: FrameworkContinuationPlan | None = None,
         framework_graph_input=None,
+        continue_from_checkpoint: bool = False,
+        framework_pending_tool_materials=(),
         projection_identity: FrameworkProjectionIdentity | None = None,
         returned_event_offset: int = 0,
     ) -> RuntimeTurnResult:
@@ -442,6 +456,11 @@ class RuntimeService:
             framework_graph_input = parse_graph_input_asset(framework_graph_input)
             if not isinstance(framework_graph_input, FrameworkPreparedGraphInputAsset):
                 raise FrameworkPauseRecoveryRequired("Framework pause resume requires its original prepared graph input")
+        if continue_from_checkpoint and (request.runtime_binding is None or framework_graph_input is None
+            or continuation_plan is not None):
+            raise FrameworkPauseRecoveryRequired("Ordinary checkpoint continuation requires its bound frozen GraphInput")
+        if framework_pending_tool_materials and not continue_from_checkpoint:
+            raise FrameworkPauseRecoveryRequired("Original pending tool materials require their native checkpoint continuation")
         if request.runtime_binding is not None:
             owner = current_framework_owner()
             if owner is None or owner.binding != request.runtime_binding:
@@ -514,6 +533,46 @@ class RuntimeService:
 
         tool_records: list[dict[str, Any]] = list(state.get("tool_results") or [])
         original_tool_materials = []
+        if framework_pending_tool_materials:
+            binding = request.runtime_binding
+            if not continue_from_checkpoint or binding is None:
+                logger.warning("framework_pending_tool_materials_rejected", extra={
+                    "session_id": session.id, "turn_id": request.turn_id,
+                    "error_type": "continuation_binding_missing"})
+                raise FrameworkPauseRecoveryRequired(
+                    "Original pending tool materials require their bound native checkpoint continuation")
+            existing = {item["call_id"]: ToolExecutionRecord.model_validate(item) for item in tool_records}
+            restored_records = []
+            for material in framework_pending_tool_materials:
+                if (not isinstance(material, FrameworkRuntimeToolProjection)
+                    or material.record.approval_id is not None):
+                    logger.warning("framework_pending_tool_materials_rejected", extra={
+                        "session_id": session.id, "turn_id": request.turn_id,
+                        "binding_id": binding.binding_id, "error_type": "unsupported_original_material"})
+                    raise FrameworkPauseRecoveryRequired(
+                        "Original pending tool material has no supported runtime projection")
+                try:
+                    material.require_binding(binding, material.source)
+                except (TypeError, ValueError) as exc:
+                    logger.warning("framework_pending_tool_materials_rejected", extra={
+                        "session_id": session.id, "turn_id": request.turn_id,
+                        "binding_id": binding.binding_id, "error_type": type(exc).__name__})
+                    raise FrameworkPauseRecoveryRequired(
+                        "Original pending tool material differs from its bound native call") from exc
+                prior = existing.get(material.record.call_id)
+                if prior is not None and prior != material.record:
+                    logger.warning("framework_pending_tool_materials_rejected", extra={
+                        "session_id": session.id, "turn_id": request.turn_id,
+                        "binding_id": binding.binding_id, "error_type": "record_conflict"})
+                    raise FrameworkPauseRecoveryRequired(
+                        "Original pending tool material conflicts with the current application result")
+                existing[material.record.call_id] = material.record
+                restored_records.append(material.record.model_dump(mode="python"))
+            self._merge_tool_records(tool_records, restored_records)
+            original_tool_materials.extend(framework_pending_tool_materials)
+            logger.info("framework_pending_tool_materials_restored", extra={
+                "session_id": session.id, "turn_id": request.turn_id,
+                "binding_id": binding.binding_id, "tool_count": len(restored_records)})
         business_tools, interrupt_on = await self._build_deep_agent_business_tools(
             state=state,
             tool_records=tool_records,
@@ -579,8 +638,8 @@ class RuntimeService:
             pause_probe=pause_probe,
             resume=(continuation_plan.resume if continuation_plan is not None
                 else state.pop("_deep_agent_resume", None)),
-            continue_from_checkpoint=(continuation_plan.continue_from_checkpoint
-                if continuation_plan is not None else state.get("_deep_agent_resume_approval_checkpoint") is not None),
+            continue_from_checkpoint=(continue_from_checkpoint or (continuation_plan.continue_from_checkpoint
+                if continuation_plan is not None else state.get("_deep_agent_resume_approval_checkpoint") is not None)),
             resume_approval_checkpoint=state.pop("_deep_agent_resume_approval_checkpoint", None),
             structured_output_version=state["context_bundle"].get("framework_structured_output_version"),
             summary_coverage_version=state["context_bundle"].get(SUMMARY_COVERAGE_VERSION_KEY),
@@ -662,14 +721,18 @@ class RuntimeService:
                     "binding_id": projection_identity.binding.binding_id, **rules.model_dump()})
 
             if framework_graph_input is not None:
-                runtime_preparation = (FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
-                    if projection_identity is not None else framework_graph_input.runtime_preparation)
-                frozen_input = graph_input_asset(**framework_graph_input.model_dump(mode="json",
-                    exclude={"schema_version", "runtime_kind", "asset_sha256", "runtime_preparation"}),
-                    runtime_preparation=runtime_preparation)
-                runtime_preparation = frozen_input.runtime_preparation
-                if on_graph_input is not None:
-                    await on_graph_input(frozen_input.model_dump(mode="json"))
+                if continue_from_checkpoint:
+                    frozen_input = framework_graph_input
+                    runtime_preparation = frozen_input.runtime_preparation
+                else:
+                    runtime_preparation = (FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
+                        if projection_identity is not None else framework_graph_input.runtime_preparation)
+                    frozen_input = graph_input_asset(**framework_graph_input.model_dump(mode="json",
+                        exclude={"schema_version", "runtime_kind", "asset_sha256", "runtime_preparation"}),
+                        runtime_preparation=runtime_preparation)
+                    runtime_preparation = frozen_input.runtime_preparation
+                    if on_graph_input is not None:
+                        await on_graph_input(frozen_input.model_dump(mode="json"))
             else:
                 frozen_input = graph_input_asset(
                     session_id=adapter_request.session_id,

@@ -116,7 +116,7 @@ def _require_recoverable_turn(cur, tasks, session, binding, stage, origin, *, pa
 
 
 def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=False, pause_finalizing=False,
-                 pause_asset_gap=False):
+                 pause_asset_gap=False, pending_read=None):
     _require_recoverable_turn(cur, tasks, session, binding, stage, origin,
         pause_finalizing=pause_finalizing, pause_asset_gap=pause_asset_gap)
     metadata = session["metadata"] or {}
@@ -134,6 +134,31 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
     except FrameworkModelRecoveryRequired as exc:
         raise FrameworkMessageStageRecoveryRequired("Message model facts require reconciliation") from exc
     proof = {"resume_phase": stage.phase}
+    native_pending = pending_read is not None
+    if native_pending:
+        from src.runtime.framework_application_projection import COMMIT_KEY
+        from src.runtime.framework_runtime_results import RESULT_KEY
+        from src.runtime.framework_message_pending_reader import pending_recovery_sha256
+
+        manifest = stage.source_manifest or {}
+        if (stage.phase != "runtime_submitted" or origin["operation"] != "message"
+            or RESULT_KEY in manifest or COMMIT_KEY in manifest or stage.execution_request is None
+            or not stage.execution_sha256 or approval_value_hash(stage.execution_request) != stage.execution_sha256):
+            _reject("Ordinary native continuation has no original unprojected execution request")
+        request = ExecutionRequest.model_validate(stage.execution_request)
+        if (request.runtime_binding != binding or request.session_id != binding.session_id
+            or request.turn_id != binding.turn_id
+            or pending_read.graph_input_asset.runtime_preparation.identity.binding != binding
+            or manifest.get("graph_input_asset") != pending_read.graph_input_asset.model_dump(mode="json")):
+            _reject("Ordinary native continuation differs from its frozen GraphInput or request")
+        _require_frozen_sources(cur, tasks, session, stage)
+        if any(call.phase != "completed" or call.intent.position_version != 1
+            or call.intent.branch_id != "root" or call.intent.purpose != "agent" for call in snapshot.calls):
+            _reject("Ordinary native continuation has unresolved model attempts")
+        proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
+            execution_sha256=stage.execution_sha256, model_calls_sha256=pending_read.model_calls_sha256,
+            pending_sha256=pending_recovery_sha256(pending_read),
+            native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
     if stage.phase == "submitted":
         if snapshot.calls:
             _reject("Submitted message has model execution facts")
@@ -155,7 +180,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             model_calls_sha256=approval_value_hash([call.model_dump(mode="json") for call in snapshot.calls]))
     application_commit = None
     runtime_result = None
-    if stage.phase in {"runtime_submitted", "projected"}:
+    if stage.phase in {"runtime_submitted", "projected"} and not native_pending:
         # Finalization changes messages and metadata. A1 validates a completed
         # transaction; A2 validates original inputs and existing parts instead
         # of the pre-runtime Session. Neither branch invokes the graph.
@@ -231,7 +256,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
         candidates.append((sql.Identifier(tasks._settings.deep_agents.checkpoint_schema, name).as_string(),
             "thread_id=%s AND (checkpoint_ns=%s OR left(checkpoint_ns,length(%s))=%s)",
             (binding.thread_id, binding.checkpoint_namespace, prefix, prefix)))
-    if application_commit is None and runtime_result is None:
+    if application_commit is None and runtime_result is None and not native_pending:
         for table, where, parameters in candidates:
             if _exists(cur, table):
                 cur.execute(f"SELECT 1 FROM {table} WHERE {where} LIMIT 1", parameters)
@@ -349,8 +374,20 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         or (owner["task_id"] == predecessor["id"] and (owner["attempt_id"] != predecessor["attempt_id"]
             or owner["owner_epoch"] != link.predecessor_owner_epoch))):
         _reject("Message recovery execution owner changed")
+    pending_read = None
+    if link.resume_phase == "native_continuing":
+        if predecessor["operation"] != "message":
+            _reject("Native continuation predecessor is not the original message")
+        from src.runtime.framework_message_pending_reader import (
+            pending_recovery_sha256, read_pending_message_in_transaction,
+        )
+
+        pending_read = read_pending_message_in_transaction(cur, tasks, binding, predecessor["id"],
+            link.native_pending_proof, allow_recovery_predecessor=True)
+        if pending_recovery_sha256(pending_read) != link.pending_sha256:
+            _reject("Native pending source changed after successor admission")
     budget, proof = _recoverable(cur, tasks, session, binding, stage, origin,
-        finalizing=link.resume_phase in {"finalizing", "pause_finalizing"})
+        finalizing=link.resume_phase in {"finalizing", "pause_finalizing"}, pending_read=pending_read)
     settlement_only = link.resume_phase == "settlement_only"
     if settlement_only:
         proof["resume_phase"] = "settlement_only"
@@ -430,11 +467,20 @@ class FrameworkMessageRecovery:
         try:
             result = await asyncio.to_thread(self._ensure, task_id, inspect_original=native_reader is not None)
             if isinstance(result, RuntimeCheckpointSource):
-                from src.runtime.framework_runtime_results import FrameworkRuntimeResults
-
                 reading_original = True
-                original = await FrameworkRuntimeResults(self._tasks).read_completed_message(
-                    result.binding, task_id, native_reader=native_reader)
+                from src.runtime.framework_message_pending_reader import read_pending_message
+
+                try:
+                    original = await read_pending_message(self._tasks, result.binding, task_id,
+                        native_reader=native_reader)
+                except FrameworkMessageStageRecoveryRequired:
+                    # The ordinary pending reader admits only a settled root
+                    # tools batch. Preserve the established strict terminal
+                    # reader for checkpoints that have already completed.
+                    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+
+                    original = await FrameworkRuntimeResults(self._tasks).read_completed_message(
+                        result.binding, task_id, native_reader=native_reader)
                 result = await asyncio.to_thread(self._ensure, task_id, original=original)
         except (FrameworkMessageStageRecoveryRequired, ValidationError) as exc:
             # Another admission can commit while a source-only reader is in
@@ -645,8 +691,21 @@ class FrameworkMessageRecovery:
             origin = cur.fetchone()
             _same_input(stage, origin, predecessor, binding)
             _require_recoverable_turn(cur, tasks, session, binding, stage, origin)
+            pending_read = None
             if original is not None:
-                self._seal_original(cur, binding, stage, predecessor, owner, original)
+                from src.runtime.framework_message_pending_reader import FrameworkMessagePendingRead
+
+                if isinstance(original, FrameworkMessagePendingRead):
+                    from src.runtime.framework_message_pending_reader import (
+                        pending_recovery_sha256, read_pending_message_in_transaction,
+                    )
+
+                    pending_read = read_pending_message_in_transaction(cur, tasks, binding, task_id,
+                        original.native_read.proof)
+                    if pending_recovery_sha256(pending_read) != pending_recovery_sha256(original):
+                        _reject("Ordinary pending source changed before recovery admission")
+                else:
+                    self._seal_original(cur, binding, stage, predecessor, owner, original)
                 stage = _stage(cur, tasks, binding)
             elif inspect_original and stage.phase == "runtime_submitted":
                 from src.runtime.framework_runtime_results import RESULT_KEY
@@ -656,7 +715,8 @@ class FrameworkMessageRecovery:
                     return RuntimeCheckpointSource(binding=binding, task_id=task_id,
                         attempt_id=predecessor["attempt_id"], owner_epoch=owner["owner_epoch"],
                         worker_id=owner["worker_id"])
-            budget, proof = _recoverable(cur, tasks, session, binding, stage, origin)
+            budget, proof = _recoverable(cur, tasks, session, binding, stage, origin,
+                pending_read=pending_read)
             settlement_only = bool(stage.recoveries and stage.recoveries[-1].resume_phase == "settlement_only")
             if settlement_only:
                 proof["resume_phase"] = "settlement_only"
@@ -681,9 +741,14 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
+            required_version = (46 if proof["resume_phase"] == "native_continuing" else
+                34 if proof["resume_phase"] == "settlement_only" else
+                22 if proof["resume_phase"] == "settling" else
+                11 if proof["resume_phase"] == "finalizing" else
+                5 if stage.phase == "runtime_submitted" else
+                4 if stage.phase == "orchestrating" else 3)
             updated = validate_message_stage(stage.model_copy(update={"schema_version": max(stage.schema_version,
-                34 if proof["resume_phase"] == "settlement_only" else (22 if proof["resume_phase"] == "settling" else (11 if proof["resume_phase"] == "finalizing" else (
-                    5 if stage.phase == "runtime_submitted" else (4 if stage.phase == "orchestrating" else 3))))),
+                required_version),
                 "recoveries": [*stage.recoveries, link],
                 "updated_at": now}).model_dump())
             cur.execute(f"UPDATE {message_stage_table(self._settings)} SET record=%s::jsonb WHERE task_id=%s",

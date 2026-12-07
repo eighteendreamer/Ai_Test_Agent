@@ -40348,3 +40348,32 @@ TDD与实现中的实际失败均保留：
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§10.1/H11 | §1074 | 共用正常/恢复工具事件投影、pending原事件尾引用、新1正例+6漂移负例；无恢复准入 | 丢事件真实红→7绿/29.40s；三模块89绿/94.72s；5源码compile与diff check通过 | message_recover格式/准入/claim/原图续跑/唯一投影，§1073 lease红及5未运行强杀、全部A/B/C/D/E/F门 | 本节独立提交，ID见Git历史 |
+
+## 1075. v4 C、§10.1/H07/H11：普通已结算工具待办从原 checkpoint 续跑并保留兄弟结果（2026-12-07）
+
+承接§1071–§1074的原生任务位置、只读待办原件、同连接最新头/迟到写拒绝和checkpoint后工具事件尾读取。本节首次走通 `message_recover` successor、claim、原图 checkpoint continuation 与统一应用投影。范围限普通 root tools 待办的 `native_continuing`；不扩大到未知副作用、嵌套工具、审批/暂停或其它等待状态。
+
+依据位置→问题→采用：①`framework_message_pending_reader.require_pending_tool_originals`及`framework_tool_materials.read_unapproved_tool_materials`→原checkpoint兄弟任务已有的ToolJob与native ToolMessage只能由同一reader验明→准入和claim继续使用同一同连接读者及pending摘要；②`RuntimeService._build_deep_agent_business_tools`、`build_runtime_tool_messages`、`build_chat_tool_messages`→恢复前正常路径已把已认证原材料接入唯一工具投影链→将reader返回的原材料与原record传入RuntimeService，按原ordinal保留`A`，新续跑只产生`B`，不重放`A`副作用；③`FrameworkMessageStages`/`FrameworkWorkerCapabilities`已有阶段版本门→新resume proof必须在Worker claim前被格式能力识别→为`native_continuing`固定stage v46，旧max v45 Worker在领取前延后。没有新调度层、第二套恢复投影或依赖升级。
+
+### 根因与TDD证据
+
+真实普通待办中，原checkpoint已保存兄弟`A`的ToolMessage与已结算ToolJob，原Worker因`B`等待资源而丢失owner。原图续跑正确完成`B`且没有重放`A`，但新Session状态只含本次产生的`B`；先前reader已验证的`A`材料没有跨Session→RuntimeService边界，导致最终`tool_results`丢失`A`。这属于恢复调用链缺少原材料传递，不是重复执行保护或摘要算法问题。
+
+| JUnit证据 | 结果 | 诊断 |
+| --- | --- | --- |
+| `ordinary-pending-continuation-current-red-step1075.xml` | 1 failed／28.14s | 当前调用链首次红：Session已传`framework_pending_tool_materials`，RuntimeService签名未接收，实际`TypeError`；失败发生在图调用前 |
+| `ordinary-pending-projection-red-step1075.xml` | 1 failed／22.24s | 仅接通调用边界后继续红：终态`tool_results`为`{'B'}`，缺原checkpoint sibling `A`；确认目标根因 |
+| `ordinary-pending-continuation-green-step1075-final.xml` | **1 passed／16.87s** | 恢复完成；原Task/Job与A/B领域副作用未重放；最终snapshot含`A`、`B`两条工具结果与两条工具消息；原完成事件保持不变，只新增本次B完成与一个Turn终态；重复投递不新增状态 |
+| `ordinary-pending-recovery-consumers-step1075.xml` | **799 passed／524.64s** | recovery/pending/stage v46/worker兼容/结果reader/native pending/event及审批Runtime跨层消费者；无skip/deselect |
+| `p0-native-readers-step1075.xml` | **59 passed／107.54s** | native terminal与审批结果读取模块；严格原生材料读取回归，无skip/deselect |
+| `p0-native-messages-current-step1075.xml` | **1 failed／50.37s** | §54原精确独立Worker场未到messages比较：3秒租约恢复Worker报告Redis PTTL `-2`、`lease_missing`，在Worker退出码断言失败；保留为共享短租约环境阻塞，不改租约/比较器，不宣称本轮P0精确样本通过 |
+
+P0差异根因仍以§54及§1030记录为准：固定Postgres saver按task path/task id/index的顺序使用官方Delta reducer；严格比较器和`messages`身份/顺序/内容/metadata断言未改。历史§1030与§1048精确场/矩阵有通过记录；本轮代表性独立Worker复验被Redis租约缺失提前截断，因此当前reader合同通过不替代P0独立Worker的当前源码复验。下一次P0复验需要原3秒租约在共享环境中稳定存活；不得用延长租约替代原短租约验收。
+
+从Agent_Server使用固定`E:/MiniConda3/envs/Agent/python.exe`，`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，消费现有bigdata-major PostgreSQL/Redis和项目测试fixture；无镜像pull、新容器、服务配置/重启、供应商调用或生产路由变更。定向10个Python源/测试文件compile成功，限定`git diff --check`退出0；当前项目未配置Ruff/mypy，本节未运行lint/typecheck。测试Runtime使用真实PostgreSQL/Redis、固定框架适配器与本地受控模型/领域handler；不是独立恢复Worker、真实供应商或真实业务Runner验收。
+
+剩余出口：普通待办已覆盖一个真实PG/Redis成功恢复与唯一应用投影样本；原独立Worker强杀/失租窗口、其它pending形态、更多未知效果拒绝与并发/重复claim矩阵仍开放。P0精确Worker样本受3秒Redis租约缺失阻塞；A1/A2/A3/B/C/D/E/F其它子项、供应商质量门、个人操作者完整产品流程及F发布/回滚门继续开放。不能据本节宣称C阶段或全系统完成。
+
+| v4阶段/条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H07/H11；P0当前状态复核 | §1075 | native_continuing v46 proof/claim、原图续跑、原pending材料进入统一投影；新`test_framework_message_pending_recovery.py`正例 | 精确两次红；目标1绿/16.87s；跨层799绿/524.64s；P0读取59绿，独立Worker精确场因lease_missing红；10 Python compile与diff check通过 | 原独立Worker短租约窗口及其它pending/并发形态；完整P0与A1/A2/A3/B/C/D/E/F发布出口 | 本节与代码/测试同一提交，完整ID见交付 |
