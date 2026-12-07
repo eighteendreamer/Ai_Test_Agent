@@ -40399,3 +40399,31 @@ P0差异根因仍以§54及§1030记录为准：固定Postgres saver按task path
 | v4阶段/条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C；§10.1/H11、§15公共故障恢复 | §1076 | `framework_tool_materials.read_projected_job_outputs`可选原件摘要；pending恢复digest/claim同一reader；新增真实PG附件漂移负例 | 目标红1；恢复/拒绝2绿；pending reader/事件/事务17绿；4文件compileall及diff check通过 | RustFS外部对象字节、更多pending形态、强杀/并发/重复claim、自然短租约H07、完整P0及A1/A2/A3/B/C/D/E/F发布出口 | 独立提交，ID见Git历史 |
+
+## 1077. v4 C、§10.1/H11 与 §15：准入前核验 ToolArtifact 原件并版本化 pending 摘要（2026-12-07）
+
+承接§1076普通root-tools待办恢复。只关闭“ToolArtifact在恢复successor签发前已漂移、仍被准入”的确定性缺陷，并修正Stage46摘要格式兼容；不宣称P0全部关闭、C阶段完成或全系统完成。
+
+依据位置→问题→采用：①`framework_tool_materials.read_projected_job_outputs`会从ToolJob附件行生成下载投影，但先前不把行内附件原件与`ToolJob.output_payload.artifacts`核对；恢复指纹又是在admission时才建立，故admission前正文或metadata已经漂移也会作为新基线签发successor。→只在既有pending reader的`include_artifact_digest=True`路径，以原始ToolJob附件描述核对存储行的类型、label、path、公开metadata及可用的inline正文；保持其他投影读者的既有契约，并沿同一读者在准入和claim时重读。②§1075先提交Stage46、digest schema_version=1且不含附件摘要；§1076仍使用Stage46/schema_version=1、但将附件摘要加入digest。→新digest明确标为v2，native continuation写Stage47并在link写`pending_sha256_version=2`；Stage46读取端按精确哈希兼容这两种已提交的旧wire形态，未加版本字段的旧link仍按原形序列化。Worker最大Stage版本保持46时，Stage47在claim前延后。
+
+本轮TDD真实红测只改fixture自有PostgreSQL附件行：`inline_text`正文或公开metadata在successor签发前改变。修复前，正文和metadata两个样本仍签发successor；label漂移样本已被原消息下载投影比较拒绝。修复后，三类漂移均不签发successor、不增加恢复任务或模型/工具副作用；完整成功续跑和claim后漂移拒绝继续通过。新进度没有删除或覆盖§1075/§1076记录。
+
+| JUnit/验证 | 结果 | 证据范围 |
+| --- | --- | --- |
+| `pending-artifact-drift-before-admission-red.xml` | **2 failed、1 passed／21.13s** | 修复前正文、metadata漂移仍签发successor；label漂移由原消息投影路径提前拒绝，证明既有身份投影仍生效 |
+| `format-compatibility.xml` | 1 failed、1 passed／15.1s | 首次兼容性测试命令仍使用`message`操作，而durable fixture为`message_recover`，先被测试身份一致性检查拦截；属测试夹具错误，不是产品失败 |
+| `format-compatibility-retry.xml` | **2 passed／11.36s** | 修正命令操作后，Stage46两种历史摘要与Stage47版本标记计算通过；v46 Worker在claim前延后Stage47 |
+| `pending-artifact-and-compatibility-final.xml` | **8 passed／30.17s** | 5个真实PG/Redis fixture恢复样本及3个纯契约/Worker单测；覆盖正常续跑、准入前/后漂移、摘要格式兼容与旧Worker延后 |
+| `pending-cross-layer-worker-regression.xml` | **605 passed／55.23s** | pending reader、事件尾、native transaction及完整Worker contract模块；pytest未报告skip/deselect |
+| `message-recovery-stage-regression.xml` | **42 passed／84.01s** | 通用message recovery及stage校验回归；pytest未报告skip/deselect |
+| compileall / diff check | 10个变更Python源/测试文件compileall成功；限定本步文件的`git diff --check`退出0 | 未运行Ruff/mypy；项目未配置/安装相应lint/typecheck |
+
+测试使用固定`E:/MiniConda3/envs/Agent/python.exe`及本机已有bigdata-major服务fixture；5个真实恢复样本使用随机隔离的fixture表、checkpoint schema及Redis key。没有拉取镜像、新建容器、重启服务、修改共享配置、调用供应商或访问业务目标。更改未触及RustFS对象字节，因此外部对象读取/完整性验收仍开放。
+
+本节代码与测试涉及`framework_tool_materials.py`、`framework_message_pending_reader.py`、`framework_message_stages.py`、`framework_message_recovery.py`、`framework_worker_capabilities.py`、`framework_message_stage.py`、`session_service.py`及对应fixture/契约测试；完整映射见末表。私有JUnit目录：`C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261207-step1077\`。SHA256：红测`DB71F432CFCAEB377FEC6CE89A5E08CCD49F050875BA1093A24075880B61A315`；最终目标组`3976846AC0D5A71535CE4BB1A4FBAA8CBCEE9164662AA56FC13BEBE8E203F02A`；跨层`870984ABC5D4AE9361979AB26C055934AADB0504E8C25C8F86DBB53097B03AD3`；恢复/stage`9D9ECE7D9DEF139097417F43EBD3D83FA79FF9C489116BC5DDFDFBE09CDB1730`。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H11、§15公共故障恢复与兼容读者 | §1077 | pending读者核对原附件descriptor；pending摘要v2/Stage47；Stage46双旧wire兼容；Worker capability max 47；漂移与claim前延后测试 | 红2/失败、1通过；修复后目标8通过、跨层605通过、恢复/stage42通过；compileall与限定diff check通过 | RustFS外部对象字节；更多pending形态、强杀/并发/重复claim及自然短租约H07；P0独立Worker精确messages场仍受`lease_missing`阻断；A1/A2/A3/B/C/D/E/F、身份产品链、供应商质量门及F发布/回滚出口 | 本节与本步代码、测试同一提交，完整ID见交付 |
+
+全局goal仍active。本节只完成一个C子步；§994所记旧4–8周粗估已撤回，本轮没有足够依据把它当作当前交付承诺。其余阶段仍按v4依赖逐步验证，不把章节或测试数量当成完成比例。

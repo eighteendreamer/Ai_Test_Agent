@@ -64,7 +64,7 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
         result = {'status': 'completed', 'summary': 'original A result', 'value': 'A'}
         if inline_artifact:
             result['artifacts'] = [{'type': 'text', 'label': 'evidence.txt',
-                'content': 'original attachment bytes'}]
+                'content': 'original attachment bytes', 'source_tag': 'pending-fixture'}]
         return result
     h.runtime._tool_runtime_service._handlers['inspect_value'] = waiting
     session = await h.store.get_session(h.session_id)

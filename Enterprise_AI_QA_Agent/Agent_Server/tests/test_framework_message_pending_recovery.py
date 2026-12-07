@@ -1,15 +1,63 @@
 """Resume the real ordinary wait through its original message recovery chain."""
 import asyncio
 from copy import deepcopy
+from types import SimpleNamespace
 
 import pytest
 
-from src.runtime.framework_message_pending_reader import read_pending_message
+from src.runtime.framework_message_pending_reader import (
+    pending_recovery_sha256, pending_recovery_sha256_matches, read_pending_message,
+)
+from src.schemas.framework_approval import approval_value_hash
 from src.infrastructure.postgres_runtime import postgres_connect
 from tests.framework_pending_message_fixture import (
     harness, checkpoint_harness, projection_harness, root_budget_provider, ordinary_pending_message,
 )
 from tests.test_framework_approval_recovery import run_delivery
+
+
+def _pending_digest_sample():
+    def dumped(value):
+        return SimpleNamespace(model_dump=lambda mode="json": value)
+
+    binding = dumped({"binding_id": "binding", "turn_id": "turn"})
+    source = SimpleNamespace(binding=binding, model_dump=lambda mode="json": {"task_id": "task"})
+    return SimpleNamespace(source=source, graph_input_asset=SimpleNamespace(asset_sha256="g" * 64),
+        native_read=SimpleNamespace(proof=dumped({"checkpoint_id": "checkpoint"})),
+        checkpoint_event_prefix=dumped({"schema_version": 2, "events": []}),
+        event_references=(dumped({"event_id": "event"}),), event_log=[{"type": "tool.execution_completed"}],
+        model_calls_sha256="m" * 64, tool_jobs_sha256="j" * 64, tool_artifacts_sha256="a" * 64)
+
+
+def test_pending_recovery_hash_versions_preserve_stage46_and_require_stage47_marker():
+    read = _pending_digest_sample()
+    original_material = {
+        "scope": "settled_ordinary_graph_pending",
+        "binding": read.source.binding.model_dump(mode="json"),
+        "source": read.source.model_dump(mode="json"),
+        "graph_input_sha256": read.graph_input_asset.asset_sha256,
+        "native_pending": read.native_read.proof.model_dump(mode="json"),
+        "checkpoint_event_prefix": read.checkpoint_event_prefix.model_dump(mode="json"),
+        "event_references": [item.model_dump(mode="json") for item in read.event_references],
+        "event_log_sha256": approval_value_hash(read.event_log),
+        "model_calls_sha256": read.model_calls_sha256,
+        "tool_jobs_sha256": read.tool_jobs_sha256,
+    }
+    legacy_hash = approval_value_hash({"schema_version": 1, **original_material})
+    legacy_artifact_hash = approval_value_hash({"schema_version": 1, **original_material,
+        "tool_artifacts_sha256": read.tool_artifacts_sha256})
+    current_hash = approval_value_hash({"schema_version": 2, **original_material,
+        "tool_artifacts_sha256": read.tool_artifacts_sha256})
+    assert pending_recovery_sha256(read, version=1) == legacy_hash
+    assert pending_recovery_sha256(read, version=2) == current_hash
+    for digest in (legacy_hash, legacy_artifact_hash):
+        link = SimpleNamespace(pending_sha256=digest, pending_sha256_version=None)
+        assert pending_recovery_sha256_matches(read, link, stage_schema_version=46)
+        assert not pending_recovery_sha256_matches(read, link, stage_schema_version=47)
+
+    link = SimpleNamespace(pending_sha256=current_hash, pending_sha256_version=2)
+    assert pending_recovery_sha256_matches(read, link, stage_schema_version=47)
+    assert not pending_recovery_sha256_matches(read, link, stage_schema_version=46)
 
 
 @pytest.mark.asyncio
@@ -90,3 +138,47 @@ async def test_pending_recovery_claim_rejects_artifact_content_drift_after_admis
     assert h.pending_requests == requests_before and h.effects == effects_before
     current = await h.jobs.list_artifacts(tool_job_id=source_job.id)
     assert current[0].metadata['__content_text'] == 'changed attachment bytes'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("ordinary_pending_message", ["inline_artifact"], indirect=True)
+@pytest.mark.parametrize("drift", ["content", "label", "metadata"])
+async def test_pending_recovery_admission_rejects_artifact_drift_before_successor(ordinary_pending_message, drift):
+    h = ordinary_pending_message
+    source_job = next(job for job in await h.jobs.list_jobs(h.session_id)
+        if job.turn_id == h.binding.turn_id and job.input_payload.get('value') == 'A')
+    assert source_job.output_payload['artifacts'][0]['content'] == 'original attachment bytes'
+    artifacts = await h.jobs.list_artifacts(tool_job_id=source_job.id)
+    assert len(artifacts) == 1
+    assert artifacts[0].metadata['__content_text'] == 'original attachment bytes'
+    assert artifacts[0].metadata['source_tag'] == 'pending-fixture'
+
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        if drift == 'content':
+            cur.execute(f"UPDATE {h.settings.database.postgres_tool_artifact_table} "
+                "SET content_text=%s WHERE id=%s AND storage_mode='inline_text'",
+                ('changed before admission', artifacts[0].id))
+        elif drift == 'label':
+            cur.execute(f"UPDATE {h.settings.database.postgres_tool_artifact_table} SET label=%s WHERE id=%s",
+                ('changed label', artifacts[0].id))
+        else:
+            cur.execute(f"UPDATE {h.settings.database.postgres_tool_artifact_table} "
+                "SET metadata=jsonb_set(metadata, '{source_tag}', to_jsonb(%s::text), true) WHERE id=%s",
+                ('changed metadata', artifacts[0].id))
+        assert cur.rowcount == 1
+
+    effects_before, requests_before = deepcopy(h.effects), deepcopy(h.pending_requests)
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
+        native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+    assert successor is None
+    assert not [task for task in await h.tasks.list_session(h.session_id) if task.operation == 'message_recover']
+    assert await h.tasks.get(h.owner.id) == h.expired
+    assert h.effects == effects_before and h.pending_requests == requests_before
+    current = await h.jobs.list_artifacts(tool_job_id=source_job.id)
+    if drift == 'content':
+        assert current[0].metadata['__content_text'] == 'changed before admission'
+    elif drift == 'label':
+        assert current[0].label == 'changed label'
+    else:
+        assert current[0].metadata['source_tag'] == 'changed metadata'

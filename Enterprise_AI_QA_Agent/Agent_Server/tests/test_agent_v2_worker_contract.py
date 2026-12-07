@@ -10,7 +10,7 @@ import pytest
 from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatcher
 from src.infrastructure.redis_task_queue import QueuedTask
 from src.schemas.agent_task import AgentTaskCommandV2
-from src.schemas.framework_message_stage import FrameworkMessageStage
+from src.schemas.framework_message_stage import FrameworkMessageRecoveryLink, FrameworkMessageStage
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.session import ChatMessage, MessageRole, SendMessageRequest
 from tests.test_agent_task_dispatch import harness
@@ -112,6 +112,17 @@ def stored_task(runtime_binding):
         attempt_id="attempt-1",
         worker_id="v2-worker",
     )
+
+
+def test_recovery_link_serializer_preserves_legacy_and_explicit_digest_versions():
+    identity = dict(task_id="next", predecessor_task_id="previous", predecessor_attempt_id="attempt",
+        predecessor_owner_epoch=1, budget_sha256="budget", admitted_at=datetime.now(timezone.utc),
+        resume_phase="native_continuing", pending_sha256="a" * 64, native_pending_proof={"proof": True})
+    legacy = FrameworkMessageRecoveryLink(**identity)
+    assert "pending_sha256_version" not in legacy.model_dump(mode="json")
+
+    current = FrameworkMessageRecoveryLink(**identity, pending_sha256_version=2)
+    assert current.model_dump(mode="json")["pending_sha256_version"] == 2
 
 
 @pytest.mark.asyncio
@@ -331,6 +342,30 @@ async def test_approval_preparation_format_is_checked_before_claim(operation, re
     else:
         await dispatcher.handle_v2(delivery, worker_id="v2-worker")
         assert tasks.claimed == ["v2-worker"] and executions == [task.id]
+
+
+@pytest.mark.asyncio
+async def test_stage47_native_continuation_is_deferred_by_v46_worker_before_claim():
+    selected = binding()
+    task = stored_task(selected)
+    task.operation = "message_recover"
+    task.reference_id = "origin-task"
+    tasks = _Tasks(task)
+
+    async def version(task_id, *, session_id):
+        assert task_id == task.id and session_id == task.session_id
+        return 47
+
+    tasks.get_framework_message_stage_version = version
+    dispatcher = AgentTaskDispatcher(_Settings(), tasks, None, None,
+        framework_capabilities=FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=46))
+    envelope = command(selected).model_copy(update={"operation": "message_recover", "reference_id": task.reference_id})
+    delivery = QueuedTask("message-1", envelope.model_dump(mode="json"))
+
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        await dispatcher.handle_v2(delivery, worker_id="legacy-v46-worker")
+
+    assert tasks.claimed == []
 
 
 @pytest.mark.asyncio

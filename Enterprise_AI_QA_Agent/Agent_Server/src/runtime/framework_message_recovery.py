@@ -157,7 +157,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             _reject("Ordinary native continuation has unresolved model attempts")
         proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
             execution_sha256=stage.execution_sha256, model_calls_sha256=pending_read.model_calls_sha256,
-            pending_sha256=pending_recovery_sha256(pending_read),
+            pending_sha256=pending_recovery_sha256(pending_read, version=2), pending_sha256_version=2,
             native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
     if stage.phase == "submitted":
         if snapshot.calls:
@@ -379,12 +379,12 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         if predecessor["operation"] != "message":
             _reject("Native continuation predecessor is not the original message")
         from src.runtime.framework_message_pending_reader import (
-            pending_recovery_sha256, read_pending_message_in_transaction,
+            pending_recovery_sha256_matches, read_pending_message_in_transaction,
         )
 
         pending_read = read_pending_message_in_transaction(cur, tasks, binding, predecessor["id"],
             link.native_pending_proof, allow_recovery_predecessor=True)
-        if pending_recovery_sha256(pending_read) != link.pending_sha256:
+        if not pending_recovery_sha256_matches(pending_read, link, stage_schema_version=stage.schema_version):
             _reject("Native pending source changed after successor admission")
     budget, proof = _recoverable(cur, tasks, session, binding, stage, origin,
         finalizing=link.resume_phase in {"finalizing", "pause_finalizing"}, pending_read=pending_read)
@@ -393,6 +393,11 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         proof["resume_phase"] = "settlement_only"
     elif link.resume_phase == "pause_finalizing":
         proof["resume_phase"] = "pause_finalizing"
+    if link.resume_phase == "native_continuing":
+        # The saved hash was checked against the exact format above. Retain its
+        # wire form while comparing the other frozen recovery facts.
+        proof["pending_sha256"] = link.pending_sha256
+        proof["pending_sha256_version"] = link.pending_sha256_version
     mismatches = [key for key, value in proof.items() if getattr(link, key) != value]
     if mismatches:
         logger.warning("framework_message_recovery_proof_drift", extra={
@@ -741,7 +746,7 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            required_version = (46 if proof["resume_phase"] == "native_continuing" else
+            required_version = (47 if proof["resume_phase"] == "native_continuing" else
                 34 if proof["resume_phase"] == "settlement_only" else
                 22 if proof["resume_phase"] == "settling" else
                 11 if proof["resume_phase"] == "finalizing" else

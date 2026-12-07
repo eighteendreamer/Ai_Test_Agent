@@ -310,6 +310,8 @@ def validate_message_stage(record):
             manifest = stage.source_manifest or {}
             if (stage.schema_version < 46 or stage.phase not in {"runtime_submitted", "projected"} or not all(assets)
                 or not link.pending_sha256 or link.result_reference is not None or link.result_sha256 is not None
+                or (stage.schema_version >= 47 and link.pending_sha256_version != 2)
+                or (stage.schema_version < 47 and link.pending_sha256_version is not None)
                 or link.source_sha256 != approval_value_hash(runtime_result_source(stage))
                 or link.execution_sha256 != stage.execution_sha256
                 or pending_proof.execution_authority is not False or pending_proof.checkpoint_namespace != ""):
@@ -324,7 +326,8 @@ def validate_message_stage(record):
                     or result.source_sha256 != link.source_sha256
                     or result.execution_sha256 != link.execution_sha256):
                     raise FrameworkMessageStageRecoveryRequired("Native continuation result differs from its admitted predecessor")
-        elif link.pending_sha256 is not None or link.native_pending_proof is not None:
+        elif (link.pending_sha256 is not None or link.pending_sha256_version is not None
+            or link.native_pending_proof is not None):
             raise FrameworkMessageStageRecoveryRequired("Non-native recovery cannot carry native pending authority")
         predecessor = link.task_id
         identities.add(link.task_id)

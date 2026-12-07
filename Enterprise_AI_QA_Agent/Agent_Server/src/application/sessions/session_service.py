@@ -284,13 +284,14 @@ class SessionService:
                                 and existing.recoveries[-1].resume_phase == "native_continuing"):
                                 native_pending_continuation = True
                                 from src.runtime.framework_message_pending_reader import (
-                                    pending_recovery_sha256, read_pending_message,
+                                    pending_recovery_sha256_matches, read_pending_message,
                                 )
 
                                 pending = await read_pending_message(self._agent_task_store, task.runtime_binding,
                                     existing.task_id, native_reader=self._runtime_service._deep_agent_bound_runtime_adapter.open_native_reader,
                                     allow_recovery_predecessor=True)
-                                if pending_recovery_sha256(pending) != existing.recoveries[-1].pending_sha256:
+                                if not pending_recovery_sha256_matches(pending, existing.recoveries[-1],
+                                    stage_schema_version=existing.schema_version):
                                     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
                                     raise FrameworkMessageStageRecoveryRequired("Native pending source changed after claim")

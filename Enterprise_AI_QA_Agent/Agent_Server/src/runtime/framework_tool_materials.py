@@ -21,6 +21,55 @@ def _require(condition, message):
         raise FrameworkMessageStageRecoveryRequired(message)
 
 
+def _require_artifacts_match_job_output(job, artifacts):
+    """Bind each stored artifact row to its original ToolJob output descriptor."""
+    raw_artifacts = job.output_payload.get("artifacts", [])
+    if not isinstance(raw_artifacts, list):
+        logger.warning("framework_tool_original_artifact_rejected", extra={
+            "tool_job_id": job.id, "reason": "descriptor_list_unsupported"})
+    _require(isinstance(raw_artifacts, list), "Controlled original ToolJob artifacts are unsupported")
+    descriptors = []
+    for item in raw_artifacts:
+        if not isinstance(item, dict):
+            logger.warning("framework_tool_original_artifact_rejected", extra={
+                "tool_job_id": job.id, "reason": "descriptor_unsupported"})
+        _require(isinstance(item, dict), "Controlled original ToolJob artifact descriptor is unsupported")
+        path = str(item.get("path") or "").strip()
+        content = str(item.get("content") or "")
+        if not path and not content:
+            continue
+        public_metadata = {key: value for key, value in item.items()
+            if key not in {"type", "label", "path", "content"} and not str(key).startswith("__")}
+        descriptors.append({"artifact_type": str(item.get("type") or "file"),
+            "label": item.get("label"), "path": path or "inline://artifact",
+            "content": content, "metadata": public_metadata})
+    if len(descriptors) != len(artifacts):
+        logger.warning("framework_tool_original_artifact_rejected", extra={
+            "tool_job_id": job.id, "reason": "descriptor_count_mismatch",
+            "descriptor_count": len(descriptors), "stored_count": len(artifacts)})
+    _require(len(descriptors) == len(artifacts),
+        "Controlled original ToolArtifact rows differ from their ToolJob output descriptors")
+
+    unmatched = list(descriptors)
+    for artifact in artifacts:
+        stored_metadata = {key: value for key, value in artifact.metadata.items()
+            if not str(key).startswith("__")}
+        match_index = next((index for index, item in enumerate(unmatched)
+            if item["artifact_type"] == artifact.artifact_type
+            and item["label"] == artifact.label
+            and item["path"] == artifact.path
+            and approval_value_hash(item["metadata"]) == approval_value_hash(stored_metadata)
+            and (not item["content"] or (artifact.metadata.get("__storage_mode") == "inline_text"
+                and artifact.metadata.get("__content_text") == item["content"]))), None)
+        if match_index is None:
+            logger.warning("framework_tool_original_artifact_rejected", extra={
+                "tool_job_id": job.id, "artifact_id": artifact.id, "reason": "descriptor_mismatch"})
+        _require(match_index is not None,
+            "Controlled original ToolArtifact identity, metadata, or inline content differs from its ToolJob output")
+        unmatched.pop(match_index)
+    _require(not unmatched, "Controlled original ToolJob has an artifact without a stored ToolArtifact row")
+
+
 def read_projected_job_outputs(cur, settings, jobs, *, include_artifact_digest=False):
     """Original artifacts and the existing enrichment rule on this connection."""
     from src.application.runtime.tool_runtime_service import ToolRuntimeService
@@ -35,6 +84,8 @@ def read_projected_job_outputs(cur, settings, jobs, *, include_artifact_digest=F
         _require(len(artifacts) == job.artifact_count and all((a.session_id, a.turn_id, a.tool_key)
             == (job.session_id, job.turn_id, job.tool_key) for a in artifacts),
             "Controlled original artifacts differ from their ToolJob")
+        if include_artifact_digest:
+            _require_artifacts_match_job_output(job, artifacts)
         outputs[job.id] = ToolRuntimeService.project_record_output(tool_key=job.tool_key,
             result=job.output_payload, session_id=job.session_id, artifacts=artifacts, metadata=job.metadata)
         if include_artifact_digest:

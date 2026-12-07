@@ -169,10 +169,9 @@ def read_pending_message_in_transaction(cur, tasks, binding, task_id, proof, *, 
         allow_recovery_predecessor=allow_recovery_predecessor)
 
 
-def pending_recovery_sha256(read):
-    """Digest every source family needed to admit the original pending graph."""
-    return approval_value_hash({
-        "schema_version": 1,
+def _pending_recovery_sha256(read, *, schema_version, include_artifact_digest):
+    value = {
+        "schema_version": schema_version,
         "scope": "settled_ordinary_graph_pending",
         "binding": read.source.binding.model_dump(mode="json"),
         "source": read.source.model_dump(mode="json"),
@@ -183,8 +182,35 @@ def pending_recovery_sha256(read):
         "event_log_sha256": approval_value_hash(read.event_log),
         "model_calls_sha256": read.model_calls_sha256,
         "tool_jobs_sha256": read.tool_jobs_sha256,
-        "tool_artifacts_sha256": read.tool_artifacts_sha256,
-    })
+    }
+    if include_artifact_digest:
+        value["tool_artifacts_sha256"] = read.tool_artifacts_sha256
+    return approval_value_hash(value)
+
+
+def pending_recovery_sha256(read, *, version=2):
+    """Digest each pending-material contract under its explicit format version."""
+    if type(version) is not int or version not in {1, 2}:
+        raise ValueError("Unsupported ordinary pending digest version")
+    return _pending_recovery_sha256(read, schema_version=version, include_artifact_digest=version >= 2)
+
+
+def _legacy_stage46_artifact_digest(read):
+    """Exact §1076 Stage46 wire form, which added artifacts before versioning the digest."""
+    return _pending_recovery_sha256(read, schema_version=1, include_artifact_digest=True)
+
+
+def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
+    """Verify explicit Stage47 contracts and the two historical unversioned Stage46 forms."""
+    if stage_schema_version >= 47:
+        return (link.pending_sha256_version == 2
+            and pending_recovery_sha256(read, version=2) == link.pending_sha256)
+    # Stage46 was committed once without the artifact digest (§1075) and once
+    # with it still labeled schema_version=1 (§1076). Neither wire form carried
+    # a digest-version field, so accept only an exact match to those records.
+    return (stage_schema_version == 46 and link.pending_sha256_version is None
+        and link.pending_sha256 in {pending_recovery_sha256(read, version=1),
+            _legacy_stage46_artifact_digest(read)})
 
 
 async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_recovery_predecessor=False):
