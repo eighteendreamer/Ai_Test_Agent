@@ -40891,3 +40891,13 @@ JUnit 位于 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-2026120
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.3/H12 | §1109 | 清单验证、摘要、保留审计和恢复消费共用原件 | 1 红，修复后 82＋14 通过 | 跨主机恢复与正式切换回滚 | 本节与源码同一提交，ID 见 Git 历史 |
+
+## 1110. v4 F §14.3/H12：修复制品通过严格预检及受限对象存储恢复（2026-12-08）
+
+复用 §1109 源码 `f1e7eb38583f900d5c26a527634274ffdfe9f0a1`、§591 的严格清单试验和原锁 wheel 缓存。归档 SHA256 `6f509edffa5222685474c6b5ab5c48884149ff4d48e0baeb8d3ce3ab04b07bc3`。在 `Agent_Server` 用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest 'tests/test_rustfs_installed_manifest.py::test_independent_retained_manifest_restores_pending_approval_with_scoped_objects[denied]' -q -rs --tb=short --basetemp=C:/qa-1110`。启用原离线安装、真实 CLI 和四存储开关，native 客户端用 bigdata-major，Redis 用回环 DB11。**1 passed／1171.13 秒，0 skip**，批准参数未运行。
+
+两套环境从原锁离线安装。独立 CLI 通过严格发布预检及保留审计，恢复 4 个原对象，原审批拒绝后正式结果保持 `blocked`，原 PG／MySQL 快照、Redis 原投递和重投断言均通过。结果报告记录 15 个独立进程。使用本机受控模型和受限 RustFS 身份。JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1110/strict.xml` SHA256 `4FD9363516D0DD06A5361198995C4E50F2FA1B042D5B082DE52ECDACCAD1820F`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.3/H12 | §1110 | 复用严格预检、保留审计、恢复 CLI 和独立正式 Worker | 修复制品拒绝参数 1 通过 | 批准参数、跨主机恢复及正式切换回滚 | 本节证据独立提交，ID 见 Git 历史 |
