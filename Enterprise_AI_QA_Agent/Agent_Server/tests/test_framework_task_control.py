@@ -186,7 +186,10 @@ def _run_framework_worker(
                 await pause()
             result = await execute_adapter(*args, **kwargs)
             if pause_at == "after_native_return":
+                import json
+
                 assert not result.interrupts
+                await redis.set(f"{prefix}:terminal-message-oracle", json.dumps(result.framework_messages))
                 await pause()
             if request_pause_inflight:
                 import json

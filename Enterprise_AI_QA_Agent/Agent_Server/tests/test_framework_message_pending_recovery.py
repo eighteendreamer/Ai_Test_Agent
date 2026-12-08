@@ -608,10 +608,13 @@ async def test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natura
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
-async def test_ordinary_recovery_does_not_replay_an_advanced_native_checkpoint(
+async def test_ordinary_recovery_finalizes_an_advanced_native_checkpoint_without_replay(
     ordinary_pending_message, root_budget_provider,
 ):
+    import json
+
     from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.framework_message_result_reader import read_completed_message
     from tests.framework_worker_diagnostics import framework_worker_process
     from tests.test_framework_task_control import wait_gate
 
@@ -623,6 +626,7 @@ async def test_ordinary_recovery_does_not_replay_an_advanced_native_checkpoint(
         stream=h.settings.orchestration.agent_task_v2_stream, group="control-v2", client=h.redis)
     await queue.connect()
     worker = None
+    finalizer = None
     try:
         successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=native_reader)
         assert successor is not None
@@ -670,21 +674,48 @@ async def test_ordinary_recovery_does_not_replay_an_advanced_native_checkpoint(
             assert cur.rowcount == 1
         terminal = await h.tasks.claim(successor.id, worker_id="advanced-native-observer", expected_binding=h.binding)
         assert terminal.status == "recovery_required" and terminal.attempt_no == 1
-        assert await h.tasks.ensure_framework_message_recovery(successor.id, native_reader=native_reader) is None
+        original = await read_completed_message(h.tasks, h.binding, successor.id, native_reader=native_reader)
+        assert original.source.task_id == successor.id and original.source.attempt_id == running.attempt_id
+        assert original.native_read.proof.checkpoint_id == advanced[-1]
+        oracle = json.loads(await h.redis.get(f"{h.prefix}:terminal-message-oracle"))
+        assert original.runtime_result.state["framework_messages"] == oracle
+        replacement = await h.tasks.ensure_framework_message_recovery(successor.id, native_reader=native_reader)
+        assert replacement is not None and replacement.parent_task_id == successor.id
+        sealed = h.pending_stages.get(h.owner.id, h.session_id)
+        assert sealed.recoveries[-1].resume_phase == "finalizing"
         assert await h.tasks.claim(successor.id, worker_id="late-duplicate", expected_binding=h.binding) == terminal
-        assert not [task for task in await h.tasks.list_session(h.session_id) if task.parent_task_id == successor.id]
+        assert not any(event.type == "turn.completed" and event.payload.get("turn_id") == h.binding.turn_id
+            for event in events)
+        # The killed process also holds the single agent slot in this fixture.
+        from tests.test_framework_partial_projection_recovery import reap_dead_worker_resources
+
+        await reap_dead_worker_resources(h)
+        assert await h.outbox.relay_once(queue) == 1
+        finalizer = multiprocessing.get_context("spawn").Process(
+            target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "none", "finalizing",
+                "inspect_value", True, transport, url, "advanced-native-finalizer"),
+        )
+        finalizer.start()
+        await asyncio.to_thread(finalizer.join, 90)
+        assert finalizer.exitcode == 0
+        completed = await h.tasks.get(replacement.id)
+        assert completed.status == "completed" and completed.result_status == "completed"
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        assert snapshot.graph_state["framework_messages"] == oracle
         assert await h.calls.snapshot(h.binding) == budget
         assert await h.jobs.list_jobs(h.session_id) == jobs
         assert checkpoint_ids() == advanced
         assert len(requests) == 2 and h.effects == h.pending_original_effects
         assert await h.redis.get(f"{h.prefix}:framework-effects") is None
-        assert not any(event.type == "turn.completed" and event.payload.get("turn_id") == h.binding.turn_id
-            for event in events + await h.store.list_events(h.session_id))
+        assert len([event for event in await h.store.list_events(h.session_id)
+            if event.type == "turn.completed" and event.payload.get("turn_id") == h.binding.turn_id]) == 1
     finally:
-        if worker is not None:
-            if worker.is_alive():
-                worker.terminate()
-            await asyncio.to_thread(worker.join, 10)
+        for process in (worker, finalizer):
+            if process is not None:
+                if process.is_alive():
+                    process.terminate()
+                await asyncio.to_thread(process.join, 10)
         await queue.close()
 
 

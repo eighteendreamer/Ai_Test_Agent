@@ -40659,3 +40659,17 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/H11、§15 | §1090 | 新增 adapter 返回后强杀场和夹具断点 | 目标 1 通过，跨层 43 通过、2 自然场筛除 | 验证已推进到合法终态的恢复任务能否从当前 producer 原件签发仅收尾后继，推进中与未知效果仍需独立契约；F 双制品、D/E 依赖及整体发布门开放 | 本节与测试同一提交，完整 ID 见 Git 历史 |
+
+## 1091. v4 A2-2/C、§10.1/H11：普通续跑到原生终态后仅收尾（2026-12-08）
+
+承接 §1090 的实际 Worker 强杀样本。首次红测在读取实际生产者的原生终态时发现 `checkpoint_event_prefix=None`（`terminal-red.xml`，1 failed／24.20s）。Runtime 续跑已使用冻结 GraphInput，但绑定持久事件记录器仍依赖临时状态。现在由该 GraphInput 的 `terminal_event_projection_version` 决定是否绑定，复用现有 Saver 前缀及确定性终态投影。严格读取当前生产者原件后，既有恢复准入签发 `finalizing` 后继。
+
+独立收尾 Worker 首次因被杀进程仍占用夹具唯一的 Agent 槽位而延后领取。诊断日志记录 `agent_task_waiting_resource`。单独使 Redis 键过期仍留下租约登记。改用 `test_framework_partial_projection_recovery.reap_dead_worker_resources`，在确认原进程已死后对 fixture 租约连同登记缩短期限并由既有 reaper 回收。本场显式制造失租。历史 JUnit `terminal-prefix.xml`、`finalizer.xml`、`finalizer-diagnostic.xml` 和 `finalizer-reaped.xml` 保留。
+
+`Agent_Server` 下使用 `E:/MiniConda3/envs/Agent/python.exe -m pytest -q --tb=short`，开启 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`。目标 `tests/test_framework_message_pending_recovery.py::test_ordinary_recovery_finalizes_an_advanced_native_checkpoint_without_replay` **1 passed／37.94s**。独立进程使用真实 PG、Redis、官方框架及本机合成模型。严格比较实际 adapter 返回和最终 snapshot 的完整 `framework_messages`，原模型账本、ToolJob 和 checkpoint 均不变，终态事件只有一条。
+
+消费者组运行 `tests/test_framework_message_pending_recovery.py tests/test_framework_task_control.py tests/test_framework_live_event_persistence.py tests/test_framework_message_result_reconstruction.py tests/test_framework_native_terminal.py tests/test_framework_delta_replay_order.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry'`，另开 `QA_RUN_LIVE_RUSTFS_TESTS=1`，**121 passed、2 deselected／266.28s，0 skip**。两项筛除为 §1088 的自然失租场，未在本节复跑。P0 精确审批样本 `tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]` **1 passed／52.28s**。证据位于 `C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261208-step1091\`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/C §10.1/H11、§15 | §1091 | Runtime 绑定冻结事件规则，独立 Worker 强杀及仅收尾回归，v4 §10.1 同步 | 独立收尾 1 通过，跨层 121 通过，P0 指定样本 1 通过 | 未完成终态的图推进、未知效果、跨主机及完整发布门仍开放 | 本节与代码和测试同一提交，完整 ID 见 Git 历史 |
