@@ -367,6 +367,9 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
             and pending_recovery_sha256(read, version=4) == link.pending_sha256)
     if getattr(read, "completed_model_call", None) is not None:
         return False
+    selected_source = getattr(link, "pending_source", None)
+    if selected_source is not None and (stage_schema_version < 53 or read.source != selected_source):
+        return False
     if stage_schema_version >= 48:
         return (link.pending_sha256_version == CURRENT_PENDING_RECOVERY_DIGEST_VERSION
             and pending_recovery_sha256(read, version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION) == link.pending_sha256)
@@ -388,16 +391,15 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
             allow_recovery_predecessor=allow_recovery_predecessor)
         original, source = before[:2]
         native = await _collect_pending_native(original, source, binding, native_reader)
-        if native.snapshot.next == ("model",):
-            prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
-            if prefix.task_id != source.task_id:
-                # Select the actual producer through the same task/stage
-                # lineage verifier; metadata alone grants no authority.
-                task_id = prefix.task_id
-                before = await asyncio.to_thread(_pending_originals, tasks, binding, task_id,
-                    allow_recovery_predecessor=allow_recovery_predecessor)
-                original, source = before[:2]
-                native = await _collect_pending_native(original, source, binding, native_reader)
+        prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
+        if prefix.task_id != source.task_id:
+            # Tools and model checkpoints share the same exact producer rule;
+            # the durable task/stage lineage must authenticate this identity.
+            task_id = prefix.task_id
+            before = await asyncio.to_thread(_pending_originals, tasks, binding, task_id,
+                allow_recovery_predecessor=allow_recovery_predecessor)
+            original, source = before[:2]
+            native = await _collect_pending_native(original, source, binding, native_reader)
         # Match the completed-message reader's boundary: disposing native I/O
         # can yield too. Recheck application originals only after that boundary.
         assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,

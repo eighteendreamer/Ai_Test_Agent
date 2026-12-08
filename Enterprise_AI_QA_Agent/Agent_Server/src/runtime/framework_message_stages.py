@@ -323,7 +323,11 @@ def validate_message_stage(record):
                     or source.task_id not in identities or pending_proof.next_nodes != ("model",)):
                     raise FrameworkMessageStageRecoveryRequired("Model continuation has no exact original producer")
             elif link.pending_source is not None:
-                raise FrameworkMessageStageRecoveryRequired("Legacy native continuation cannot select a new producer")
+                source = link.pending_source
+                if (stage.schema_version < 53 or link.pending_sha256_version != 3
+                    or source.binding.binding_id != stage.binding_id or source.task_id not in identities
+                    or pending_proof.next_nodes != ("tools",)):
+                    raise FrameworkMessageStageRecoveryRequired("Tools continuation has no exact original producer")
             if link.native_event_references is not None:
                 from src.runtime.framework_event_completion import RuntimeEventReference
 

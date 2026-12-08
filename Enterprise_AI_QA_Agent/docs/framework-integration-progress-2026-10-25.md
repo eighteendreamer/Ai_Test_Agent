@@ -41088,3 +41088,28 @@ Stage52仅接受精确单一root model pending、唯一新增completed响应、�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1120 | 共用工具/模型pending读者、Stage52原producer证明、签发/claim/Session/middleware零重发续图 | 红测1失败；扩展失败保留；回归194通过/4筛除；最终50通过/4筛除，四协议真实存储/独立Worker通过 | 更多图内崩溃位置、自然租约和完整v4环境/发布门；一次历史fixture清理失败残留未定位 | 本节与源码/测试同一提交，ID见Git历史 |
+
+## 1121. v4 C §10.1：恢复Worker产生新tools检查点后再次强杀（2026-12-09）
+
+§1120提交为`fd1f27016`。继续真实多轮：原A/B工具待办→恢复Worker完成A/B回放→第二次模型生成新的C调用并写tools检查点→C输出经真实`finish_output_processing`结算、原生工具结果尚未保存时停车强杀→新后继消费该精确检查点→只新增第三次正常模型请求。原两次模型不重发、C handler仅执行一次、三条ToolJob和完整原生消息前缀不变，失败task/attempt保持终态。
+
+参考位置→问题→采用：原`read_pending_tool_event_tail`把全Turn所有job/material当成一个未完成批次，§1118/§1116同类完整历史与pending尾部混用信号再次出现→按SDK当前tools task集合、最新AI源消息划定当前批次，历史完整ACK和所有ToolMessage/Job仍由原件读者核对；不放行当前批次重复/遗漏或漂移。原Stage52精确model生产者与`read_message_originals`谱系→新tools检查点也必须指向其实际生产者→tools/model共用同一来源选取与原件重读；只有当前已失租task确实生产新checkpoint才前移来源，否则重验上一份冻结pending摘要。新增Stage53只携带既有第3版tools摘要和显式`pending_source`，max52读者领取前延后，不新增调度层。另用真实负例发现选定历史producer时绕过stage owner谱系校验，合并为同一known-owner规则，不让精确来源成为绕行。
+
+所有测试在`Agent_Server`，固定`E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest`，启用PG/Redis/RustFS真实fixture，Redis为回环DB12；独立spawn Worker、本机HTTP供应商替身，无真实供应商调用。测试确认进程已死亡并核对attempt/worker后，仅退役其fixture自有无外部资源逻辑槽，不等同自然过期验收。原对象按upload journal限定地址逐个删除并核验不存在。
+
+TDD与历史失败按顺序保留：
+
+- 选择器`tests/test_framework_message_pending_recovery.py -k recovery_worker_new_settled_tools_checkpoint -q -rs --tb=short`，首个`red.xml` **1 setup error、49 deselected／9.47秒**，包装误以为基础provider一定有first_reply。随后`target.xml` **1 failed、49 deselected／56.89秒**，未到停车点；补诊断`gate.xml` **1 failed、49 deselected／56.99秒**，原Worker实际完成，2次请求、仅A/B两Job。查固定fixture真实使用`response_factory`且已观察输出经`finish_output_processing`，改为包装这两个既有入口，保持每次provider原身份。此前三场均未复现目标产品缺陷，不算红绿依据。
+- `original.xml` **1 failed、49 deselected／20.88秒**：真实新C tools检查点进入读者，拒绝`Ordinary pending callback is duplicated in its checkpoint prefix`，命中上述批次错位。按批次修复后`batch.xml` **1 failed、49 deselected／21.92秒**：新检查点已可只读核验，但后继仍返回None，命中来源固定在原message、拒绝实际producer的新checkpoint。接入Stage53及共用精确source后`successor.xml` **1 passed、49 deselected／39.00秒**。
+- 扩四协议、再次adopt失租、claim来源/摘要漂移、旧Stage52归档制品，`matrix.xml` **7 passed、1 failed、49 deselected／193.90秒**。每场另核对当前批次重复请求必拒绝，真实篡改历史prefix和当前C请求行均拒绝，随后finally还原自有行。唯一失败在Gemini原账本列表前两项比较；查询按`record.created_at,attempt_id`排序，不能凭下标确定原调用。改为按原attempt身份逐字段完整比较，并核对唯一新增记录属于本次后继且completed；未忽略字段、未修改时间/usage校验。本场没有同步时钟采样，不归因于某次跳变。
+- 新增`-k 'recovery_worker_new_settled_tools_checkpoint and stage-owner'`，`owner-red.xml` **1 failed、57 deselected／20.77秒**：篡改已签发stage的owner_attempt_id后竟然仍claim成功。将selected producer与历史来源合并进原known-owner谱系校验，保持原claim/attempt journal为权威。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1122/`。SHA256：red.xml=`18BC281FBCE9748552B500C6BBACDBD4249024418AE19A6B04E056A31ABFE533`；target.xml=`D21422AE88A8865042D4ADE3F9A91CA81946495D4C559C7088EC3102F2A2725D`；gate.xml=`DA0262F50D48936DBC3BAB09819011659EC06352DD172782BA396933E82D8C57`；original.xml=`E936465D91641BA15C4A6968EB57C33B83044DE25FB28C6925FF8344705F1B29`；batch.xml=`6DECCD06847B304592FE313021A06D3357D168AA6545AC2F62CCF1DAE9E31A34`；successor.xml=`03BB85DAF5D8748B3FCD0C9A9C5553A7049E8F5E35D9CBFCCF5AE5569E81AD68`；matrix.xml=`6827E226CADDA9DDFC11A188A8A9A5EDA68271B92BD23119DA2B5C9A367870D1`；owner-red.xml=`F902CC3EFF0B27903E8CA23535150587B630F1C64935B2889F3A376E707B1DE1`。
+
+最终实际命令：`tests/test_framework_message_pending_recovery.py tests/test_framework_message_pending_reader.py tests/test_framework_event_completion.py tests/test_framework_harness_settings.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry and not test_settled_ordinary_wait_recovers_in_a_fresh_worker' -q -rs --tb=short --basetemp=C:/qa-1122-regression`，**158 passed、4 deselected／631.91秒，0 skip**。四协议新tools检查点强杀续跑全部通过（Chat/Responses/Anthropic/Gemini分别23.988/25.786/21.987/22.396秒）；再次adopt失租、来源/摘要/阶段owner漂移拒绝、重复终态投递及实际归档Stage52制品在独立Worker零领取/零执行后由当前Worker续跑通过。原模型强杀四协议、原件读者、事件prefix和格式消费回归均通过。两项自然租约仍因共享时钟故障未验，另外两项旧工具待办制品场本轮未重复执行，不计通过。JUnit SHA256 `B3D0E98C0A5A7C645C459518302033F391ACDCBFA621048E9ADDF1BEC0D2BD3B`。
+
+源码AST、契约引用与限定diff检查通过，无额外依赖/lint升级，不宣称全项目测试通过。P0原messages顺序根因沿§1092续接，历史失败完整保留。没有拉镜像、修改共享服务或时钟、重启PG、真实付费调用或生产路由变更。剩余普通model尚未调用的安全边界、更多图/子图位置、自然租约、供应商质量、跨主机和正式切换回滚继续开放；历史fixture对象清理未定位项仍保留，整体目标未完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1 | §1121 | 当前tools批次回调校验、Stage53精确新producer、统一stage-owner谱系、真实新检查点强杀/再接管 | 两个目标产品红测及owner红测保留；最终158通过/4明确筛除，四协议与旧制品真实Worker通过 | 更多图内安全边界、自然短租约及完整v4环境/发布门 | 本节与源码/测试同一提交，ID见Git历史 |

@@ -611,7 +611,7 @@ def read_pending_tool_event_tail(cur, settings, binding, prefix, native, jobs, *
     duplicate, reordered, foreign, or unrelated turn events. This remains a
     source read and grants no continuation or execution authority.
     """
-    from langchain_core.messages import ToolMessage
+    from langchain_core.messages import AIMessage, ToolMessage
 
     from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
     from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
@@ -622,6 +622,11 @@ def read_pending_tool_event_tail(cur, settings, binding, prefix, native, jobs, *
     by_job = {item.id: item for item in jobs}
     messages = native.snapshot.values.get("messages", [])
     _require(isinstance(messages, list), "Ordinary pending native messages are unavailable for callback recovery")
+    pending_tasks = {task.id for task in native.snapshot.tasks}
+    pending_source_message = next((message for message in reversed(messages) if isinstance(message, AIMessage)), None)
+    _require(native.snapshot.next == ("tools",) and pending_tasks
+        and pending_source_message is not None and pending_source_message.id,
+        "Ordinary pending callback tail has no exact current tools batch")
     materials = []
     for message in messages:
         if (not isinstance(message, ToolMessage) or not isinstance(message.artifact, dict)
@@ -671,10 +676,18 @@ def read_pending_tool_event_tail(cur, settings, binding, prefix, native, jobs, *
             and position.thread_id == binding.thread_id and position.checkpoint_namespace == ""
             and position.tool_name == job.tool_key and framework_tool_call_id(binding, position) == job.call_id,
             "Ordinary pending request event differs from its original native ToolJob")
+        if position.graph_task_id not in pending_tasks:
+            continue
         add_expected("tool.execution_requested", call_id=job.call_id, tool_key=job.tool_key,
             trace_id=job.trace_id)
 
     for material in materials:
+        # Previous batches can have legitimate replay callbacks inside the
+        # authenticated ACK prefix. They are complete history, not outstanding
+        # callbacks of this native tools batch. The material reader still
+        # checks every historical ToolMessage against its original Job.
+        if material.source.source_message_id != pending_source_message.id:
+            continue
         record = material.record
         if record.job_id is None:
             source = material.source

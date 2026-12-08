@@ -164,7 +164,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             pending_sha256_version=digest_version,
             native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
         proof["native_event_references"] = [item.model_dump(mode="json") for item in pending_read.event_references]
-        if digest_version == 4:
+        if digest_version == 4 or pending_read.source.task_id != stage.task_id:
             proof["pending_source"] = pending_read.source
     if stage.phase == "submitted":
         if snapshot.calls:
@@ -490,8 +490,8 @@ class FrameworkMessageRecovery:
                     original = await read_pending_message(self._tasks, result.binding, result.task_id,
                         native_reader=native_reader, allow_recovery_predecessor=result.task_id != task_id)
                 except FrameworkMessageStageRecoveryRequired:
-                    # The ordinary pending reader admits only a settled root
-                    # tools batch. Preserve the established strict terminal
+                    # The pending reader admits explicit settled root tools
+                    # or model gaps. Preserve the established strict terminal
                     # reader for checkpoints that have already completed.
                     from src.runtime.framework_runtime_results import FrameworkRuntimeResults
 
@@ -722,9 +722,7 @@ class FrameworkMessageRecovery:
                     version = 4 if pending_read.completed_model_call is not None else CURRENT_PENDING_RECOVERY_DIGEST_VERSION
                     if pending_recovery_sha256(pending_read, version=version) != pending_recovery_sha256(original, version=version):
                         _reject("Ordinary pending source changed before recovery admission")
-                    if predecessor["operation"] == "message_recover" and (
-                        pending_read.completed_model_call is None
-                        or stage.recoveries[-1].pending_source == pending_read.source):
+                    if predecessor["operation"] == "message_recover" and pending_read.source.task_id != task_id:
                         from src.runtime.framework_message_pending_reader import pending_recovery_sha256_matches
 
                         if not pending_recovery_sha256_matches(pending_read, stage.recoveries[-1],
@@ -776,7 +774,9 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            required_version = (52 if proof.get("pending_sha256_version") == 4 else
+            required_version = (53 if proof.get("pending_source") is not None
+                and proof.get("pending_sha256_version") == 3 else
+                52 if proof.get("pending_sha256_version") == 4 else
                 51 if proof["resume_phase"] == "native_continuing" else
                 34 if proof["resume_phase"] == "settlement_only" else
                 22 if proof["resume_phase"] == "settling" else

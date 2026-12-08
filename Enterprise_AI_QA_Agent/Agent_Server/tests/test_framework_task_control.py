@@ -134,6 +134,17 @@ def _run_framework_worker(
             await wait_gate(redis, f"{prefix}:control:release",
                 60 if pause_at == "before_message_execution" else 25)
 
+        if pause_at == "after_safe_job_settlement":
+            finish_output_processing = h.jobs.finish_output_processing
+
+            async def settled_job_then_pause(*args, **kwargs):
+                result = await finish_output_processing(*args, **kwargs)
+                if result is not None and result.input_payload.get("value") == "C":
+                    await pause()
+                return result
+
+            h.jobs.finish_output_processing = settled_job_then_pause
+
         if pause_at == "after_model_settlement":
             if model_transport is None:
                 raise ValueError("Settled model gate requires an explicit local provider transport")

@@ -862,6 +862,227 @@ def ordinary_model_response_gate(monkeypatch):
     return entered, release
 
 
+@pytest.fixture
+def ordinary_followup_tool_provider(monkeypatch):
+    from tests import test_framework_chat_models as providers
+
+    provider = providers._provider
+    def followup(transport, **kwargs):
+        original_factory = kwargs.pop("response_factory", None)
+        if original_factory is None:
+            return provider(transport, **kwargs)
+        calls = 0
+        def response(body):
+            nonlocal calls
+            calls += 1
+            original = original_factory(body)
+            if calls == 2:
+                result = providers._tool_reply(transport, name="inspect_value", tool_calls=[
+                    ("followup-C", "inspect_value", {"value": "C"})])
+                if transport == "google_gemini_generate_content":
+                    result["responseId"] = original["responseId"]
+                else:
+                    result["id"] = original["id"]
+                return result
+            return original
+        return provider(transport, response_factory=response, **kwargs)
+    monkeypatch.setattr(providers, "_provider", followup)
+
+
+@LIVE_RUSTFS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
+@pytest.mark.parametrize("root_budget_provider,mode", [*((transport, "continue") for transport in TRANSPORTS),
+    *(("openai_chat_completions", mode) for mode in ("reclaim", "claim-source", "claim-proof", "stage-owner", "old-reader")),
+], indirect=["root_budget_provider"])
+async def test_recovery_worker_new_settled_tools_checkpoint_gets_an_exact_successor(
+    ordinary_followup_tool_provider, ordinary_pending_message, root_budget_provider, mode, tmp_path,
+):
+    import json
+    from dataclasses import fields
+    from datetime import datetime, timezone
+    from langchain_core.messages import messages_to_dict
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.resource_lease_manager import ResourceLease
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired, message_stage_table
+    from src.runtime.framework_event_completion import read_pending_tool_event_tail
+    from src.schemas.framework_model_call import model_evidence_prefix
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_approval_recovery import expire
+    from tests.test_framework_task_control import wait_gate
+
+    h = ordinary_pending_message
+    transport, (url, requests) = root_budget_provider
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:new-tools-checkpoint:v2"
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="control-v2", client=h.redis)
+    storage = ArtifactStorageService(h.settings)
+    await queue.connect()
+    worker = None
+    try:
+        successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+        assert successor is not None and await h.outbox.relay_once(queue) == 1
+        worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "after_safe_job_settlement", "settled-model-continue",
+                "inspect_value", True, transport, url, "new-tools-producer"))
+        worker.start()
+        try:
+            await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
+        except TimeoutError as exc:
+            task = await h.tasks.get(successor.id)
+            observed_jobs = await h.jobs.list_jobs(h.session_id)
+            exc.add_note(f"New-tools gate: task_status={task.status}, result_status={task.result_status}, "
+                f"error_code={task.error_code}, requests={len(requests)}, "
+                f"jobs={[(job.input_payload.get('value'), job.status.value) for job in observed_jobs]}")
+            raise
+        running = await h.tasks.get(successor.id)
+        assert running.status == "running" and len(requests) == 2
+        budget = await h.calls.snapshot(h.binding)
+        assert len(budget.calls) == 2 and all(call.phase == "completed" for call in budget.calls)
+        jobs = await h.jobs.list_jobs(h.session_id)
+        assert len(jobs) == 3 and all(job.status.value == "completed" for job in jobs)
+        assert await h.redis.get(f"{h.prefix}:framework-effects") == "1"
+        original = await read_pending_message(h.tasks, h.binding, successor.id, native_reader=reader)
+        assert original.source.task_id == running.id and original.native_read.snapshot.next == ("tools",)
+        assert original.native_read.proof.model_dump(mode="json") != h.pending_stages.get(
+            h.owner.id, h.session_id).recoveries[-1].native_pending_proof
+        prefix_messages = messages_to_dict(original.native_read.snapshot.values["messages"])
+        original_requests = deepcopy(requests)
+        c_job, = [job for job in jobs if job.input_payload["value"] == "C"]
+        c_request, = [event for event in original.event_log if event["type"] == "tool.execution_requested"
+            and event["payload"].get("call_id") == c_job.call_id]
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            with pytest.raises(FrameworkMessageStageRecoveryRequired, match="duplicated in its checkpoint prefix"):
+                read_pending_tool_event_tail(cur, h.settings, h.binding, original.checkpoint_event_prefix,
+                    original.native_read, jobs, prefix_event_log=[*original.event_log, deepcopy(c_request)])
+        # Both an earlier replay callback and the current batch's tail remain
+        # authenticated against their original rows, despite batch scoping.
+        for event_id in (original.checkpoint_event_prefix.events[-1].event_id, c_request["id"]):
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"SELECT payload FROM {h.settings.database.postgres_event_table} WHERE session_id=%s AND id=%s",
+                    (h.session_id, event_id))
+                saved_payload = cur.fetchone()["payload"]
+                cur.execute(f"UPDATE {h.settings.database.postgres_event_table} SET payload=payload || %s::jsonb "
+                    "WHERE session_id=%s AND id=%s", (json.dumps({"call_id": "foreign-call"}), h.session_id, event_id))
+                assert cur.rowcount == 1
+            try:
+                with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                    await read_pending_message(h.tasks, h.binding, successor.id, native_reader=reader)
+            finally:
+                with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                    cur.execute(f"UPDATE {h.settings.database.postgres_event_table} SET payload=%s::jsonb "
+                        "WHERE session_id=%s AND id=%s", (json.dumps(saved_payload), h.session_id, event_id))
+                    assert cur.rowcount == 1
+        worker.terminate()
+        await asyncio.to_thread(worker.join, 10)
+        assert worker.exitcode not in {None, 0}
+        lost = await expire(h, running)
+        slot = await h.resources.get(resource_type="agent", resource_id=running.resource_id)
+        if slot is not None:
+            assert slot["attempt_id"] == running.attempt_id and slot["worker_id"] == running.worker_id
+            material = {field.name: slot.get(field.name) for field in fields(ResourceLease)}
+            material["lease_expire_at"] = datetime.fromtimestamp(slot["lease_expire_at_ms"] / 1000, timezone.utc)
+            assert await h.resources.retire(ResourceLease(**material))
+        resumed = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+        assert resumed is not None, "An advanced settled tools checkpoint needs its own exact producer proof"
+        assert await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader) == resumed
+        stage = h.pending_stages.get(h.owner.id, h.session_id)
+        assert stage.schema_version == 53 and stage.recoveries[-1].pending_source == original.source
+        if mode in {"claim-source", "claim-proof", "stage-owner"}:
+            raw = stage.model_dump(mode="json")
+            if mode == "claim-source":
+                raw["recoveries"][-1]["pending_source"]["attempt_id"] = "foreign-attempt"
+            elif mode == "claim-proof":
+                raw["recoveries"][-1]["pending_sha256"] = "f" * 64
+            else:
+                raw["owner_attempt_id"] = "foreign-stage-owner"
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=%s::jsonb WHERE binding_id=%s",
+                    (json.dumps(raw), h.binding.binding_id))
+                assert cur.rowcount == 1
+            rejected = await h.tasks.claim(resumed.id, worker_id="advanced-source-drift", expected_binding=h.binding)
+            assert rejected.status == "recovery_required" and rejected.error_code == "framework_message_recovery_changed"
+            assert rejected.attempt_no == 0 and await h.calls.snapshot(h.binding) == budget
+            assert len(requests) == 2 and await h.jobs.list_jobs(h.session_id) == jobs
+            return
+        if mode == "reclaim":
+            assert await h.outbox.relay_once(queue) == 1
+            adopted = await h.tasks.claim(resumed.id, worker_id="new-tools-adopted-loss", expected_binding=h.binding)
+            await h.tasks.begin(adopted, resource_id="new-tools-adopted-loss", fencing_token=5)
+            await h.pending_stages.resume_native_continuing(adopted.runtime_owner, modes=h.sessions._mode_registry.list())
+            failed = await expire(h, adopted)
+            resumed = await h.tasks.ensure_framework_message_recovery(failed.id, native_reader=reader)
+            assert resumed is not None and h.pending_stages.get(h.owner.id, h.session_id).recoveries[-1].pending_source == original.source
+        assert await h.outbox.relay_once(queue) == 1
+        if mode == "old-reader":
+            from pathlib import Path
+            from src.runtime.framework_release_archive import archive_release, restore_release
+            from tests.test_framework_model_reader_admission import database_state
+            from tests.test_framework_release_workers import run_worker
+
+            release_store = tmp_path / "stage52-release"
+            reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], release_store,
+                revision="fd1f27016")
+            source = tmp_path / "stage52-source"
+            manifest = restore_release(release_store, reference, source)
+            assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == 52
+            assert manifest.environment["worker_capabilities"]["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
+            h.settings.deep_agents.enabled = h.settings.deep_agents.checkpoint_enabled = True
+            state_before_old, entries = database_state(h), await h.redis.xrange(queue.stream)
+            old = await run_worker(h, (release_store, {"old": (source, reference, manifest)}), "old",
+                consumer="stage52-tools-reader", group=queue.group)
+            assert old["processed"] == old["executions"] == 0 and old["seen"] == len(entries) == 2
+            assert old["reasons"] == ["framework_message_stage_unavailable"] * 2
+            assert database_state(h) == state_before_old and await h.redis.xrange(queue.stream) == entries
+            assert len(requests) == 2
+        worker.close()
+        worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "none", "settled-model-continue",
+                "inspect_value", True, transport, url, "new-tools-successor"))
+        worker.start()
+        await asyncio.to_thread(worker.join, 90)
+        assert worker.exitcode == 0
+        completed = await h.tasks.get(resumed.id)
+        assert completed.status == "completed" and completed.result_status == "completed", completed.error_code
+        assert await h.tasks.get(lost.id) == lost
+        assert await h.jobs.list_jobs(h.session_id) == jobs
+        assert await h.redis.get(f"{h.prefix}:framework-effects") == "1"
+        assert len(requests) == 3 and requests[:2] == original_requests
+        after = await h.calls.snapshot(h.binding)
+        assert len(after.calls) == 3
+        by_attempt = {call.intent.attempt_id: call for call in after.calls}
+        assert all(by_attempt.get(call.intent.attempt_id) == call for call in budget.calls)
+        added, = [call for call in after.calls if call.intent.attempt_id not in {
+            original_call.intent.attempt_id for original_call in budget.calls}]
+        assert added.phase == "completed" and added.owner_task_id == resumed.id
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        assert snapshot.stage == "completed"
+        assert snapshot.graph_state["framework_messages"][:len(prefix_messages)] == prefix_messages
+        assert len(snapshot.graph_state["tool_messages"]) == 3
+        assert not await queue.pending()
+        final_events = await h.store.list_events(h.session_id)
+        await run_delivery(h, resumed.id)
+        assert await h.tasks.get(resumed.id) == completed
+        assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+        assert await h.store.list_events(h.session_id) == final_events
+        assert len(requests) == 3 and await h.calls.snapshot(h.binding) == after
+    finally:
+        if worker is not None:
+            if worker.is_alive():
+                worker.terminate()
+            await asyncio.to_thread(worker.join, 10)
+            worker.close()
+        for upload in await h.calls.evidence_uploads(h.binding):
+            assert upload.target.storage_uri.startswith(f"rustfs://{h.settings.storage.rustfs_bucket}/"
+                f"{model_evidence_prefix(h.binding.binding_id, upload.intent.attempt_id, upload.upload_id)}/")
+            await storage.delete_object_uri(upload.target.storage_uri)
+            assert await storage.read_object_uri_if_exists(upload.target.storage_uri) is None
+        await storage.close()
+        await queue.close()
+
+
 @LIVE_RUSTFS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)

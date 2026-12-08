@@ -128,16 +128,15 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
     declaration = cur.fetchone()
     _require(declaration is not None or allow_unsealed, "Message result original event completion is missing")
     source_epoch = stage.owner_epoch
-    if selected_producer:
-        source_epoch = selected_source.owner_epoch
-    elif allow_recovery_predecessor and linked_predecessor and stage.schema_version >= 50:
+    if allow_recovery_predecessor and linked_predecessor and stage.schema_version >= 50:
         from src.runtime.postgres_runtime_owner import runtime_owner_table
 
         first = stage.recoveries[0]
         # The frozen checkpoint producer is independent of stage adoption.
         # Validate the adopted owner against its durable admission/runtime row;
         # the native reader below still verifies the original producer itself.
-        producer = (first.predecessor_attempt_id, first.predecessor_owner_epoch)
+        producer = ((selected_source.attempt_id, selected_source.owner_epoch) if selected_producer
+            else (first.predecessor_attempt_id, first.predecessor_owner_epoch))
         known_owners = {(link.predecessor_attempt_id, link.predecessor_owner_epoch)
             for link in stage.recoveries}
         cur.execute(f"SELECT task_id,attempt_id,owner_epoch FROM {runtime_owner_table(settings)} "
