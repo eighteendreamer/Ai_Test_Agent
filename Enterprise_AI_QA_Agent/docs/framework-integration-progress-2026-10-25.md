@@ -40729,3 +40729,15 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.2／§15 | §1096 | 现有回滚验收接入离线依赖夹具 | 本机回滚 1 通过，路由预检 32 通过 | 其余传输及决定矩阵、跨主机恢复、正式切换与回滚、D/E 发布门 | 本节与测试同一提交，ID 见 Git 历史 |
+
+## 1097. v4 F §14.2：补齐本机 API 回滚的协议与审批矩阵
+
+承接 §1096，复用同一离线安装夹具与 `bigdata-major`，使用 Redis DB13 与夹具独立命名空间。当前归档源码为 `90a82db108629d1d23413d7b4c60c76bae899220`，SHA256 `99edb7a8fff7396c3290d86fdf145a8c3e664623a50508d672ef5dd6bd78d51e`。§1096 以来未改生产源码。
+
+`Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_installed_current_approval.py -k 'not denied-openai_chat_completions' -v -rs --tb=short --basetemp=C:/qa-1097-rollback`，环境开关及 wheel 目录同 §1096。实际 **7 passed、1 deselected／2080.62s，0 skip**。四协议的批准分支全部通过，Responses、Anthropic Messages、Gemini 的拒绝分支通过。筛除的 Chat Completions 拒绝分支在 §1096 单跑通过。两次执行共同覆盖四协议乘两决定的八项本机矩阵。
+
+七场分别读回 `installed-current-approval-result.json`，并逐场复算重启前后 87 张表的快照哈希，全部一致。测试走真实本机 API、Worker 和 SDK，模型响应由 loopback 夹具提供。JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1097/rollback-matrix.xml` SHA256 为 `096A7A0BD5324741089B7FDDB909634634348106DA49F55ADC9F609191C6657E`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.2／§15 | §1097 | 复用现有回滚矩阵，源码与夹具均未改 | 新增七参数通过，§1096 另有一参数证据 | 跨主机恢复、正式切换回滚和 D/E 发布门待验 | 本节证据独立提交，ID 见 Git 历史 |
