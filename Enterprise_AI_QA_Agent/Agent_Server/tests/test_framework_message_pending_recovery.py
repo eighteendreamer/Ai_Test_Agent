@@ -156,6 +156,45 @@ async def test_pending_recovery_claim_rejects_artifact_content_drift_after_admis
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("ordinary_pending_message", ["rustfs_artifact"], indirect=True)
+async def test_pending_recovery_claim_rejects_rustfs_byte_drift_after_admission(ordinary_pending_message, monkeypatch):
+    h = ordinary_pending_message
+    from src.application.artifacts import artifact_storage_service
+
+    storage_type = artifact_storage_service.ArtifactStorageService
+
+    def fixture_storage(settings):
+        storage = storage_type(settings)
+        storage._rustfs_client = lambda: h.pending_rustfs_client
+        return storage
+
+    monkeypatch.setattr(artifact_storage_service, "ArtifactStorageService", fixture_storage)
+    original_task = await h.tasks.get(h.owner.id)
+    source_job = next(job for job in await h.jobs.list_jobs(h.session_id)
+        if job.turn_id == h.binding.turn_id and job.input_payload.get('value') == 'A')
+    descriptor = source_job.output_payload['artifacts'][0]
+    object_key = next(key for key in h.pending_rustfs_client.objects if key[1] == descriptor['object_name'])
+    original_bytes, content_type = h.pending_rustfs_client.objects[object_key]
+    assert original_bytes == b'original attachment bytes'
+
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
+        native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+    assert successor is not None and successor.operation == 'message_recover'
+    assert descriptor['sha256'] == hashlib.sha256(original_bytes).hexdigest()
+
+    h.pending_rustfs_client.objects[object_key] = (b'changed after admission', content_type)
+    requests_before, effects_before = deepcopy(h.pending_requests), deepcopy(h.effects)
+    rejected = await h.tasks.claim(successor.id, worker_id='rustfs-artifact-drift', expected_binding=h.binding)
+
+    assert rejected.status == 'recovery_required'
+    assert rejected.attempt_no == 0
+    assert await h.tasks.get(h.owner.id) == original_task
+    assert h.pending_requests == requests_before and h.effects == effects_before
+    assert h.pending_rustfs_client.objects[object_key][0] == b'changed after admission'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 @pytest.mark.parametrize("ordinary_pending_message", ["inline_artifact"], indirect=True)
 @pytest.mark.parametrize("drift", ["content", "label", "metadata"])
 async def test_pending_recovery_admission_rejects_artifact_drift_before_successor(ordinary_pending_message, drift):

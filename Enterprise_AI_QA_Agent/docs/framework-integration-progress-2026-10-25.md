@@ -40490,3 +40490,21 @@ P0差异根因仍以§54及§1030记录为准：固定Postgres saver按task path
 | P0；§8.3/§15；Delta次序为严格终态messages比较的前置 | §1080；历史失败见§1075 | 无产品代码改动；复跑审批恢复精确强杀参数及native terminal/Delta消费者 | 精确独立Worker参数1通过；native terminal/Delta包含在39通过中；官方conformance 2 setup errors，缺固定源码目录 | 官方conformance当前源码复验、完整审批恢复矩阵、独立Worker其它强杀/自然短lease窗口、原生全消息序列和全系统验收仍开放 | 本节文档提交，完整ID见Git历史 |
 
 P0当前状态是：§54已记录Delta顺序根因及代码修复，历史失败精确参数本次通过，相关严格终态消费者通过；固定官方conformance本次因源码输入缺失未运行成功，且其它恢复窗口仍未全部验收。此前“此精确样本仍被lease_missing截断”的描述已由本节更新，但不应外推为完整P0完成。整体goal、A1/A2/A3/B/C/D/E/F及发布门保持active；当前仍没有足够覆盖率或剩余工作拆解可给可信完成日期。
+
+## 1081. v4 C、§10.1/H11、§15：补验 RustFS 对象在恢复准入后漂移的 claim 拒绝（2026-12-08）
+
+承接§1079。代码已在Stage48 claim事务中核对RustFS当前对象摘要，但§1079新增负例只直接断言admission前漂移。此步仅补上“successor准入后、claim前对象字节变化”的数据库边界回归，没有额外改变生产代码；因此本步是对既有逻辑的缺口验收，不把已经存在的实现描述成新修复。
+
+新测试真实复用PostgreSQL/Redis恢复fixture与ToolJob/ToolArtifact记录，使用 fixture 的对象客户端保存原件；先通过正常reader/admission得到`message_recover` successor，再改写同URI对象内容并claim。当前结果是claim返回`recovery_required`、attempt仍为0、原owner任务不变，模型请求与领域副作用均未增加，对象改变留作被观察到的异常事实。上一节真实RustFS集成单例另外验证RustFS适配器的对象流读取、admission拒绝及fixture自有对象最终清理。
+
+| 命令／验证 | 结果 | 证据范围 |
+| --- | --- | --- |
+| 精确claim漂移用例 | **1 passed／14.46s** | 当前claim实现读取Stage48外部对象摘要并拒绝；既有PG/Redis fixture、fake对象流；无新服务/容器 |
+| 整个pending recovery模块，启用PG/Redis/RustFS现有配置 | **9 passed／33.98s，0 skip** | 包含真实RustFS admission漂移测试与claim后漂移测试；真实对象仅由集成fixture创建/修改/删除 |
+| compileall／限定diff check | 测试文件compileall成功；限定`git diff --check`退出0 | 无生产代码变更 |
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H11、§15；Stage48对象摘要claim复核 | §1081，承接§1079 | `test_framework_message_pending_recovery.py::test_pending_recovery_claim_rejects_rustfs_byte_drift_after_admission` | 目标1通过；模块9通过、0 skip；compileall与diff check通过 | 大对象/高延迟与事务锁持有压力、其它pending/并发/强杀；P0其它矩阵、A1/A2/A3/B/C/D/E/F完整与发布验收 | 本节与新增测试同一提交，ID见Git历史 |
+
+本步未改变§1080的P0状态或官方conformance缺源状态。全系统goal仍active。
