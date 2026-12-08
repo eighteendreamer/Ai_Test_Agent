@@ -376,13 +376,13 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         _reject("Message recovery execution owner changed")
     pending_read = None
     if link.resume_phase == "native_continuing":
-        if predecessor["operation"] != "message":
+        if predecessor["operation"] != "message" and stage.schema_version < 49:
             _reject("Native continuation predecessor is not the original message")
         from src.runtime.framework_message_pending_reader import (
             pending_recovery_sha256_matches, read_pending_message_in_transaction,
         )
 
-        pending_read = read_pending_message_in_transaction(cur, tasks, binding, predecessor["id"],
+        pending_read = read_pending_message_in_transaction(cur, tasks, binding, origin["id"],
             link.native_pending_proof, allow_recovery_predecessor=True,
             verify_external_objects=stage.schema_version >= 48)
         if not pending_recovery_sha256_matches(pending_read, link, stage_schema_version=stage.schema_version):
@@ -477,8 +477,8 @@ class FrameworkMessageRecovery:
                 from src.runtime.framework_message_pending_reader import read_pending_message
 
                 try:
-                    original = await read_pending_message(self._tasks, result.binding, task_id,
-                        native_reader=native_reader)
+                    original = await read_pending_message(self._tasks, result.binding, result.task_id,
+                        native_reader=native_reader, allow_recovery_predecessor=result.task_id != task_id)
                 except FrameworkMessageStageRecoveryRequired:
                     # The ordinary pending reader admits only a settled root
                     # tools batch. Preserve the established strict terminal
@@ -706,8 +706,8 @@ class FrameworkMessageRecovery:
                         pending_recovery_sha256, read_pending_message_in_transaction,
                     )
 
-                    pending_read = read_pending_message_in_transaction(cur, tasks, binding, task_id,
-                        original.native_read.proof)
+                    pending_read = read_pending_message_in_transaction(cur, tasks, binding, original.source.task_id,
+                        original.native_read.proof, allow_recovery_predecessor=original.source.task_id != task_id)
                     if pending_recovery_sha256(pending_read) != pending_recovery_sha256(original):
                         _reject("Ordinary pending source changed before recovery admission")
                 else:
@@ -718,6 +718,11 @@ class FrameworkMessageRecovery:
                 from src.runtime.framework_application_projection import COMMIT_KEY
 
                 if not {RESULT_KEY, COMMIT_KEY}.intersection(stage.source_manifest or {}):
+                    if (predecessor["operation"] == "message_recover" and stage.recoveries
+                        and stage.recoveries[-1].resume_phase == "native_continuing"):
+                        from src.runtime.framework_event_completion import original_checkpoint_source
+
+                        return original_checkpoint_source(cur, self._settings, binding, origin, stage.owner_epoch)
                     return RuntimeCheckpointSource(binding=binding, task_id=task_id,
                         attempt_id=predecessor["attempt_id"], owner_epoch=owner["owner_epoch"],
                         worker_id=owner["worker_id"])
@@ -753,6 +758,8 @@ class FrameworkMessageRecovery:
                 11 if proof["resume_phase"] == "finalizing" else
                 5 if stage.phase == "runtime_submitted" else
                 4 if stage.phase == "orchestrating" else 3)
+            if proof["resume_phase"] == "native_continuing" and predecessor["operation"] == "message_recover":
+                required_version = 49
             updated = validate_message_stage(stage.model_copy(update={"schema_version": max(stage.schema_version,
                 required_version),
                 "recoveries": [*stage.recoveries, link],

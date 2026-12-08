@@ -84,6 +84,18 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
     linked_predecessor = (allow_recovery_predecessor and recovery is not None
         and recovery.resume_phase == "native_continuing" and recovery.predecessor_task_id == task_id
         and recovery.predecessor_attempt_id == task["attempt_id"] and stage.current_task_id == recovery.task_id)
+    if (allow_recovery_predecessor and stage.schema_version >= 49 and task_id == stage.task_id
+        and stage.recoveries and stage.recoveries[0].predecessor_task_id == task_id
+        and stage.recoveries[0].predecessor_attempt_id == task["attempt_id"]):
+        first = stage.recoveries[0]
+        # A claimed successor may die before adopting/writing the graph. Its
+        # attempt is a recovery predecessor, never a new checkpoint producer.
+        linked_predecessor = all(link.resume_phase == "native_continuing"
+            and (link.native_pending_proof, link.pending_sha256, link.pending_sha256_version,
+                link.model_calls_sha256, link.source_sha256, link.execution_sha256)
+            == (first.native_pending_proof, first.pending_sha256, first.pending_sha256_version,
+                first.model_calls_sha256, first.source_sha256, first.execution_sha256)
+            for link in stage.recoveries)
     _require(stage.phase == "runtime_submitted" and RESULT_KEY not in manifest and COMMIT_KEY not in manifest
         and (stage.current_task_id == task_id or task["operation"] == "manual_resume" or linked_predecessor),
         "Message result reader requires its original unprojected asset gap")

@@ -382,6 +382,8 @@ resume receipt 与真实 `__resume__` 写入沿已有同连接协议验证。该
 | 工具／模型已发送、效果或响应未知 | 查询目标／供应商操作／Runner journal，或人工对账 | 不凭超时认定未发生、不盲目重试 |
 | 旧 owner 响应迟到 | 只保留非权威观察，由当前 owner 核验 | 旧 owner 不提交权威结果或覆盖 checkpoint |
 
+普通已结算工具待办的恢复还须区分 checkpoint 原生产者与当前执行者：恢复 successor 在 claim 后、图接管前失租时，保留原 task/attempt 终态，后继仍从原 message 的精确 checkpoint 来源读取；不能假定失租恢复 task 已生产新的 checkpoint。Stage49 支持仅限同一冻结 pending proof／摘要、尚未接管图的恢复链，准入、claim 与正常续跑共用原件读者，max48 Worker 在领取前延后。图已接管或链上原件漂移仍拒绝借用旧来源；该边界及自然过期强杀证据见实施记录§1087，不表示全部非审批图内恢复完成。
+
 A2-3 的结算协议补充如下，避免“只补 finish”在原任务已终态时变成重置记录：
 
 1. 原任务仍由合法 owner 持有且允许结算时，校验应用提交与 projected 引用，幂等完成原任务。

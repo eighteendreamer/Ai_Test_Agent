@@ -40578,3 +40578,34 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | C；§10.1/H07/H11、§15；同一恢复任务并发投递/claim | §1086，承接§1084/§1085 | `framework_worker_process`测试入口支持不同worker identity/gate；新增`test_concurrent_duplicate_ordinary_recovery_claim_is_deferred_then_acked` | 目标1通过；pending recovery + task-control模块29 passed、0 skip；P0精确审批Worker另1通过；compileall及限定diff check通过 | 不同pending形态、失败/未知效果及执行中强杀/自然短租约、重复admission和跨主机；A2/A3/B/C/D/E/F其余真实Runner/供应商/发布验收 | 本节与测试夹具提交，完整ID见Git历史 |
 
 该场证明一个普通root-tools successor在单机共享PG/Redis中的并发claim拒绝与后续ACK-only；不外推为跨主机/所有恢复操作并发验收，整体目标继续active。
+
+## 1087. v4 C、§10.1/H07/H11、§15：普通恢复 Worker 接管图前强杀、自然失租及后继恢复（2026-12-08）
+
+承接§1084–§1086。原独立Worker正例/并发/重复投递已验证，但未覆盖恢复任务自身在claim后、接管原图前被强杀。先补真实spawn/TerminateProcess样本，保留原message/ToolJob/模型账本，只等待既有配置的Turn 120秒和资源300秒租约自然过期；不renew(0)、不调TTL、不改共享服务时钟/配置。本次新增窗口发生在message_recover执行入口，原待办checkpoint仍由最初message生产；fixture最初message的失租沿既有expire助手准备，不将它混称自然失租。
+
+真实失败及根因：第一次运行 **1 failed／325.83s**，测试误拿`tasks.get()`只读记录当作claim返回的执行capability，heartbeat以`ValueError: Framework heartbeat requires a captured execution owner`拒绝，尚未到产品后继断言。移除无效capability调用，改用正式claim重复检查旧task终态不变；第二轮 **1 failed／325.93s**，真正产品红为`replacement is None`。沿`FrameworkMessageRecovery.ensure → read_pending_message → read_message_originals`查证：最近执行者是message_recover，但它在接管图前已死亡，pending checkpoint仍归原message；旧代码把两者当成同一个生产者，读取原件时attempt/阶段身份不符，且claim显式仅允许message作为native_continuing前驱。这是来源/执行谱系缺口，不是租约没过期或可忽略的messages差异。
+
+参考位置→问题→采用：①`original_checkpoint_source`及`read_message_originals`原生产者身份/原件事务→原checkpoint不能归属尚未接管图的新task→恢复签发、claim、Session继续统一读取原message；只有尚未adopt、stage仍属于原attempt的链可以继续。②原stage.recoveries有精确前驱task/attempt/epoch及独立pending proof→重复失租需保持恢复谱系，不重置旧终态→Stage49允许同一冻结pending proof/摘要/model/source/execution身份的native_continuing链，仍重读当前checkpoint、ToolJob/附件/预算；链上proof/hash漂移、已接管图的owner/attempt变化均拒绝沿旧来源继续。③既有Worker格式能力门→新行为不可被max48旧Worker误领→schema/capability max49同步，旧max48在claim前延后；Stage46–48读法与digest版本不改。原asset校验在新链上绑定最后一个native_continuing producer，历史恢复link仍保留，后续finalizer不能被冒充为结果生产者。
+
+验证与过程中实际失败均保留：
+
+| 验证 | 真实结果／证据范围 |
+| --- | --- |
+| 直接PG谱系正例 | 1 passed／16.76s；用既有expire助手隔离来源缺陷，第二后继恢复正常，不代表自然过期 |
+| 已adopt拒绝／链上hash和checkpoint漂移／旧Worker格式门 | 5 passed／18.26s；原件不符时零新attempt、无模型/工具调用 |
+| 两次错误的C盘根目录JUnit输出命令 | pytest结束写报告报PermissionError；消费者执行到末尾、自然强杀场有F标记但详细结果被报告异常遮蔽；不计绿，后改用用户目录专用证据路径 |
+| `natural-expiry-diagnostic.xml` | 1 failed／343.25s；产品已签发replacement，测试Worker固定`processed==1`断言失败。原RedisTaskWorker会同时reclaim旧PEL并consume新successor，需验证实际两条delivery |
+| `reclaim-diagnostic.xml` | 1 passed／25.81s；较短真实PG/Redis/冷Worker场证实同一pass处理旧终态ACK和新successor，准确processed=2、PEL=0，无工具重执；不是再跑长场猜测取绿 |
+| `natural-expiry-final.xml` | **1 passed／344.18s**；最终强杀→原120s/300s租约自然过期→旧task保持recovery_required且不可重领→不同task/attempt后继→新Worker ACK旧PEL并完成原图；再对两终态投递，ACK-only、模型总2次/无工具重执、A/B结果/messages完整 |
+| `consumers-final.xml` | **744 passed、1 deselected／269.32s**；完整pending recovery/recovery/result reconstruction/pending reader/stage/Worker/harness/task-control八模块，唯一deselect是已单跑的自然长场；0 skip/failure/error |
+| `p0-readers-worker.xml` | **40 passed／65.19s**；native terminal、Delta及原精确审批独立Worker强杀参数，未改messages比较 |
+
+正式命令均在`Agent_Server`用`E:/MiniConda3/envs/Agent/python.exe -m pytest`。自然场选择`tests/test_framework_message_pending_recovery.py::test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry`；消费者选择`tests/test_framework_message_pending_recovery.py tests/test_framework_message_recovery.py tests/test_framework_message_result_reconstruction.py tests/test_framework_message_pending_reader.py tests/test_framework_message_stages.py tests/test_agent_v2_worker_contract.py tests/test_framework_harness_settings.py tests/test_framework_task_control.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry'`。live开关`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，消费者另开`QA_RUN_LIVE_RUSTFS_TESTS=1`；无付费调用/镜像/容器/共享配置变更。测试Worker的过期cleanup目的stream也限定在fixture自有prefix，避免这条强杀验收向共享cleanup队列新增记录。
+
+证据目录`C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261208-step1087\`。实际解析JUnit核对tests/failure/error/skip：自然最终1/0/0/0、消费者744/0/0/0、P0组40/0/0/0。SHA256：自然最终`BF43D7C064691789FD6C03DAFE2AD7207B0B1F1A2080FF8EB6498AF9A4807606`；消费者`C535837F3B44769DAF428B678ECFD5B7123899491BCDDBBC9CE299EC32F34725`；P0组`FE4FAF7C5607D78F22E37809D07F89E93398DEC6F6256FF278680F5B4431A9CD`；保留的processed计数红场`2D4B63CB327CFED000994B72701DD4C4410B711D298FB4209101A9E6109332C4`。9个变更Python文件compileall及限定diff check通过，未运行Ruff/mypy。v4 §10.1同步本次来源与Stage49边界。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H07/H11、§15；普通恢复后继再次失租 | §1087，承接§1084–§1086 | recovery/result reader/stage/capability/schema；真实自然过期强杀、谱系正负例、v48旧Worker拒领与PEL诊断；同一原件/执行链 | 产品红None→最终自然场1绿；744绿/1单跑长场deselect；P0组40绿；9文件compileall/diff通过 | 已adopt图后的崩溃与其它pending、未知效果/模型物理attempt/短租约窗口；完整A2/A3/B/C/D/E/F、真实供应商/领域Runner/跨主机与发布验收 | 本节与代码、测试、v4契约同一提交，完整ID见Git历史 |
+
+本步仅关闭普通已结算root-tools恢复task接管图前强杀后再接管的单机证据；不宣称自然H07全部、已adopt图后的自动恢复或全系统完成。整体goal保持active，供应商质量门及其它阶段出口不缩小。

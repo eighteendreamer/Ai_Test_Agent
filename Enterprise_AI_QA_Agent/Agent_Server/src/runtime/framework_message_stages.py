@@ -323,7 +323,9 @@ def validate_message_stage(record):
                     result = FrameworkRuntimeResultAsset.model_validate(raw_result)
                 except (TypeError, ValueError) as exc:
                     raise FrameworkMessageStageRecoveryRequired("Native continuation result asset is unsupported") from exc
-                if (result.task_id != link.task_id or result.binding.binding_id != stage.binding_id
+                producer_task_id = (next(item.task_id for item in reversed(stage.recoveries)
+                    if item.resume_phase == "native_continuing") if stage.schema_version >= 49 else link.task_id)
+                if (result.task_id != producer_task_id or result.binding.binding_id != stage.binding_id
                     or result.source_sha256 != link.source_sha256
                     or result.execution_sha256 != link.execution_sha256):
                     raise FrameworkMessageStageRecoveryRequired("Native continuation result differs from its admitted predecessor")

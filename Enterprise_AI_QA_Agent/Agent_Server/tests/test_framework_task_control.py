@@ -72,7 +72,8 @@ def _run_framework_worker(
 
     async def run():
         redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis,
+            cleanup_stream=f"{prefix}:tasks:cleanup")
         await resources.connect()
         h = SimpleNamespace(settings=settings, effects=[], registry=ToolRegistry())
         h.store, tasks, sessions, dispatcher = build_services(settings, Runtime(), resources)
@@ -195,7 +196,7 @@ def _run_framework_worker(
             return result
 
         adapter.execute = counted_adapter
-        if recovery_mode is not None:
+        if recovery_mode is not None and recovery_mode != "execution-drain":
             def forbidden(*args, **kwargs):
                 raise AssertionError("Finalization-only Worker cannot rerun graph/model/tool/verification/orchestration")
 
@@ -290,15 +291,15 @@ def _run_framework_worker(
         try:
             worker = RedisTaskWorker(queue, consumer=worker_name,
                 handler=lambda delivery: dispatcher.handle_v2(delivery, worker_id=worker_name), block_ms=1,
-                batch_size=100 if recovery_mode in {"drain", "settle-drain"} else 1,
-                reclaim_idle_ms=1 if recovery_mode in {"drain", "settle-drain"} else 120000)
+                batch_size=100 if recovery_mode in {"drain", "settle-drain", "execution-drain"} else 1,
+                reclaim_idle_ms=1 if recovery_mode in {"drain", "settle-drain", "execution-drain"} else 120000)
             # Revocation fences the old attempt, so its delivery remains pending
             # (TaskDeferred). A later terminal redelivery will ACK without work.
             processed = await worker.run_once()
+            await redis.set(f"{prefix}:worker-processed:{worker_name}", processed)
             if recovery_mode == "duplicate":
-                await redis.set(f"{prefix}:worker-processed:{worker_name}", processed)
                 assert processed == 0, "A duplicate delivery must defer while another Worker owns the task"
-            elif recovery_mode in {"drain", "settle-drain"}:
+            elif recovery_mode in {"drain", "settle-drain", "execution-drain"}:
                 assert processed >= 1
             else:
                 assert processed == (0 if pause_at == "before_prepare" else 1)

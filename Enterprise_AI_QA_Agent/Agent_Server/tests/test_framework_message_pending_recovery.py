@@ -299,6 +299,232 @@ async def test_concurrent_duplicate_ordinary_recovery_claim_is_deferred_then_ack
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_native_pending_successor_lost_before_adoption_keeps_original_checkpoint_source(ordinary_pending_message):
+    from tests.test_framework_approval_recovery import expire
+
+    h = ordinary_pending_message
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+    claimed = await h.tasks.claim(successor.id, worker_id="preadoption-loss", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="preadoption-loss", fencing_token=4)
+    lost = await expire(h, claimed)
+    replacement = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+    assert replacement is not None and replacement.parent_task_id == lost.id
+    stage = h.pending_stages.get(h.owner.id, h.session_id)
+    assert stage.schema_version == 49 and len(stage.recoveries) == 2
+    assert stage.recoveries[0].native_pending_proof == stage.recoveries[1].native_pending_proof
+    assert stage.recoveries[0].pending_sha256 == stage.recoveries[1].pending_sha256
+    await run_delivery(h, replacement.id)
+    assert (await h.tasks.get(replacement.id)).status == "completed"
+    assert await h.tasks.get(lost.id) == lost
+    assert len(h.pending_requests) == 2 and h.effects == h.pending_original_effects
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_reclaimed_lost_delivery_and_new_native_successor_share_one_worker_pass(
+    ordinary_pending_message, root_budget_provider,
+):
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_approval_recovery import expire
+
+    h = ordinary_pending_message
+    transport, (url, requests) = root_budget_provider
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:native-reclaim:v2"
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="control-v2", client=h.redis)
+    await queue.connect()
+    process = None
+    try:
+        reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+        successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+        assert await h.outbox.relay_once(queue) == 1
+        deliveries = await queue.consume(consumer="lost-consumer", count=1, block_ms=1)
+        assert len(deliveries) == 1
+        claimed = await h.tasks.claim(successor.id, worker_id="lost-consumer", expected_binding=h.binding)
+        await h.tasks.begin(claimed, resource_id="lost-consumer", fencing_token=4)
+        lost = await expire(h, claimed)
+        replacement = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+        assert replacement is not None and await h.outbox.relay_once(queue) == 1
+        process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "none", "execution-drain",
+                "inspect_value", True, transport, url, "reclaim-and-continue"))
+        process.start()
+        await asyncio.to_thread(process.join, 90)
+        assert process.exitcode == 0
+        assert await h.redis.get(f"{h.prefix}:worker-processed:reclaim-and-continue") == "2"
+        assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 0
+        assert (await h.tasks.get(replacement.id)).status == "completed"
+        assert await h.tasks.get(lost.id) == lost
+        assert len(requests) == 2 and h.effects == h.pending_original_effects
+        assert await h.redis.get(f"{h.prefix}:framework-effects") is None
+    finally:
+        if process is not None:
+            if process.is_alive():
+                process.terminate()
+            await asyncio.to_thread(process.join, 10)
+        await queue.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_adopted_native_successor_cannot_reuse_unadopted_original_source(ordinary_pending_message):
+    from tests.test_framework_approval_recovery import expire
+
+    h = ordinary_pending_message
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+    claimed = await h.tasks.claim(successor.id, worker_id="adopted-loss", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="adopted-loss", fencing_token=4)
+    await h.pending_stages.resume_native_continuing(claimed.runtime_owner, modes=h.sessions._mode_registry.list())
+    lost = await expire(h, claimed)
+    assert await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader) is None
+    assert await h.tasks.get(lost.id) == lost
+    assert len(h.pending_requests) == 1 and h.effects == h.pending_original_effects
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("field", ["pending_sha256", "native_pending_proof"])
+async def test_repeated_native_pending_claim_rejects_checkpoint_lineage_drift(ordinary_pending_message, field):
+    import json
+
+    from src.runtime.framework_message_stages import message_stage_table
+    from tests.test_framework_approval_recovery import expire
+
+    h = ordinary_pending_message
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+    claimed = await h.tasks.claim(successor.id, worker_id="lineage-loss", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="lineage-loss", fencing_token=4)
+    await expire(h, claimed)
+    replacement = await h.tasks.ensure_framework_message_recovery(successor.id, native_reader=reader)
+    assert replacement is not None
+    raw = h.pending_stages.get(h.owner.id, h.session_id).model_dump(mode="json")
+    if field == "pending_sha256":
+        raw["recoveries"][0][field] = "0" * 64
+    else:
+        raw["recoveries"][0][field]["checkpoint_id"] = "foreign-checkpoint"
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=%s::jsonb WHERE task_id=%s",
+            (json.dumps(raw), h.owner.id))
+    rejected = await h.tasks.claim(replacement.id, worker_id="must-reject", expected_binding=h.binding)
+    assert rejected.status == "recovery_required" and rejected.attempt_no == 0
+    assert len(h.pending_requests) == 1 and h.effects == h.pending_original_effects
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry(
+    ordinary_pending_message, root_budget_provider,
+):
+    from time import monotonic
+
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_task_control import wait_gate
+
+    h = ordinary_pending_message
+    transport, (url, requests) = root_budget_provider
+    original_task = await h.tasks.get(h.owner.id)
+    original_jobs = deepcopy(h.pending_original_jobs)
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:ordinary-recovery-kill:v2"
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="control-v2", client=h.redis)
+    await queue.connect()
+    processes = []
+
+    def start_worker(worker_id, *, pause_at="none", recovery_mode=None):
+        worker = multiprocessing.get_context("spawn").Process(
+            target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, pause_at, recovery_mode,
+                "inspect_value", True, transport, url, worker_id),
+        )
+        processes.append(worker)
+        worker.start()
+        return worker
+
+    async def join_worker(worker):
+        await asyncio.to_thread(worker.join, 90)
+        assert worker.exitcode == 0, f"Recovery Worker did not finish: pid={worker.pid}, exitcode={worker.exitcode}"
+
+    try:
+        successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
+            native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+        assert successor is not None and successor.operation == "message_recover"
+        assert await h.outbox.relay_once(queue) == 1
+        killed = start_worker("ordinary-recovery-killed", pause_at="before_message_execution")
+        await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=killed)
+        running = await h.tasks.get(successor.id)
+        assert running.status == "running" and running.attempt_no == 1
+        assert len(requests) == 1
+        killed.terminate()
+        await asyncio.to_thread(killed.join, 10)
+        assert killed.exitcode is not None and killed.exitcode != 0
+
+        # Observe the original deadlines; do not renew(0), change TTL, or reset a task.
+        lease_key = h.resources._lease_key("agent", f"turn:{successor.id}")
+        deadline = monotonic() + max(h.settings.orchestration.turn_execution_lease_seconds,
+            h.settings.orchestration.resource_default_lease_seconds) + 30
+        while True:
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"SELECT (metadata->>'turn_lease_expires_at')::timestamptz <= clock_timestamp() AS expired "
+                    f"FROM {h.settings.database.postgres_session_table} WHERE id=%s", (h.session_id,))
+                session_expired = cur.fetchone()["expired"]
+            remaining_ms = await h.redis.pttl(lease_key)
+            if session_expired and remaining_ms == -2:
+                break
+            assert monotonic() < deadline, (
+                f"Killed Worker leases did not expire naturally: session_expired={session_expired}, "
+                f"resource_pttl_ms={remaining_ms}")
+            await asyncio.sleep(1)
+
+        terminal = await h.tasks.claim(successor.id, worker_id="natural-expiry-observer", expected_binding=h.binding)
+        assert terminal.status == "recovery_required" and terminal.attempt_no == 1
+        assert await h.tasks.claim(successor.id, worker_id="late-duplicate",
+            expected_binding=h.binding) == terminal
+        terminal = await h.tasks.get(successor.id)
+        replacement = await h.tasks.ensure_framework_message_recovery(successor.id,
+            native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+        assert replacement is not None and replacement.id != successor.id
+        assert replacement.parent_task_id == successor.id and replacement.reference_id == h.owner.id
+        assert await h.outbox.relay_once(queue) == 1
+        await join_worker(start_worker("ordinary-recovery-replacement", recovery_mode="execution-drain"))
+        assert await h.redis.get(f"{h.prefix}:worker-processed:ordinary-recovery-replacement") == "2"
+        assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 0
+        completed = await h.tasks.get(replacement.id)
+        assert completed.status == "completed" and completed.result_status == "completed"
+        assert await h.tasks.get(h.owner.id) == original_task
+        assert await h.tasks.get(successor.id) == terminal
+        assert [job.model_dump(mode="json") for job in await h.jobs.list_jobs(h.session_id)] == original_jobs
+        assert h.effects == h.pending_original_effects
+        assert await h.redis.get(f"{h.prefix}:framework-effects") is None
+        assert len(requests) == 2
+        budget = await h.calls.snapshot(h.binding)
+        assert len(budget.calls) == 2 and all(call.phase == "completed" for call in budget.calls)
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        assert snapshot.stage == "completed"
+        assert {record["input"]["value"] for record in snapshot.graph_state["tool_results"]} == {"A", "B"}
+        assert len(snapshot.graph_state["tool_messages"]) == 2
+        await queue.enqueue(outbox(h, successor.id)["payload"])
+        await queue.enqueue(outbox(h, replacement.id)["payload"])
+        await join_worker(start_worker("ordinary-recovery-killed-ack", recovery_mode="drain"))
+        assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 0
+        assert await h.tasks.get(successor.id) == terminal
+        assert await h.tasks.get(replacement.id) == completed
+        assert len(requests) == 2
+    finally:
+        await h.redis.rpush(f"{h.prefix}:control:release", "continue")
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+            await asyncio.to_thread(process.join, 10)
+        await queue.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 @pytest.mark.parametrize("ordinary_pending_message", ["inline_artifact"], indirect=True)
 async def test_pending_recovery_claim_rejects_artifact_content_drift_after_admission(ordinary_pending_message):
     h = ordinary_pending_message

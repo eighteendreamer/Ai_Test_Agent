@@ -347,7 +347,8 @@ async def test_approval_preparation_format_is_checked_before_claim(operation, re
 
 
 @pytest.mark.asyncio
-async def test_stage48_native_continuation_is_deferred_by_v47_worker_before_claim():
+@pytest.mark.parametrize("stage_version,reader_version", [(48, 47), (49, 48)])
+async def test_native_continuation_is_deferred_by_previous_worker_before_claim(stage_version, reader_version):
     selected = binding()
     task = stored_task(selected)
     task.operation = "message_recover"
@@ -356,11 +357,11 @@ async def test_stage48_native_continuation_is_deferred_by_v47_worker_before_clai
 
     async def version(task_id, *, session_id):
         assert task_id == task.id and session_id == task.session_id
-        return 48
+        return stage_version
 
     tasks.get_framework_message_stage_version = version
     dispatcher = AgentTaskDispatcher(_Settings(), tasks, None, None,
-        framework_capabilities=FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=47))
+        framework_capabilities=FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=reader_version))
     envelope = command(selected).model_copy(update={"operation": "message_recover", "reference_id": task.reference_id})
     delivery = QueuedTask("message-1", envelope.model_dump(mode="json"))
 
