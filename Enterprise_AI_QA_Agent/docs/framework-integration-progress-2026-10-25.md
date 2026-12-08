@@ -40637,3 +40637,13 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/H07/H11、§15 | §1088 | 阶段 owner／检查点生产者独立核验，Session/Runtime 复用原输入和事件，Stage50 与 Worker 门，强杀和漂移回归 | 两场真实自然失租通过，首次跨层 807 通过/1 失败/2 单跑，恢复模块复跑 27 通过，事件 28 通过 | 原生图已推进、未知外部效果、自然短租约与跨主机，D/E 的供应商与按模式验收，F 切换与回滚等 | 本节与代码和 v4 契约同一提交，完整 ID 见 Git 历史 |
+
+## 1089. v4 F、§14.1–14.2／§15：Stage50 后的制品与混合版本 Worker 回归（2026-12-08）
+
+基线 `790f0e142`。使用现有 bigdata-major PG/Redis 与独立子进程，复验历史制品延后领取、当前源码归档、Startup 和回滚预检。原四模块回归 **1 failed、33 passed／367.07s**。历史 reader 子进程在 `require_source` 遍历可变 `sys.modules` 时抛出 `RuntimeError`。该子进程同时记录 `redis_task_ownership_uncertain`，其是否与该次领取异常有关未查明。参考 `test_framework_installed_approval.py` 的模块路径检查，先取 `sys.modules.copy()`，再验证快照中全部 `src.*` 模块仍来自归档目录。原制品、领取和 ACK 断言均保留。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1–14.2／§15 | §1089 | `test_framework_release_workers.py` 的制品加载路径检查取稳定快照 | 历史制品 Worker 独立模块复跑 5 passed／93.33s；当前源码材料归档及绑定 4 passed、97 deselected／128.92s；单文件 compileall 和 diff check 通过 | 独立固定依赖安装、实际 Stage49/50 双制品恢复、完整备份及上线回滚演练仍待验收 | 本节与夹具修正同一提交，ID 见 Git 历史 |
+
+从 `Agent_Server` 用 `E:/MiniConda3/envs/Agent/python.exe -m pytest -q`，启用 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`。四模块为 `tests/test_framework_release_workers.py tests/test_framework_release_startup.py tests/test_framework_deployment_preflight.py tests/test_release_rollback_preflight.py`。重跑仅选择 `tests/test_framework_release_workers.py`。当前材料命令选 `tests/test_framework_release_binding.py -k 'archives_the_actual_stage_material_schemas or current_source_snapshot_resolves_a_pinned_binding or stale_material_definitions'`。报告位于 §1088 证据目录，依次是 `release-consumers.xml`、`release-workers-snapshot.xml`、`release-materials.xml`。三轮均无 skip，保留原失败和明确筛选范围。32/49/50 等具体格式能力依对应制品的清单与领取证据判定；这里的历史版本 Worker 测试复用原冻结历史提交。未执行跨主机、生产路由或真实数据库切换。

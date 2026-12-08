@@ -69,7 +69,7 @@ async def work():
     result = {"executions": 0, "seen": 0, "reasons": []}
 
     def require_source():
-        loaded = [pathlib.Path(module.__file__).resolve() for name, module in sys.modules.items()
+        loaded = [pathlib.Path(module.__file__).resolve() for name, module in sys.modules.copy().items()
             if name.startswith("src.") and getattr(module, "__file__", None)]
         assert loaded and all(path.is_relative_to(root) for path in loaded)
         result["source_modules_inside_release"] = True
