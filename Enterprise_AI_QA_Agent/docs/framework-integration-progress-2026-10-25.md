@@ -40835,3 +40835,15 @@ JUnit 根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-s
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/H11 | §1104 | pending reader 与准入复核，新增证明漂移回归 | 1 红→44 绿、2 筛除 | 其他可证明的非终态头、自然短租约、E3 模式和供应商、F 跨主机与正式切换 | 本节与源码同一提交，ID 见 Git 历史 |
+
+## 1105. v4 P0/H12、F §14.1：复核 §1104 后的制品与原生消息依赖（2026-12-08）
+
+在 `bb2644b1a4302baf2687d828013b714671c9b652` 复用 §1082 固定 Saver 源目录、既有历史源码归档及 bigdata-major。由 `Agent_Server` 设置 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=C:/qa-saver-conformance-20261208`，两个 Redis URL 均用回环 DB11。固定 Agent Python 执行 `-B -X utf8 -m pytest tests/test_framework_release_workers.py tests/test_framework_saver_conformance.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --basetemp=C:/qa-1105`。**46 passed、1 failed／185.33 秒，0 skip 或 deselect**。46 项包括历史制品 Worker 5、官方 Saver 2、Delta 顺序 7、原生终态 32。
+
+失败发生在审批强杀后替换 Worker 的 `processed` 断言，未走到 `messages` 比较。单独复验同审批节点，增加 `QA_FRAMEWORK_WORKER_DIAGNOSTICS=1` 并用 `--basetemp=C:/qa-1105-diagnostic`，**1 passed／66.31 秒**，严格原生消息断言保留。一次通过不能定位第一次的延后或领取原因，也不撤销原失败。两次均使用原租约参数。全审批矩阵和跨主机验收未在本节运行。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1105/`。`compatibility.xml` SHA256 `1367AC0870C476A71F3D9D43CB1E34454C05C17D9F740AD22ED04C6E702AD536`，`approval-diagnostic.xml` SHA256 `2AC62D2D836D4B44322E27A62B74CBFDE181024AE22DE5C6CA3FF8907D0B7165`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/H12、F §14.1 | §1105 | 复用固定 Saver、原生终态及历史归档 Worker | 46 通过、1 失败，失败节点诊断复验 1 通过 | 替换 Worker 间歇失败原因、自然租约、E3 与跨主机正式发布 | 本节证据独立提交，ID 见 Git 历史 |
