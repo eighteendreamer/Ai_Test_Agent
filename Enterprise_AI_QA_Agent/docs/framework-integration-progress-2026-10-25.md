@@ -41113,3 +41113,23 @@ TDD与历史失败按顺序保留：
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1 | §1121 | 当前tools批次回调校验、Stage53精确新producer、统一stage-owner谱系、真实新检查点强杀/再接管 | 两个目标产品红测及owner红测保留；最终158通过/4明确筛除，四协议与旧制品真实Worker通过 | 更多图内安全边界、自然短租约及完整v4环境/发布门 | 本节与源码/测试同一提交，ID见Git历史 |
+
+## 1122. v4 C §6.2/§10.1：显式未发送图调用消费原预算槽（2026-12-09）
+
+§1121已提交`1087dab5d`。本步先补ready图调用的策略/middleware显式端口，尚未扩展pending后继准入。参考位置→问题→采用：`PostgresFrameworkModelCalls.transfer_ready`、原DTO在orchestrating阶段的显式转移与预算转移测试→图模型策略只能默认拒绝旧owner位置，无法显式消费未发送证明→复用原transfer_ready，保持同一attempt、请求对象及预算槽，随后进入原`_invoke_intent/_start_intent`唯一发送链；§1117 completed读取的`_graph_intent`和原对象精确比较→避免ready端口再造一套请求契约→提取共用`_require_graph_original`，沿原冻结预算估计器核对位置、模型配置、所有参数和完整消息，再读取原请求对象逐字节比对。
+
+显式ready调用先核对当前owner/截止与严格未发送证明；跨owner沿原转移接口保留持久谱系，同owner核对原记录且不伪造转移。正常start再次核对发送许可、预算及owner，不在端口内直接发HTTP。completed与ready不能同时选取；默认调用不隐式转移。middleware共用“先消费选定位置，再允许新位置”的规则。`invoking/unknown`、缺请求资产、参数/位置漂移、读取期间owner或账本变化均在HTTP前拒绝。此行为不证明图ready待办签发、claim、冷Worker及再次转移已闭合，仍待下一子步；也不覆盖原请求尚未保存的窗口。
+
+TDD：固定Python `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest`，启用真实PG/Redis（回环DB12），本机HTTP供应商替身与对象存储替身。fixture先走真实策略保存请求，在账本start签发发送权之前停车，无HTTP、ready记录/原对象存在，再沿现有replacement取得真实新owner。
+
+- `tests/test_framework_model_result_import.py -k 'explicit_unsent_graph_selection and openai_chat_completions' -q -rs --tb=short --basetemp=C:/qa-1123-red`：**1 failed、68 deselected／10.55秒**，目标缺口为middleware不接受`ready_call`。
+- 实现后四协议`selection.xml`：**3 passed、1 failed、65 deselected／12.68秒**，Responses返回原生text block，测试误按字符串比较。改为SDK文本断言及从真实已保存响应对象解码后与返回的完整ModelResponse比较，不忽略messages/usage。
+- `tests/test_framework_model_result_import.py -k explicit_unsent_graph -q -rs --tb=short --basetemp=C:/qa-1123-contracts`：**13 passed、65 deselected／17.45秒，0 skip**。四协议各一次物理HTTP，同attempt/request/created_at、原预算policy及1个槽不变；重复调用和旧owner拒绝。同owner无转移。八项请求/状态/异步漂移负例零HTTP/零转移。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1123/`。red.xml SHA256 `DD1EB4A3158D32E347161506272A102F0637BF4F59A720BF2BE585080BC32DF9`；selection.xml `FD266B424A95B5F61925DCC14DE0083DB2C3E02A0C78B5726BC102CE441F1924`；contracts.xml `AD7493DC83E61A7B7ED20AF37C6A6072B3B1DD462E29EE73AA62D16C55923E09`。
+
+最终命令 `tests/test_framework_model_result_import.py tests/test_framework_model_policy.py tests/test_framework_model_evidence.py tests/test_framework_model_dto.py tests/test_framework_model_reservation_transfer.py tests/test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget -q -rs --tb=short --basetemp=C:/qa-1123-regression`，**192 passed／186.75秒，0 failure/skip/deselect**。覆盖原completed/DTO/结构化输出、模型策略、证据、真实预算转移及四协议审批批准/拒绝消费，不代表真实供应商或新端口的独立Worker验收。regression.xml SHA256 `A8B1C2DB7A9E19EF91A96E9B73ADAA7E8B87ACAFFD19AB0737AC6844B51EEDD7`。源码AST、契约引用及限定diff检查通过。沿用bigdata-major，不拉镜像、不改共享服务/时钟、不真实供应商调用。P0原messages根因与历史失败保持原记录；ready待办后继准入/冷续图、自然租约及完整v4环境发布门仍开放。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1122 | 显式ready_call策略/middleware、共用原请求验证、原预算槽唯一发送 | 目标红测保留；13项定向通过；192项回归通过，无跳过/筛除 | ready图待办签发/claim/冷Worker及更多恢复边界；原完整v4环境门 | 本节与源码/测试同一提交，ID见Git历史 |

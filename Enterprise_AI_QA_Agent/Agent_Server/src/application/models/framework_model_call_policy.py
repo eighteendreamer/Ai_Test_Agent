@@ -252,13 +252,38 @@ class FrameworkModelCallPolicy:
 
     async def invoke(self, *, owner, model, model_key: str, execution_info, branch_name: str | None,
                      purpose: str, messages: list, tools: list, options: dict,
-                     send: Callable[[], Awaitable[Any]], completed_response=None) -> Any:
+                     send: Callable[[], Awaitable[Any]], completed_response=None, ready_call=None) -> Any:
         """Reserve, commit intent, send once, then settle or retain uncertainty.
 
         No upstream counterpart (checked: LangChain model wrap hooks,
         ModelCallLimitMiddleware 1.4.6, PostgresDocumentImpactCalls): graph
         middleware does not own this application's root budget or lease.
         """
+        if ready_call is not None and completed_response is not None:
+            raise ValueError("A model call cannot select both an unsent reservation and a completed response")
+        if ready_call is not None:
+            try:
+                await self._calls.execution_deadline(owner, before_execution=True)
+                self._calls._require_unsent_reservation(ready_call)
+                intent, envelope, model_visible_input_tokens = await self._require_graph_original(
+                    owner=owner, expected=ready_call, model=model, model_key=model_key,
+                    execution_info=execution_info, branch_name=branch_name, purpose=purpose,
+                    messages=messages, tools=tools, options=options)
+                current = (owner.task_id, owner.attempt_id, owner.owner_epoch)
+                previous = (ready_call.owner_task_id, ready_call.owner_attempt_id, ready_call.owner_epoch)
+                if current != previous:
+                    await self._calls.transfer_ready(owner, expected=ready_call)
+                else:
+                    snapshot = await self._calls.snapshot(owner.binding)
+                    if ready_call not in snapshot.calls:
+                        raise FrameworkModelRecoveryRequired("reservation_predecessor_changed", ready_call)
+            except Exception as exc:
+                logger.warning("framework_model_ready_graph_rejected", extra={
+                    "binding_id": owner.binding.binding_id, "model_attempt_id": ready_call.intent.attempt_id,
+                    "error_type": type(exc).__name__})
+                raise
+            return await self._invoke_intent(owner=owner, intent=intent, send=send, usage_reader=model_usage,
+                envelope=envelope, response_kind="langchain_messages", model_visible_input_tokens=model_visible_input_tokens)
         if completed_response is not None:
             result = await self.restore_completed_graph(owner=owner, expected=completed_response,
                 model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
@@ -331,18 +356,8 @@ class FrameworkModelCallPolicy:
             raise
 
     async def _restore_completed_graph(self, *, owner, expected, **arguments):
-        if self._evidence is None:
-            raise ValueError("Completed graph import requires its original evidence store")
         expected = await self._calls.verify_completed(owner, expected=expected)
-        intent, envelope, model_visible_input_tokens = self._graph_intent(owner=owner, **arguments)
-        budget = await self._calls.snapshot(owner.binding)
-        if budget.policy.graph_input_reservation_version == 2:
-            intent = intent.model_copy(update={"reserved_input_tokens": model_visible_input_tokens})
-        if (intent.model_dump(exclude={"attempt_id"}) != expected.intent.model_dump(exclude={"attempt_id"})
-            or expected.request is None or expected.request.sha256 != intent.request_sha256):
-            raise ValueError("Completed graph import differs from its frozen request")
-        if canonical_model_input(await self._evidence.read(expected.request)) != envelope:
-            raise ValueError("Completed graph request asset differs from its frozen input")
+        await self._require_graph_original(owner=owner, expected=expected, **arguments)
         selected = next(item for item in expected.response_observations
             if item.observation_id == expected.settled_response_id)
         if selected.response_kind != "langchain_messages":
@@ -354,6 +369,21 @@ class FrameworkModelCallPolicy:
             "binding_id": owner.binding.binding_id, "model_attempt_id": expected.intent.attempt_id,
             "purpose": expected.intent.purpose, "settled_response_id": expected.settled_response_id})
         return result
+
+    async def _require_graph_original(self, *, owner, expected, **arguments):
+        """One frozen request rule for completed reads and explicit unsent sends."""
+        if self._evidence is None:
+            raise ValueError("Graph model selection requires its original evidence store")
+        intent, envelope, model_visible_input_tokens = self._graph_intent(owner=owner, **arguments)
+        budget = await self._calls.snapshot(owner.binding)
+        if budget.policy.graph_input_reservation_version == 2:
+            intent = intent.model_copy(update={"reserved_input_tokens": model_visible_input_tokens})
+        if (intent.model_dump(exclude={"attempt_id"}) != expected.intent.model_dump(exclude={"attempt_id"})
+            or expected.request is None or expected.request.sha256 != intent.request_sha256):
+            raise ValueError("Completed graph import differs from its frozen request")
+        if canonical_model_input(await self._evidence.read(expected.request)) != envelope:
+            raise ValueError("Completed graph request asset differs from its frozen input")
+        return intent, envelope, model_visible_input_tokens
 
     async def invoke_dto(self, *, owner, config: ModelConfigRecord, request: ModelInvocationRequest,
                          options: dict, send: Callable[[], Awaitable[Any]], purpose: str = "agent",

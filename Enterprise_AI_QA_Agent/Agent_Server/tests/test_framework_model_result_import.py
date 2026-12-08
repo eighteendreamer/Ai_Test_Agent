@@ -48,6 +48,151 @@ def invocation_options(h):
 
 
 @asynccontextmanager
+async def unsent_graph_call(harness, monkeypatch, transport, *, replace_owner=True):
+    from types import SimpleNamespace
+    from langchain.agents.middleware.types import ModelRequest, ModelResponse
+    from langchain_core.messages import HumanMessage
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+    from tests.test_framework_model_reservation_transfer import replacement
+
+    with _provider(transport) as (url, requests):
+        async with governed(harness, _config(transport, url), begin_execution=False) as h:
+            wire_evidence(h, monkeypatch)
+            model = await h.models.resolve_langchain_chat_model(h.request.model_key)
+            request = ModelRequest(model=model, messages=[HumanMessage(content="original unsent request")], tools=[],
+                runtime=SimpleNamespace(execution_info=SimpleNamespace(thread_id=h.binding.thread_id,
+                    task_id="unsent-model-task", checkpoint_ns="model:unsent-model-task")))
+            async def send(selected):
+                return ModelResponse(result=[await selected.model.ainvoke(selected.messages)])
+            async def stop_before_send(*args, **kwargs):
+                raise RuntimeError("fixture stopped before send permission")
+            with monkeypatch.context() as gate:
+                gate.setattr(h.calls, "start", stop_before_send)
+                middleware = FrameworkModelCallMiddleware(policy=h.policy, owner=h.owner.runtime_owner,
+                    model_key=h.request.model_key)
+                with pytest.raises(RuntimeError, match="before send permission"):
+                    await middleware.awrap_model_call(request, send)
+            before = await h.calls.snapshot(h.binding)
+            call, = before.calls
+            assert call.phase == "ready" and call.started_at is None and call.request is not None
+            assert not requests and not call.response_observations and not call.wire_observations
+            original_owner = h.owner
+            current = await replacement(h, original_owner) if replace_owner else original_owner
+            if not replace_owner:
+                await h.tasks.begin(current, resource_id="unsent-original", fencing_token=1)
+            yield h, request, send, before, call, requests, original_owner, current
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_explicit_unsent_graph_selection_transfers_one_slot_then_sends_once(harness, monkeypatch, transport):
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+    from src.runtime.postgres_framework_model_calls import FrameworkModelRecoveryRequired
+    from src.runtime.store import ContinuationLeaseLostError
+
+    async with unsent_graph_call(harness, monkeypatch, transport) as (
+        h, request, send, before, call, requests, old, current,
+    ):
+        implicit = FrameworkModelCallMiddleware(policy=h.policy, owner=current.runtime_owner,
+            model_key=h.request.model_key)
+        with pytest.raises(FrameworkModelRecoveryRequired, match="position_owned_by_prior_attempt"):
+            await implicit.awrap_model_call(request, send)
+        assert not requests and await h.calls.snapshot(h.binding) == before
+        selected = FrameworkModelCallMiddleware(policy=h.policy, owner=current.runtime_owner,
+            model_key=h.request.model_key, ready_call=call)
+        result = await selected.awrap_model_call(request, send)
+        assert result.result[0].text == "fixture answer" and len(requests) == 1
+        after = await h.calls.snapshot(h.binding)
+        settled, = after.calls
+        assert settled.intent == call.intent and settled.request == call.request and settled.created_at == call.created_at
+        assert settled.phase == "completed" and settled.owner_attempt_id == current.attempt_id
+        assert after.policy == before.policy and after.reserved_calls == before.reserved_calls == 1
+        assert len(settled.reservation_transfers) == 1
+        from src.application.models.framework_model_call_policy import decode_completed_graph_response
+
+        observation = next(item for item in settled.response_observations if item.observation_id == settled.settled_response_id)
+        original_response = await h.evidence.read_response(h.binding, settled.intent, observation.response)
+        assert decode_completed_graph_response(original_response, settled.usage) == result
+        with pytest.raises(FrameworkModelRecoveryRequired, match="position_already_started"):
+            await selected.awrap_model_call(request, send)
+        stale = FrameworkModelCallMiddleware(policy=h.policy, owner=old.runtime_owner,
+            model_key=h.request.model_key, ready_call=call)
+        with pytest.raises(ContinuationLeaseLostError):
+            await stale.awrap_model_call(request, send)
+        assert len(requests) == 1 and await h.calls.snapshot(h.binding) == after
+
+
+@pytest.mark.asyncio
+async def test_explicit_unsent_graph_same_owner_uses_original_reservation_without_transfer(harness, monkeypatch):
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+
+    async with unsent_graph_call(harness, monkeypatch, "openai_chat_completions", replace_owner=False) as (
+        h, request, send, before, call, requests, old, current,
+    ):
+        selected = FrameworkModelCallMiddleware(policy=h.policy, owner=current.runtime_owner,
+            model_key=h.request.model_key, ready_call=call)
+        await selected.awrap_model_call(request, send)
+        after = await h.calls.snapshot(h.binding)
+        saved, = after.calls
+        assert len(requests) == 1 and saved.intent == call.intent and not saved.reservation_transfers
+        assert saved.owner_attempt_id == old.attempt_id and after.reserved_calls == before.reserved_calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", ["messages", "options", "position", "missing_request", "invoking", "unknown",
+    "owner_after_read", "record_after_read"])
+async def test_explicit_unsent_graph_selection_rejects_drift_without_transfer_or_http(harness, monkeypatch, changed):
+    from types import SimpleNamespace
+    from langchain_core.messages import HumanMessage
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+    from src.runtime.postgres_framework_model_calls import FrameworkModelRecoveryRequired
+    from src.runtime.store import ContinuationLeaseLostError
+
+    async with unsent_graph_call(harness, monkeypatch, "openai_chat_completions") as (
+        h, request, send, before, call, requests, old, current,
+    ):
+        expected = call
+        if changed == "messages":
+            request = request.override(messages=[HumanMessage(content="foreign request")])
+        elif changed == "options":
+            request = request.override(model_settings={"temperature": 0.97})
+        elif changed == "position":
+            request = request.override(runtime=SimpleNamespace(execution_info=SimpleNamespace(
+                thread_id=h.binding.thread_id, task_id="foreign-task", checkpoint_ns="model:foreign-task")))
+        elif changed == "missing_request":
+            expected = call.model_copy(update={"request": None})
+        elif changed in {"invoking", "unknown"}:
+            expected = call.model_copy(update={"phase": changed})
+        else:
+            read = h.evidence.read
+            async def drift_after_read(reference):
+                value = await read(reference)
+                if changed == "owner_after_read":
+                    assert await h.store.renew_turn_execution(h.session_id, current.lease_token, 0)
+                else:
+                    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                        cur.execute(f"UPDATE {h.calls.calls_table} SET record=jsonb_set(record,'{{intent,purpose}}',"
+                            "'\"summary\"'::jsonb) WHERE binding_id=%s AND attempt_id=%s",
+                            (h.binding.binding_id, call.intent.attempt_id))
+                        assert cur.rowcount == 1
+                return value
+            from src.infrastructure.postgres_runtime import postgres_connect
+            monkeypatch.setattr(h.evidence, "read", drift_after_read)
+        middleware = FrameworkModelCallMiddleware(policy=h.policy, owner=current.runtime_owner,
+            model_key=h.request.model_key, ready_call=expected)
+        error = (ContinuationLeaseLostError if changed == "owner_after_read" else
+            FrameworkModelRecoveryRequired if changed in {"invoking", "unknown", "record_after_read"} else ValueError)
+        with pytest.raises(error):
+            await middleware.awrap_model_call(request, send)
+        after = await h.calls.snapshot(h.binding)
+        assert not requests and after.policy == before.policy and after.reserved_calls == before.reserved_calls == 1
+        saved, = after.calls
+        assert saved.phase == "ready" and not saved.reservation_transfers and saved.started_at is None
+        if changed != "record_after_read":
+            assert after == before
+
+
+@asynccontextmanager
 async def completed_graph(harness, monkeypatch, transport="openai_chat_completions", *, mutate_evidence=None):
     from tests.test_framework_model_policy import execute
 

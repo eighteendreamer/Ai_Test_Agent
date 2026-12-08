@@ -9,10 +9,13 @@ from src.application.models.framework_model_observation import observe_framework
 
 
 class FrameworkModelCallMiddleware(AgentMiddleware):
-    def __init__(self, *, policy, owner, model_key, branch_name=None, completed_response=None):
+    def __init__(self, *, policy, owner, model_key, branch_name=None, completed_response=None, ready_call=None):
+        if completed_response is not None and ready_call is not None:
+            raise ValueError("A model middleware cannot select both ready and completed calls")
         self._policy, self._owner, self._model_key, self._branch_name = policy, owner, model_key, branch_name
         self._completed_response = completed_response
-        self._completed_response_consumed = False
+        self._ready_call = ready_call
+        self._selected_call_consumed = False
 
     async def awrap_model_call(self, request, handler):
         messages = ([request.system_message] if request.system_message is not None else []) + list(request.messages)
@@ -28,8 +31,8 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                     {"name": spec.name, "description": spec.description, "schema": spec.json_schema}
                     for spec in normalized.schema_specs]}
         execution_info = request.runtime.execution_info
-        selected = self._completed_response
-        if selected is not None and self._completed_response_consumed:
+        selected = self._ready_call if self._ready_call is not None else self._completed_response
+        if selected is not None and self._selected_call_consumed:
             from src.application.models.framework_model_call_policy import graph_model_logical_call_id
 
             logical = graph_model_logical_call_id(self._owner.binding, branch_id="root",
@@ -47,7 +50,8 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                 purpose="subagent" if self._branch_name is not None else "agent", messages=messages,
                 tools=[convert_to_openai_tool(tool) for tool in request.tools], options=options,
                 send=lambda: handler(request),
-                **({"completed_response": selected} if selected is not None else {}))
+                **({"ready_call" if self._ready_call is not None else "completed_response": selected}
+                    if selected is not None else {}))
             if selected is not None:
-                self._completed_response_consumed = True
+                self._selected_call_consumed = True
             return result
