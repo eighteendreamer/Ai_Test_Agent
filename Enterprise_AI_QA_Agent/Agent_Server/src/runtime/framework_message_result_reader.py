@@ -84,7 +84,13 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
     linked_predecessor = (allow_recovery_predecessor and recovery is not None
         and recovery.resume_phase == "native_continuing" and recovery.predecessor_task_id == task_id
         and recovery.predecessor_attempt_id == task["attempt_id"] and stage.current_task_id == recovery.task_id)
-    if (allow_recovery_predecessor and stage.schema_version >= 49 and task_id == stage.task_id
+    selected_source = (recovery.pending_source if recovery is not None and stage.schema_version >= 52 else None)
+    selected_producer = (allow_recovery_predecessor and selected_source is not None
+        and selected_source.binding == binding and selected_source.task_id == task_id
+        and selected_source.attempt_id == task["attempt_id"]
+        and task_id in {stage.task_id, *(link.task_id for link in stage.recoveries[:-1])})
+    linked_predecessor = linked_predecessor or selected_producer
+    if (allow_recovery_predecessor and not selected_producer and stage.schema_version >= 49 and task_id == stage.task_id
         and stage.recoveries and stage.recoveries[0].predecessor_task_id == task_id
         and stage.recoveries[0].predecessor_attempt_id == task["attempt_id"]):
         first = stage.recoveries[0]
@@ -122,7 +128,9 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
     declaration = cur.fetchone()
     _require(declaration is not None or allow_unsealed, "Message result original event completion is missing")
     source_epoch = stage.owner_epoch
-    if allow_recovery_predecessor and linked_predecessor and stage.schema_version >= 50:
+    if selected_producer:
+        source_epoch = selected_source.owner_epoch
+    elif allow_recovery_predecessor and linked_predecessor and stage.schema_version >= 50:
         from src.runtime.postgres_runtime_owner import runtime_owner_table
 
         first = stage.recoveries[0]

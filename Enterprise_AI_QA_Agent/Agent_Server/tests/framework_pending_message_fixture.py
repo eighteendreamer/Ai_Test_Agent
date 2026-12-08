@@ -52,8 +52,13 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
         deadline_at=datetime.now(timezone.utc) + timedelta(minutes=10), model_config_fingerprints={'fake': fingerprint})
     payload = make_payload().model_copy(update={'content': 'Inspect A/B', 'model_key': 'fake',
         'context': {'requested_tool_keys': ['inspect_value']}})
+    # This fixture enters Runtime directly after stage preparation. Match
+    # SessionService's delivered current-input metadata instead of excluding
+    # the only user message (which leaves Gemini with no contents).
+    message = make_message(h, h.binding).model_copy(update={'content': 'Inspect A/B',
+        'metadata': {'turn_id': h.binding.turn_id, 'context_eligible': True, 'delivery_status': 'delivered'}})
     submitted = await h.tasks.submit_v2(make_command(h, h.binding), payload,
-        make_message(h, h.binding).model_copy(update={'content': 'Inspect A/B'}), idempotency_key=uuid4().hex, model_budget=budget)
+        message, idempotency_key=uuid4().hex, model_budget=budget)
     h.owner = await h.tasks.claim(submitted.id, worker_id='ordinary-wait', expected_binding=h.binding)
     await h.tasks.begin(h.owner, resource_id='ordinary-wait', fencing_token=3)
     h.effects = []
@@ -137,10 +142,11 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
     identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id='ordinary-wait-assistant',
         snapshot_id='ordinary-wait-snapshot', snapshot_version=1, snapshot_created_at=datetime(2026, 10, 28))
     sink = SessionEventSink(h.store, h.session_id, capacity=1, fence={}, runtime_owner=h.owner.runtime_owner)
-    with framework_owner_scope(h.owner.runtime_owner), pytest.raises(DeepAgentRuntimeError):
+    with framework_owner_scope(h.owner.runtime_owner), pytest.raises(DeepAgentRuntimeError) as original_failure:
         await sink.run(h.runtime.execute_turn, session, request, projection_identity=identity,
             on_graph_input=lambda raw: stages.record_graph_input(h.owner.runtime_owner, raw))
-    assert len(requests) == 1 and sorted(value for value, _ in h.effects) == ['A', 'B']
+    assert len(requests) == 1 and sorted(value for value, _ in h.effects) == ['A', 'B'], (
+        len(requests), sorted(value for value, _ in h.effects), str(original_failure.value))
     jobs = {job.input_payload['value']: job for job in await h.jobs.list_jobs(h.session_id) if job.turn_id == h.binding.turn_id}
     assert jobs['A'].status == ToolJobStatus.completed and jobs['B'].status == ToolJobStatus.waiting_resource
     ledger = await calls.snapshot(h.binding)

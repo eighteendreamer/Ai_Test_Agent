@@ -157,12 +157,15 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
         if any(call.phase != "completed" or call.intent.position_version != 1
             or call.intent.branch_id != "root" or call.intent.purpose != "agent" for call in snapshot.calls):
             _reject("Ordinary native continuation has unresolved model attempts")
+        digest_version = 4 if pending_read.completed_model_call is not None else CURRENT_PENDING_RECOVERY_DIGEST_VERSION
         proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
             execution_sha256=stage.execution_sha256, model_calls_sha256=pending_read.model_calls_sha256,
-            pending_sha256=pending_recovery_sha256(pending_read, version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION),
-            pending_sha256_version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION,
+            pending_sha256=pending_recovery_sha256(pending_read, version=digest_version),
+            pending_sha256_version=digest_version,
             native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
         proof["native_event_references"] = [item.model_dump(mode="json") for item in pending_read.event_references]
+        if digest_version == 4:
+            proof["pending_source"] = pending_read.source
     if stage.phase == "submitted":
         if snapshot.calls:
             _reject("Submitted message has model execution facts")
@@ -386,7 +389,8 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
             pending_recovery_sha256_matches, read_pending_message_in_transaction,
         )
 
-        pending_read = read_pending_message_in_transaction(cur, tasks, binding, origin["id"],
+        source_task_id = link.pending_source.task_id if link.pending_source is not None else origin["id"]
+        pending_read = read_pending_message_in_transaction(cur, tasks, binding, source_task_id,
             link.native_pending_proof, allow_recovery_predecessor=True,
             verify_external_objects=stage.schema_version >= 48)
         if not pending_recovery_sha256_matches(pending_read, link, stage_schema_version=stage.schema_version):
@@ -715,10 +719,12 @@ class FrameworkMessageRecovery:
 
                     pending_read = read_pending_message_in_transaction(cur, tasks, binding, original.source.task_id,
                         original.native_read.proof, allow_recovery_predecessor=original.source.task_id != task_id)
-                    version = CURRENT_PENDING_RECOVERY_DIGEST_VERSION
+                    version = 4 if pending_read.completed_model_call is not None else CURRENT_PENDING_RECOVERY_DIGEST_VERSION
                     if pending_recovery_sha256(pending_read, version=version) != pending_recovery_sha256(original, version=version):
                         _reject("Ordinary pending source changed before recovery admission")
-                    if predecessor["operation"] == "message_recover":
+                    if predecessor["operation"] == "message_recover" and (
+                        pending_read.completed_model_call is None
+                        or stage.recoveries[-1].pending_source == pending_read.source):
                         from src.runtime.framework_message_pending_reader import pending_recovery_sha256_matches
 
                         if not pending_recovery_sha256_matches(pending_read, stage.recoveries[-1],
@@ -736,6 +742,8 @@ class FrameworkMessageRecovery:
                         and stage.recoveries[-1].resume_phase == "native_continuing"):
                         from src.runtime.framework_event_completion import original_checkpoint_source
 
+                        if stage.recoveries[-1].pending_source is not None:
+                            return stage.recoveries[-1].pending_source
                         source_epoch = (stage.recoveries[0].predecessor_owner_epoch
                             if stage.schema_version >= 50 else stage.owner_epoch)
                         return original_checkpoint_source(cur, self._settings, binding, origin, source_epoch)
@@ -768,7 +776,8 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            required_version = (51 if proof["resume_phase"] == "native_continuing" else
+            required_version = (52 if proof.get("pending_sha256_version") == 4 else
+                51 if proof["resume_phase"] == "native_continuing" else
                 34 if proof["resume_phase"] == "settlement_only" else
                 22 if proof["resume_phase"] == "settling" else
                 11 if proof["resume_phase"] == "finalizing" else

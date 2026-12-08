@@ -230,6 +230,7 @@ class RuntimeService:
         framework_graph_input=None,
         continue_from_checkpoint: bool = False,
         framework_pending_tool_materials=(),
+        framework_completed_model_response=None,
         framework_pending_event_log=None,
     ) -> RuntimeTurnResult:
         with self._runtime_control.execution_scope(session.id), graph_event_scope(event_queue):
@@ -240,6 +241,7 @@ class RuntimeService:
                 framework_graph_input=framework_graph_input,
                 continue_from_checkpoint=continue_from_checkpoint,
                 framework_pending_tool_materials=framework_pending_tool_materials,
+                framework_completed_model_response=framework_completed_model_response,
                 framework_pending_event_log=framework_pending_event_log,
             )
             # The result callback is part of the runtime boundary: callers can
@@ -283,6 +285,7 @@ class RuntimeService:
         framework_graph_input=None,
         continue_from_checkpoint: bool = False,
         framework_pending_tool_materials=(),
+        framework_completed_model_response=None,
         framework_pending_event_log=None,
     ) -> RuntimeTurnResult:
         if self._should_use_deep_agent(request):
@@ -364,6 +367,7 @@ class RuntimeService:
                     framework_graph_input=framework_graph_input,
                     continue_from_checkpoint=continue_from_checkpoint,
                     framework_pending_tool_materials=framework_pending_tool_materials,
+                    framework_completed_model_response=framework_completed_model_response,
                 ),
             )
         compaction_info = None
@@ -459,6 +463,7 @@ class RuntimeService:
         framework_graph_input=None,
         continue_from_checkpoint: bool = False,
         framework_pending_tool_materials=(),
+        framework_completed_model_response=None,
         projection_identity: FrameworkProjectionIdentity | None = None,
         returned_event_offset: int = 0,
     ) -> RuntimeTurnResult:
@@ -653,6 +658,7 @@ class RuntimeService:
                 else state.pop("_deep_agent_resume", None)),
             continue_from_checkpoint=(continue_from_checkpoint or (continuation_plan.continue_from_checkpoint
                 if continuation_plan is not None else state.get("_deep_agent_resume_approval_checkpoint") is not None)),
+            completed_model_response=framework_completed_model_response,
             resume_approval_checkpoint=state.pop("_deep_agent_resume_approval_checkpoint", None),
             structured_output_version=state["context_bundle"].get("framework_structured_output_version"),
             summary_coverage_version=state["context_bundle"].get(SUMMARY_COVERAGE_VERSION_KEY),

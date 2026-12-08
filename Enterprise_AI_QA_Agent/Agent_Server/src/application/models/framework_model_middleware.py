@@ -12,6 +12,7 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
     def __init__(self, *, policy, owner, model_key, branch_name=None, completed_response=None):
         self._policy, self._owner, self._model_key, self._branch_name = policy, owner, model_key, branch_name
         self._completed_response = completed_response
+        self._completed_response_consumed = False
 
     async def awrap_model_call(self, request, handler):
         messages = ([request.system_message] if request.system_message is not None else []) + list(request.messages)
@@ -27,15 +28,26 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                     {"name": spec.name, "description": spec.description, "schema": spec.json_schema}
                     for spec in normalized.schema_specs]}
         execution_info = request.runtime.execution_info
+        selected = self._completed_response
+        if selected is not None and self._completed_response_consumed:
+            from src.application.models.framework_model_call_policy import graph_model_logical_call_id
+
+            logical = graph_model_logical_call_id(self._owner.binding, branch_id="root",
+                checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id, purpose="agent")
+            if logical != selected.intent.logical_call_id:
+                selected = None
         # A parent observer can describe a different physical request. Bind one
         # fresh observer per graph call; the policy still owns send permission.
         async with observe_framework_model(request.model,
                 logical_call_id=f"graph:{self._owner.task_id}:{execution_info.checkpoint_ns}",
                 transport=self._policy.model_transport(self._model_key)) as model:
             request = request.override(model=model)
-            return await self._policy.invoke(owner=self._owner, model=model, model_key=self._model_key,
+            result = await self._policy.invoke(owner=self._owner, model=model, model_key=self._model_key,
                 execution_info=execution_info, branch_name=self._branch_name,
                 purpose="subagent" if self._branch_name is not None else "agent", messages=messages,
                 tools=[convert_to_openai_tool(tool) for tool in request.tools], options=options,
                 send=lambda: handler(request),
-                **({"completed_response": self._completed_response} if self._completed_response is not None else {}))
+                **({"completed_response": selected} if selected is not None else {}))
+            if selected is not None:
+                self._completed_response_consumed = True
+            return result

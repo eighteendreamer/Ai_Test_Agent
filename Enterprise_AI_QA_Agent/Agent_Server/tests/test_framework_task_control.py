@@ -112,6 +112,12 @@ def _run_framework_worker(
             h.runtime._model_runtime_service = model_runtime
             h.runtime._deep_agent_bound_runtime_adapter._model_resolver = model_runtime.resolve_langchain_chat_model
         sessions._runtime_service = h.runtime
+        if recovery_mode == "settled-model-continue":
+            from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+            from src.application.models.framework_model_evidence import FrameworkModelEvidence
+
+            model_policy._evidence = FrameworkModelEvidence(
+                objects=ArtifactStorageService(settings), writes=model_calls)
         dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True))
         worker_name = worker_id or "separate-framework-worker"
         prepare = h.runtime._framework_approval_continuation.prepare
@@ -239,7 +245,7 @@ def _run_framework_worker(
             return result
 
         adapter.execute = counted_adapter
-        if recovery_mode is not None and recovery_mode != "execution-drain":
+        if recovery_mode is not None and recovery_mode not in {"execution-drain", "settled-model-continue"}:
             def forbidden(*args, **kwargs):
                 raise AssertionError("Finalization-only Worker cannot rerun graph/model/tool/verification/orchestration")
 
@@ -334,15 +340,15 @@ def _run_framework_worker(
         try:
             worker = RedisTaskWorker(queue, consumer=worker_name,
                 handler=lambda delivery: dispatcher.handle_v2(delivery, worker_id=worker_name), block_ms=1,
-                batch_size=100 if recovery_mode in {"drain", "settle-drain", "execution-drain"} else 1,
-                reclaim_idle_ms=1 if recovery_mode in {"drain", "settle-drain", "execution-drain"} else 120000)
+                batch_size=100 if recovery_mode in {"drain", "settle-drain", "execution-drain", "settled-model-continue"} else 1,
+                reclaim_idle_ms=1 if recovery_mode in {"drain", "settle-drain", "execution-drain", "settled-model-continue"} else 120000)
             # Revocation fences the old attempt, so its delivery remains pending
             # (TaskDeferred). A later terminal redelivery will ACK without work.
             processed = await worker.run_once()
             await redis.set(f"{prefix}:worker-processed:{worker_name}", processed)
             if recovery_mode == "duplicate":
                 assert processed == 0, "A duplicate delivery must defer while another Worker owns the task"
-            elif recovery_mode in {"drain", "settle-drain", "execution-drain"}:
+            elif recovery_mode in {"drain", "settle-drain", "execution-drain", "settled-model-continue"}:
                 assert processed >= 1
             else:
                 assert processed == (0 if pause_at == "before_prepare" else 1)

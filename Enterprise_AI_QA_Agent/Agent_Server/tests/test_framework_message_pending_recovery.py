@@ -17,6 +17,7 @@ from tests.framework_pending_message_fixture import (
     harness, checkpoint_harness, projection_harness, root_budget_provider, ordinary_pending_message,
 )
 from tests.test_framework_approval_recovery import outbox, run_delivery
+from tests.test_framework_chat_models import TRANSPORTS
 
 
 LIVE_RUSTFS = pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
@@ -83,6 +84,7 @@ def test_legacy_recovery_link_does_not_acquire_a_null_event_inheritance_field():
         predecessor_attempt_id="attempt", predecessor_owner_epoch=1, budget_sha256="a" * 64,
         admitted_at=datetime(2026, 12, 9, tzinfo=timezone.utc))
     assert "native_event_references" not in link.model_dump(mode="json")
+    assert "pending_source" not in link.model_dump(mode="json")
     assert FrameworkMessageRecoveryLink.model_validate_json(link.model_dump_json()) == link
 
 
@@ -862,9 +864,13 @@ def ordinary_model_response_gate(monkeypatch):
 
 @LIVE_RUSTFS
 @pytest.mark.asyncio
-@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
+@pytest.mark.parametrize("root_budget_provider,recover", [
+    *((transport, True) for transport in TRANSPORTS),
+    *(("openai_chat_completions", mode) for mode in (False, "reclaim", "claim-proof", "claim-source", "claim-ledger", "old-reader")),
+], indirect=["root_budget_provider"])
 async def test_killed_worker_settled_model_has_exact_pending_originals(
-    ordinary_pending_message, root_budget_provider, monkeypatch,
+    ordinary_pending_message, root_budget_provider, monkeypatch, recover, tmp_path,
 ):
     import json
 
@@ -951,6 +957,123 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
         assert await h.jobs.list_jobs(h.session_id) == jobs
         assert await h.store.list_events(h.session_id) == events
         assert len(requests) == 2 and h.effects == h.pending_original_effects
+        if recover:
+            from dataclasses import fields
+            from datetime import datetime, timezone
+            from src.runtime.resource_lease_manager import ResourceLease
+            from tests.test_framework_approval_recovery import expire
+
+            lost = await expire(h, running)
+            # This fixture confirms process death and retires only its exact
+            # unbound logical slot; natural lease/reap is a separate gate.
+            slot = await h.resources.get(resource_type="agent", resource_id=running.resource_id)
+            if slot is not None:
+                assert slot["attempt_id"] == running.attempt_id and slot["worker_id"] == running.worker_id
+                material = {field.name: slot.get(field.name) for field in fields(ResourceLease)}
+                material["lease_expire_at"] = datetime.fromtimestamp(slot["lease_expire_at_ms"] / 1000, timezone.utc)
+                assert await h.resources.retire(ResourceLease(**material))
+            resumed = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+            assert resumed is not None, "Settled model checkpoint needs an admitted successor without resend"
+            assert await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader) == resumed
+            model_stage = h.pending_stages.get(h.owner.id, h.session_id)
+            assert model_stage.schema_version == 52
+            assert model_stage.recoveries[-1].pending_source == original.source
+            if isinstance(recover, str) and recover.startswith("claim-"):
+                from src.runtime.framework_message_stages import message_stage_table
+
+                with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                    if recover == "claim-ledger":
+                        cur.execute(f"UPDATE {h.calls.calls_table} SET record=jsonb_set(record,'{{intent,purpose}}',"
+                            "'\"summary\"'::jsonb) WHERE binding_id=%s AND attempt_id=%s",
+                            (h.binding.binding_id, call.intent.attempt_id))
+                    else:
+                        raw = model_stage.model_dump(mode="json")
+                        if recover == "claim-proof":
+                            raw["recoveries"][-1]["pending_sha256"] = "f" * 64
+                        else:
+                            raw["recoveries"][-1]["pending_source"]["attempt_id"] = "foreign-attempt"
+                        cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=%s::jsonb WHERE binding_id=%s",
+                            (json.dumps(raw), h.binding.binding_id))
+                    assert cur.rowcount == 1
+                try:
+                    rejected = await h.tasks.claim(resumed.id, worker_id="model-claim-drift", expected_binding=h.binding)
+                    assert rejected.status == "recovery_required"
+                    assert rejected.error_code == "framework_message_recovery_changed"
+                finally:
+                    if recover == "claim-ledger":
+                        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                            cur.execute(f"UPDATE {h.calls.calls_table} SET record=%s::jsonb "
+                                "WHERE binding_id=%s AND attempt_id=%s",
+                                (json.dumps(saved_record), h.binding.binding_id, call.intent.attempt_id))
+                            assert cur.rowcount == 1
+                assert (await h.tasks.get(resumed.id)).attempt_no == 0
+                assert await h.tasks.get(lost.id) == lost
+                assert await h.jobs.list_jobs(h.session_id) == jobs
+                assert len(requests) == 2 and h.effects == h.pending_original_effects
+                return
+            if recover == "reclaim":
+                assert await h.outbox.relay_once(queue) == 1
+                adopted = await h.tasks.claim(resumed.id, worker_id="model-adopted-loss", expected_binding=h.binding)
+                await h.tasks.begin(adopted, resource_id="model-adopted-loss", fencing_token=5)
+                await h.pending_stages.resume_native_continuing(adopted.runtime_owner,
+                    modes=h.sessions._mode_registry.list())
+                failed = await expire(h, adopted)
+                resumed = await h.tasks.ensure_framework_message_recovery(failed.id, native_reader=reader)
+                assert resumed is not None
+                assert h.pending_stages.get(h.owner.id, h.session_id).recoveries[-1].pending_source == original.source
+            assert await h.outbox.relay_once(queue) == 1
+            if recover == "old-reader":
+                from src.runtime.framework_release_archive import archive_release, restore_release
+                from tests.test_framework_model_reader_admission import database_state
+                from tests.test_framework_release_workers import run_worker
+                from pathlib import Path
+
+                release_store = tmp_path / "stage51-release"
+                reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2],
+                    release_store, revision="2c390bace")
+                source = tmp_path / "stage51-source"
+                manifest = restore_release(release_store, reference, source)
+                assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == 51
+                assert manifest.environment["worker_capabilities"]["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
+                h.settings.deep_agents.enabled = h.settings.deep_agents.checkpoint_enabled = True
+                state_before_old = database_state(h)
+                entries = await h.redis.xrange(queue.stream)
+                old = await run_worker(h, (release_store, {"old": (source, reference, manifest)}), "old",
+                    consumer="stage51-model-reader", group=queue.group)
+                assert old["processed"] == old["executions"] == 0 and old["seen"] == len(entries) == 2
+                assert old["reasons"] == ["framework_message_stage_unavailable"] * 2
+                assert database_state(h) == state_before_old
+                assert await h.redis.xrange(queue.stream) == entries
+                assert len(requests) == 2 and await h.calls.snapshot(h.binding) == before
+            worker.close()
+            worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+                args=(h.settings, h.prefix, h.binding, "none", "settled-model-continue",
+                    "inspect_value", True, transport, url, "settled-model-successor"))
+            worker.start()
+            await asyncio.to_thread(worker.join, 90)
+            assert worker.exitcode == 0
+            completed = await h.tasks.get(resumed.id)
+            assert completed.status == "completed" and completed.result_status == "completed", (
+                completed.status, completed.waiting_reason, completed.error_code)
+            assert await h.tasks.get(lost.id) == lost
+            assert await h.calls.snapshot(h.binding) == before
+            assert await h.jobs.list_jobs(h.session_id) == jobs
+            assert len(requests) == 2 and h.effects == h.pending_original_effects
+            snapshot = await h.store.get_latest_snapshot(h.session_id)
+            assert snapshot.stage == "completed"
+            expected_messages = messages_to_dict(original.native_read.snapshot.values["messages"]) + json.loads(
+                await h.redis.get(f"{h.prefix}:settled-model-oracle"))
+            assert snapshot.graph_state["framework_messages"] == expected_messages
+            assert not await queue.pending()
+            completed_events = await h.store.list_events(h.session_id)
+            assert len([event for event in completed_events if event.type == "runtime.turn_completed"
+                and event.payload.get("turn_id") == h.binding.turn_id]) == 1
+            assert all(next(item for item in completed_events if item.id == event.id) == event for event in events)
+            await run_delivery(h, resumed.id)
+            assert await h.tasks.get(resumed.id) == completed
+            assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+            assert await h.store.list_events(h.session_id) == completed_events
+            assert len(requests) == 2 and await h.calls.snapshot(h.binding) == before
     finally:
         if worker is not None:
             if worker.is_alive():

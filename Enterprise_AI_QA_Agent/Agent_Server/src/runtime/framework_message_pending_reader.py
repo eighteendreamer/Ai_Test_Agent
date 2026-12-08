@@ -1,4 +1,4 @@
-"""Read settled ordinary-tool pending originals; never admit or run a graph.
+"""Read settled root tool/model pending originals; never admit or run a graph.
 
 No upstream counterpart (checked: message result reader, native_pending,
 ToolGovernanceService terminal replay, v4 §10.1): unfinished SDK tasks do not
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
 from typing import Literal
 
@@ -100,41 +100,48 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
     return call
 
 
-def _verify_settled_model_originals(tasks, binding, task_id, before, native):
-    with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
-        configure_runtime_owner_transaction(cur, tasks._settings)
-        current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True)
-        _require(current == before, "Settled model originals changed during native or object reads")
-        original, source, completion, jobs, _, _, _, _, budget = current
-        checked = read_native_pending_original(cur, tasks._settings, source, native.proof, original)
-        _require(checked == native and completion is None,
-            "Settled model native head or pending writes changed")
-        events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
-        prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
-        _require(prefix.schema_version in {2, 3} and prefix.root_model_budget_material is not None,
-            "Settled model checkpoint has no original root budget")
-        prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
-        call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget)
-        _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
-            "Settled model checkpoint still has an unsettled tool effect")
-        outputs, _, _ = read_projected_job_outputs(cur, tasks._settings, jobs,
-            include_artifact_digest=True, verify_external_objects=True)
-        # A model boundary already includes completed tool replay callbacks.
-        # The tools-pending reader validates an unfinished batch's callback
-        # tail, so it cannot be used to reinterpret this complete ACK prefix.
-        cur.execute(f"SELECT 1 FROM {tasks._settings.database.postgres_event_table} "
-            "WHERE session_id=%s AND payload->>'turn_id'=%s AND payload ? 'step' "
-            "AND event_sequence>%s LIMIT 1",
-            (binding.session_id, binding.turn_id, prefix.events[-1].event_sequence))
-        _require(cur.fetchone() is None,
-            "Settled model checkpoint has an uncheckpointed graph event tail")
-        read_unapproved_tool_materials(original, binding, native.snapshot.values.get("messages", []),
-            jobs, event_log=events, projected_outputs=outputs)
-        return call, prefix, events
+def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, native, *,
+                                    allow_recovery_predecessor=False):
+    current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+        allow_recovery_predecessor=allow_recovery_predecessor)
+    _require(current == before, "Settled model originals changed during native or object reads")
+    original, source, completion, jobs, _, _, _, _, budget = current
+    checked = read_native_pending_original(cur, tasks._settings, source, native.proof, original)
+    _require(checked == native and completion is None,
+        "Settled model native head or pending writes changed")
+    events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
+    prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
+    _require(prefix.schema_version in {2, 3} and prefix.root_model_budget_material is not None,
+        "Settled model checkpoint has no original root budget")
+    prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
+    call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget)
+    _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
+        "Settled model checkpoint still has an unsettled tool effect")
+    outputs, artifacts_hash, objects_hash = read_projected_job_outputs(cur, tasks._settings, jobs,
+        include_artifact_digest=True, verify_external_objects=True)
+    # A model boundary already includes completed tool replay callbacks.
+    # The tools-pending reader validates an unfinished batch's callback
+    # tail, so it cannot be used to reinterpret this complete ACK prefix.
+    cur.execute(f"SELECT 1 FROM {tasks._settings.database.postgres_event_table} "
+        "WHERE session_id=%s AND payload->>'turn_id'=%s AND payload ? 'step' "
+        "AND event_sequence>%s LIMIT 1",
+        (binding.session_id, binding.turn_id, prefix.events[-1].event_sequence))
+    _require(cur.fetchone() is None,
+        "Settled model checkpoint has an uncheckpointed graph event tail")
+    materials = read_unapproved_tool_materials(original, binding, native.snapshot.values.get("messages", []),
+        jobs, event_log=events, projected_outputs=outputs)
+    return call, prefix, events, tuple(materials), outputs, artifacts_hash, objects_hash
 
 
 async def read_settled_model_pending(tasks, binding, task_id, *, native_reader):
-    """Read an exact settled model gap; never admit, send, execute or write."""
+    """Project the shared strict reader; never admit, send, execute or write."""
+    read = await read_pending_message(tasks, binding, task_id, native_reader=native_reader)
+    _require(read.completed_model_call is not None, "Pending checkpoint has no selected settled model response")
+    return FrameworkSettledModelPendingRead(read.graph_input_asset, read.source, read.native_read,
+        read.completed_model_call, read.completed_model_response, read.checkpoint_event_prefix, read.event_log)
+
+
+async def _read_settled_model_response(tasks, binding, call, native):
     from src.application.artifacts.artifact_storage_service import ArtifactStorageService
     from src.application.models.framework_model_evidence import FrameworkModelEvidence
     from src.application.models.framework_model_call_policy import (
@@ -143,11 +150,6 @@ async def read_settled_model_pending(tasks, binding, task_id, *, native_reader):
 
     objects = ArtifactStorageService(tasks._settings)
     try:
-        before = await asyncio.to_thread(_pending_originals, tasks, binding, task_id)
-        original, source = before[:2]
-        native = await _collect_pending_native(original, source, binding, native_reader)
-        call, prefix, events = await asyncio.to_thread(
-            _verify_settled_model_originals, tasks, binding, task_id, before, native)
         evidence = FrameworkModelEvidence(objects=objects)
         request = await evidence.read(call.request)
         _require(hashlib.sha256(canonical_model_input(request)).hexdigest() == call.intent.request_sha256
@@ -164,20 +166,9 @@ async def read_settled_model_pending(tasks, binding, task_id, *, native_reader):
         selected = next(item for item in call.response_observations
             if item.observation_id == call.settled_response_id)
         payload = await evidence.read_response(binding, call.intent, selected.response)
-        response = decode_completed_graph_response(payload, call.usage)
-        _require(await asyncio.to_thread(_verify_settled_model_originals,
-            tasks, binding, task_id, before, native) == (call, prefix, events),
-            "Settled model originals changed after object reads")
-    except Exception as exc:
-        logger.warning("framework_settled_model_pending_rejected", extra={
-            "binding_id": binding.binding_id, "task_id": task_id, "error_type": type(exc).__name__})
-        raise
+        return decode_completed_graph_response(payload, call.usage)
     finally:
         await objects.close()
-    logger.info("framework_settled_model_pending_read", extra={"binding_id": binding.binding_id,
-        "task_id": task_id, "model_attempt_id": call.intent.attempt_id,
-        "checkpoint_id": native.proof.checkpoint_id, "execution_authority": False})
-    return FrameworkSettledModelPendingRead(original, source, native, call, response, prefix, events)
 
 
 @dataclass(frozen=True)
@@ -196,6 +187,8 @@ class FrameworkMessagePendingRead:
     tool_artifacts_sha256: str
     tool_external_objects_sha256: str
     originals: tuple = field(repr=False)
+    completed_model_call: FrameworkModelCallRecord | None = None
+    completed_model_response: ModelResponse | None = field(default=None, repr=False)
     execution_authority: Literal[False] = False
 
 
@@ -277,6 +270,14 @@ def _pending_originals(tasks, binding, task_id, *, allow_recovery_predecessor=Fa
 
 def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_recovery_predecessor=False,
                         verify_external_objects=False):
+    if native.snapshot.next == ("model",):
+        call, prefix, events, materials, outputs, artifacts_hash, objects_hash = _assemble_settled_model_originals(
+            cur, tasks, binding, task_id, before, native,
+            allow_recovery_predecessor=allow_recovery_predecessor)
+        original, source, _, jobs, model_hash, tool_hash = before[:6]
+        return FrameworkMessagePendingRead(original, source, native, prefix, events, tuple(prefix.events), tuple(jobs),
+            materials, outputs, model_hash, tool_hash, artifacts_hash, objects_hash, before,
+            completed_model_call=call)
     current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor)
     _require(current == before, "Ordinary pending original materials changed during native read")
@@ -340,8 +341,15 @@ CURRENT_PENDING_RECOVERY_DIGEST_VERSION = 3
 
 def pending_recovery_sha256(read, *, version):
     """Digest each pending-material contract under its explicit format version."""
-    if type(version) is not int or version not in {1, 2, 3}:
+    if type(version) is not int or version not in {1, 2, 3, 4}:
         raise ValueError("Unsupported ordinary pending digest version")
+    if version == 4:
+        if read.completed_model_call is None:
+            raise ValueError("Model pending digest requires an exact selected completed response")
+        return approval_value_hash({"schema_version": 4,
+            "originals_sha256": _pending_recovery_sha256(read, schema_version=3,
+                include_artifact_digest=True, include_external_objects=True),
+            "completed_model_call": read.completed_model_call.model_dump(mode="json")})
     return _pending_recovery_sha256(read, schema_version=version, include_artifact_digest=version >= 2,
         include_external_objects=version >= 3)
 
@@ -353,6 +361,12 @@ def _legacy_stage46_artifact_digest(read):
 
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
+    if link.pending_sha256_version == 4:
+        return (stage_schema_version >= 52 and read.completed_model_call is not None
+            and read.source == link.pending_source
+            and pending_recovery_sha256(read, version=4) == link.pending_sha256)
+    if getattr(read, "completed_model_call", None) is not None:
+        return False
     if stage_schema_version >= 48:
         return (link.pending_sha256_version == CURRENT_PENDING_RECOVERY_DIGEST_VERSION
             and pending_recovery_sha256(read, version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION) == link.pending_sha256)
@@ -374,11 +388,28 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
             allow_recovery_predecessor=allow_recovery_predecessor)
         original, source = before[:2]
         native = await _collect_pending_native(original, source, binding, native_reader)
+        if native.snapshot.next == ("model",):
+            prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
+            if prefix.task_id != source.task_id:
+                # Select the actual producer through the same task/stage
+                # lineage verifier; metadata alone grants no authority.
+                task_id = prefix.task_id
+                before = await asyncio.to_thread(_pending_originals, tasks, binding, task_id,
+                    allow_recovery_predecessor=allow_recovery_predecessor)
+                original, source = before[:2]
+                native = await _collect_pending_native(original, source, binding, native_reader)
         # Match the completed-message reader's boundary: disposing native I/O
         # can yield too. Recheck application originals only after that boundary.
         assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
             allow_recovery_predecessor=allow_recovery_predecessor,
             verify_external_objects=verify_external_objects)
+        if assembled.completed_model_call is not None:
+            response = await _read_settled_model_response(tasks, binding, assembled.completed_model_call, native)
+            checked = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
+                allow_recovery_predecessor=allow_recovery_predecessor,
+                verify_external_objects=verify_external_objects)
+            _require(checked == assembled, "Settled model originals changed after object reads")
+            assembled = replace(assembled, completed_model_response=response)
     except Exception as exc:
         logger.warning("framework_message_pending_originals_rejected", extra={"binding_id": binding.binding_id,
             "task_id": task_id, "error_type": type(exc).__name__})

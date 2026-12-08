@@ -41059,3 +41059,32 @@ TDD 历史保留：`red.xml` **1 failed、58 deselected／24.41秒**，目标缺
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §9.2/§10.1 | §1119 | prefix v3继承证明、Stage51签发/兼容拒绝、统一写读生产者验证 | 红测复现；跨模块200通过/1旧fixture失败/2自然场筛除；修正fixture及新增兼容/阶段27通过 | 模型待办后继准入与零重发续图仍待接齐；稳定计时、供应商、跨主机和正式切换回滚开放 | 本节与源码/测试同一提交，ID见Git历史 |
+
+## 1120. v4 C §6.2/§10.1：模型结算后强杀经冷Worker消费原响应续图（2026-12-09）
+
+§1119已提交`2c390bace`。本步接回§1118试验中尚未通过的真实模型待办后继，复用已验证的继承前缀契约，不复制另一条恢复/调度链。参考位置→问题→采用：§1116模型原件读者、§1117策略/middleware显式选取→只读原件尚不能签发或执行→模型与工具待办共用`FrameworkMessagePendingRead`和签发/claim/Session继续入口，原模型只读端口成为同一读者的投影；实际producer与最新stage owner可能不同→第4版pending摘要绑定完整原件、selected completed record及`pending_source`，由同一原件规则在异步对象读取后、签发锁内、claim和Session执行前重验；§1119 prefix v3→后继第一个无新事件checkpoint→原谱系证明沿用，不删旧事件、不制造callback。
+
+Stage52仅接受精确单一root model pending、唯一新增completed响应、原请求/响应对象和完整messages/usage，`invoking/unknown`、错误task/子状态与原件漂移保持拒绝。老工具待办仍按原版本摘要和Stage51处理；旧link的null新字段不进入原序列化。max51 Worker不能领取Stage52。Session→Runtime→Adapter显式传selected call，middleware须先校验并消费该位置；同位置重复读取不发送，只有消费后新位置才能沿正常预算策略发送。后继再次失租且未写新图材料时仍保留精确原producer及原失败任务。不是全部图内位置恢复完成，不扩张到新检查点写入后再次强杀、summary或子图调用。
+
+全部使用固定`E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest`，真实PG/Redis/RustFS、官方SDK/图、独立spawn Worker和本机HTTP供应商替身；Redis回环DB12，bigdata-major原服务不变。测试仅在确认原子进程死亡并核对attempt/worker后，以既有retire接口退役本fixture的精确无外部资源逻辑agent槽，不等同自然租约回收验收。通过场的响应对象依原upload journal逐个删除并复查不存在；历史失败的清理例外保留在下列记录。
+
+真实TDD和失败保留：
+
+- `tests/test_framework_message_pending_recovery.py -k 'killed_worker_settled_model_has_exact_pending_originals and True' -q -rs --tb=short --basetemp=C:/qa-1121-red`：**1 failed、40 deselected／20.69秒**，§1119基础仍无模型待办后继，返回None。
+- 接线后相同目标、独立`C:/qa-1121-continue`：**1 passed、40 deselected／34.32秒**。真实RustFS原响应消费后冷Worker completed，供应商请求总数仍为2，原账本与ToolJob不变。
+- 扩展完整消息、重复投递、已adopt后再次失租及三项claim漂移：`matrix.xml` **3 passed、3 failed、39 deselected／106.76秒**。三个负例均被产品以原`claim`契约标为`recovery_required/framework_message_recovery_changed`，测试误期待异常；改为核对精确终态、错误码、零attempt和未重发。账本漂移场另发生upload清理失败（原行仍被刻意改动，journal拒绝身份），将还原放入finally后再清理。该次历史清理失败不能声称已消除残留；原对象地址未进入该JUnit，现有证据无法逐个定位，未按共享bucket或时间范围批量删除。
+- `tests/test_framework_message_pending_recovery.py tests/test_framework_model_result_import.py tests/test_framework_model_policy.py tests/test_framework_message_stages.py tests/test_framework_harness_settings.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry and not test_settled_ordinary_wait_recovers_in_a_fresh_worker' -q -rs --tb=short --basetemp=C:/qa-1121-regression`：**194 passed、4 deselected／398.65秒，0 skip**。包括全部六场强杀/拒绝，完整`framework_messages`逐字段比较、原事件逐项不变且唯一turn_completed、重复终态投递不增事实、再次接管、四协议middleware及原响应消费后真实HTTP新位置发送、原DTO/主/子代理/摘要和阶段回归。两项自然租约因共享时钟故障保持未验，另两项旧制品场本命令未重复执行，§1119证据不充当本源码的全绿结果。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1121/`。red.xml SHA256 `E325F39A1450065FB47784A7A912A0A3A6333CBE85EE5BEE13BAD1603BDF0709`；continue.xml `E96D3C3AB15B868342288CFAAE634ADC065E96AB0C95CCAE79D5646B86EA1273`；matrix.xml `CE89B415966436BAE16A75850CD01AEEBCBD8F36E9988B5D330A9DCCEA874236`；regression.xml `BD31B004A82BD29AB45BEC529554EDA52293D95B9BE628A9F4691F75C55A1E0B`。
+
+扩展其它协议及上一制品的真实拒绝：`-k 'killed_worker_settled_model_has_exact_pending_originals and (old-reader or openai_responses or anthropic or google)' --basetemp=C:/qa-1121-protocols`，**2 passed、1 failed、1 setup error、45 deselected／90.75秒**。Responses与Anthropic实际冷Worker零重发续跑、完整消息通过；旧制品零领取/执行但同时reclaim已强杀task和consume新后继，看到2条消息，测试误期待1条。改为精确核对stream中原2条均格式延后、数据库及stream不变；没有减弱零执行断言。Gemini未进入恢复目标，原fixture即无contents，补原异常输出后 `protocol-diagnostic.xml` **1 passed、1 setup error、47 deselected／50.02秒**：旧Stage51制品在独立进程从归档源码加载，两条消息均以`framework_message_stage_unavailable`拒绝，然后当前冷Worker继续通过。Gemini原始错误明确为`(0, [], '...DA-E4...ValueError: contents are required.')`，零HTTP/工具调用。
+
+查当前`make_message`模板默认`context_eligible=False`，本fixture直接进Runtime，没有执行SessionService的当前用户输入资格投影；Chat等容许system-only，Gemini SDK拒绝空contents。按现有SessionService `_run_owned_submission_locked`的`user_message_metadata.update(...delivery_status='delivered', context_eligible=True)`修正所有协议共同的fixture输入，保持真实消息记录/冻结/恢复链一致，不在产品补造空消息或按Google特判。protocols.xml SHA256 `1546A9E995200D2195DE59E63107D61AC2C1B5E3D8C782B4A90A500581872C8A`；protocol-diagnostic.xml `9875A76437C6243A8BAFB64FB3ED7E70C52A84A68DD8D73BD13BB83C39A8009D`。
+
+最终从`Agent_Server`运行 `tests/test_framework_message_pending_recovery.py tests/test_framework_message_pending_reader.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry and not test_settled_ordinary_wait_recovers_in_a_fresh_worker' -q -rs --tb=short --basetemp=C:/qa-1121-final`，**50 passed、4 deselected／376.71秒，0 skip**。四协议均使用修正后的同一真实输入fixture：Chat／Responses／Anthropic／Gemini的完整消息一致、账本和Job不变、请求始终2次；冷Worker分别24.008／27.838／21.872／24.484秒。原只读、再次adopt后失租、三项claim漂移、重复终态投递及当前归档Stage51旧Worker拒绝场全部通过。该归档场与两项被筛除的旧工具待办制品场是不同目标，后者本次不算通过。final.xml SHA256 `18017598A875B61B3F7A563D404B6C3CF29B7EF29139C600B34B702D234E820D`。
+
+源码AST、跨层引用及限定diff检查通过。保留P0 §1092原messages顺序根因修复与所有历史失败；自然短租约、共享时钟、供应商质量、跨主机、正式切换回滚和新图写入后的再次崩溃仍开放，整体目标未完成。没有拉镜像、改共享服务、升级依赖或新增付费调用，不推送/建PR。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1120 | 共用工具/模型pending读者、Stage52原producer证明、签发/claim/Session/middleware零重发续图 | 红测1失败；扩展失败保留；回归194通过/4筛除；最终50通过/4筛除，四协议真实存储/独立Worker通过 | 更多图内崩溃位置、自然租约和完整v4环境/发布门；一次历史fixture清理失败残留未定位 | 本节与源码/测试同一提交，ID见Git历史 |

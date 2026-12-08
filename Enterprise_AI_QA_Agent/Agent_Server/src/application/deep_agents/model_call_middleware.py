@@ -53,14 +53,15 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
         keep=defaults["keep"], truncate_args_settings=defaults["truncate_args_settings"], summarizer=summarize)
 
 
-def configure_model_policy(kwargs, *, policy, owner, model, model_key):
+def configure_model_policy(kwargs, *, policy, owner, model, model_key, completed_response=None):
     """Explicitly wire every exposed model branch; do not assume inheritance."""
     backend = kwargs.get("backend") or StateBackend()
 
     def middleware(existing, branch_name=None, branch_model=model):
         return [*existing, governed_summarization(policy=policy, owner=owner, model=branch_model,
             model_key=model_key, backend=backend, branch_name=branch_name),
-            FrameworkModelCallMiddleware(policy=policy, owner=owner, model_key=model_key, branch_name=branch_name)]
+            FrameworkModelCallMiddleware(policy=policy, owner=owner, model_key=model_key, branch_name=branch_name,
+                completed_response=completed_response if branch_name is None else None)]
 
     result = {**kwargs, "middleware": middleware(list(kwargs.get("middleware") or []))}
     if kwargs.get("subagents"):

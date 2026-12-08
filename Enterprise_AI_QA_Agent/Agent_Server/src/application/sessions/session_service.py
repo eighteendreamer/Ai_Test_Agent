@@ -264,6 +264,7 @@ class SessionService:
                     continuation_graph_input = None
                     continuation_tool_materials = ()
                     continuation_event_log = None
+                    continuation_model_response = None
                     if task.runtime_owner is not None:
                         from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
 
@@ -288,8 +289,10 @@ class SessionService:
                                     pending_recovery_sha256_matches, read_pending_message,
                                 )
 
+                                pending_source = existing.recoveries[-1].pending_source
                                 pending = await read_pending_message(self._agent_task_store, task.runtime_binding,
-                                    existing.task_id, native_reader=self._runtime_service._deep_agent_bound_runtime_adapter.open_native_reader,
+                                    pending_source.task_id if pending_source is not None else existing.task_id,
+                                    native_reader=self._runtime_service._deep_agent_bound_runtime_adapter.open_native_reader,
                                     allow_recovery_predecessor=True,
                                     verify_external_objects=existing.schema_version >= 48)
                                 if not pending_recovery_sha256_matches(pending, existing.recoveries[-1],
@@ -298,6 +301,7 @@ class SessionService:
 
                                     raise FrameworkMessageStageRecoveryRequired("Native pending source changed after claim")
                                 continuation_tool_materials = pending.tool_materials
+                                continuation_model_response = pending.completed_model_call
                                 continuation_event_log = pending.event_log
                                 continuation_graph_input = (existing.source_manifest or {}).get("graph_input_asset")
                                 if continuation_graph_input is None:
@@ -380,6 +384,7 @@ class SessionService:
                         **({"framework_graph_input": continuation_graph_input,
                             "continue_from_checkpoint": True,
                             "framework_pending_tool_materials": continuation_tool_materials,
+                            "framework_completed_model_response": continuation_model_response,
                             "framework_pending_event_log": continuation_event_log}
                             if native_pending_continuation else {}),
                     )
@@ -2334,6 +2339,7 @@ class SessionService:
         continue_from_checkpoint: bool = False,
         framework_pending_tool_materials=(),
         framework_pending_event_log=None,
+        framework_completed_model_response=None,
     ) -> ConversationResponse | SessionSnapshot:
         session_id = session.id
         turn_fenced_write = {"turn_lease_token": turn_lease_token}
@@ -2665,7 +2671,8 @@ class SessionService:
                 **({"framework_graph_input": framework_graph_input,
                     "continue_from_checkpoint": True,
                     "framework_pending_tool_materials": framework_pending_tool_materials,
-                    "framework_pending_event_log": framework_pending_event_log}
+                    "framework_pending_event_log": framework_pending_event_log,
+                    "framework_completed_model_response": framework_completed_model_response}
                     if continue_from_checkpoint else {}),
                 **({"projection_identity": projection_identity} if projection_identity is not None else {}),
             )

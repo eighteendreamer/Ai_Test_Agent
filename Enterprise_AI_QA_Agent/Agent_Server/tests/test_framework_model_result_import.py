@@ -153,6 +153,39 @@ async def test_model_middleware_explicit_selection_never_calls_handler(harness, 
 
 
 @pytest.mark.asyncio
+async def test_selected_model_response_is_consumed_before_a_later_position_can_send(harness, monkeypatch):
+    from types import SimpleNamespace
+    from langchain.agents.middleware.types import ModelRequest, ModelResponse
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+
+    async with completed_graph(harness, monkeypatch) as (h, arguments, original, before, call, requests):
+        def request_at(execution):
+            return ModelRequest(model=arguments["model"], messages=arguments["messages"], tools=[],
+                tool_choice=arguments["options"].get("tool_choice"),
+                model_settings={key: value for key, value in arguments["options"].items() if key != "tool_choice"},
+                runtime=SimpleNamespace(execution_info=execution))
+
+        middleware = FrameworkModelCallMiddleware(policy=h.policy, owner=h.owner.runtime_owner,
+            model_key=h.request.model_key, completed_response=call)
+        async def send(request):
+            return ModelResponse(result=[await request.model.ainvoke(request.messages)])
+
+        next_position = SimpleNamespace(thread_id=h.binding.thread_id, task_id="next-model-task",
+            checkpoint_ns="model:next-model-task")
+        with pytest.raises(ValueError, match="frozen request"):
+            await middleware.awrap_model_call(request_at(next_position), send)
+        assert len(requests) == 1 and await h.calls.snapshot(h.binding) == before
+        for _ in range(2):
+            assert await middleware.awrap_model_call(request_at(arguments["execution_info"]), send) == original
+        assert len(requests) == 1 and await h.calls.snapshot(h.binding) == before
+        result = await middleware.awrap_model_call(request_at(next_position), send)
+        assert result.result[0].content == original.result[0].content
+        after = await h.calls.snapshot(h.binding)
+        assert len(requests) == 2 and len(after.calls) == 2
+        assert after.calls[0] == call and after.calls[1].phase == "completed"
+
+
+@pytest.mark.asyncio
 async def test_completed_graph_response_preserves_structured_output_as_original_json(harness, monkeypatch):
     from langchain.agents import create_agent
     from langchain.agents.structured_output import ProviderStrategy
