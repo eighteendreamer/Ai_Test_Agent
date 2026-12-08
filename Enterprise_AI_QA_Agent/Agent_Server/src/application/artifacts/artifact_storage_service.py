@@ -227,6 +227,8 @@ class ArtifactStorageService:
                 cache[inline_key] = stored_inline
             value.update(stored_inline)
             value.pop("content", None)
+            if stored_inline.get("path"):
+                cache[f"rustfs-sha256:{stored_inline['path']}"] = {"sha256": stored_inline["sha256"]}
 
         cached = self._cached_artifact(value, cache)
         if cached is not None:
@@ -240,6 +242,30 @@ class ArtifactStorageService:
                 cache=cache,
             )
             value.update(stored)
+
+        uri = str(value.get("path") or "").strip()
+        if uri.startswith("rustfs://"):
+            expected_sha256 = value.get("sha256")
+            if "content" in value:
+                content = value["content"]
+                if isinstance(content, str):
+                    raw_content = content.encode("utf-8")
+                elif isinstance(content, (bytes, bytearray, memoryview)):
+                    raw_content = bytes(content)
+                else:
+                    raise ValueError("RustFS artifact inline content has an unsupported type.")
+                content_sha256 = hashlib.sha256(raw_content).hexdigest()
+                if expected_sha256 is not None and expected_sha256 != content_sha256:
+                    raise ValueError("RustFS artifact inline content differs from its supplied SHA256.")
+                expected_sha256 = content_sha256
+            object_sha = cache.get(f"rustfs-sha256:{uri}")
+            actual_sha256 = (object_sha or {}).get("sha256")
+            if actual_sha256 is None:
+                actual_sha256 = self.read_object_sha256_sync(uri)
+                cache[f"rustfs-sha256:{uri}"] = {"sha256": actual_sha256}
+            if expected_sha256 is not None and expected_sha256 != actual_sha256:
+                raise ValueError("RustFS artifact content differs from its supplied SHA256.")
+            value["sha256"] = actual_sha256
 
         for key, item in list(value.items()):
             if key == "path" and self._is_file_artifact(value):
@@ -320,6 +346,7 @@ class ArtifactStorageService:
             "content_type": content_type,
             "original_filename": original_filename,
             "size_bytes": len(raw),
+            "sha256": digest,
         }
 
     def _cached_artifact(self, value: dict[str, Any], cache: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
@@ -362,6 +389,7 @@ class ArtifactStorageService:
             turn_id=turn_id,
             tool_key=tool_key,
         )
+        source_sha256 = self._sha256_file(local_path)
         content_type = self._content_type(local_path)
         client = self._rustfs_client()
         self._ensure_bucket(client, self._settings.storage.rustfs_bucket)
@@ -391,6 +419,8 @@ class ArtifactStorageService:
         )
 
         rustfs_uri = f"rustfs://{self._settings.storage.rustfs_bucket}/{object_name}"
+        if self._sha256_file(local_path) != source_sha256:
+            raise RuntimeError("Local artifact file changed during RustFS storage.")
         stored = {
             "path": rustfs_uri,
             "uri": rustfs_uri,
@@ -399,8 +429,10 @@ class ArtifactStorageService:
             "object_name": object_name,
             "content_type": content_type,
             "original_local_path": str(local_path),
+            "sha256": source_sha256,
         }
         cache[cache_key] = stored
+        cache[f"rustfs-sha256:{rustfs_uri}"] = {"sha256": source_sha256}
 
         if not self._settings.storage.artifact_keep_local_copy:
             self._remove_local_file(local_path)
@@ -444,6 +476,51 @@ class ArtifactStorageService:
         guessed, _ = mimetypes.guess_type(str(path))
         return guessed or "application/octet-stream"
 
+    @staticmethod
+    def _sha256_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with Path(path).open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def read_object_sha256_sync(self, uri: str) -> str:
+        """Hash the exact current RustFS object without buffering it in memory."""
+        if not self.enabled or not uri.startswith("rustfs://"):
+            raise ValueError("Object digest inspection requires an enabled RustFS URI.")
+        bucket, object_name = self._parse_rustfs_uri(uri)
+        try:
+            response = self._rustfs_client().get_object(Bucket=bucket, Key=object_name)
+        except Exception as exc:
+            logger.exception("rustfs_object_digest_read_failed", extra={
+                "bucket": bucket, "object_name": object_name, "error_type": type(exc).__name__})
+            raise RuntimeError("Failed to read RustFS artifact bytes for integrity verification.") from exc
+        body = response["Body"]
+        digest, size_bytes = hashlib.sha256(), 0
+        try:
+            while True:
+                chunk = body.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                size_bytes += len(chunk)
+        except Exception as exc:
+            logger.exception("rustfs_object_digest_stream_failed", extra={
+                "bucket": bucket, "object_name": object_name, "size_bytes": size_bytes,
+                "error_type": type(exc).__name__})
+            raise RuntimeError("RustFS artifact byte stream failed during integrity verification.") from exc
+        finally:
+            body.close()
+        expected_size = response.get("ContentLength")
+        if expected_size is not None and expected_size != size_bytes:
+            logger.warning("rustfs_object_digest_size_mismatch", extra={
+                "bucket": bucket, "object_name": object_name, "expected_size": expected_size,
+                "actual_size": size_bytes})
+            raise RuntimeError("RustFS artifact size changed during integrity verification.")
+        logger.info("rustfs_object_digest_read", extra={
+            "bucket": bucket, "object_name": object_name, "size_bytes": size_bytes})
+        return digest.hexdigest()
+
     def _rustfs_client(self):
         with self._client_lock:
             if self._closed:
@@ -481,7 +558,11 @@ class ArtifactStorageService:
         return client
 
     async def close(self) -> None:
-        await asyncio.to_thread(self._close_client)
+        await asyncio.to_thread(self.close_sync)
+
+    def close_sync(self) -> None:
+        """Close a short-lived storage reader created by a synchronous transaction."""
+        self._close_client()
 
     def _close_client(self) -> None:
         with self._client_lock:

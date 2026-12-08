@@ -55,6 +55,7 @@ class FrameworkMessagePendingRead:
     model_calls_sha256: str
     tool_jobs_sha256: str
     tool_artifacts_sha256: str
+    tool_external_objects_sha256: str
     originals: tuple = field(repr=False)
     execution_authority: Literal[False] = False
 
@@ -119,11 +120,13 @@ def require_pending_tool_originals(original, binding, native, jobs, *, event_log
         [job for job in jobs if job.id in represented], event_log=event_log, projected_outputs=projected_outputs))
 
 
-def _read_originals(tasks, binding, task_id, before, native, *, allow_recovery_predecessor=False):
+def _read_originals(tasks, binding, task_id, before, native, *, allow_recovery_predecessor=False,
+                    verify_external_objects=False):
     with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
         configure_runtime_owner_transaction(cur, tasks._settings)
         return _assemble_originals(cur, tasks, binding, task_id, before, native,
-            allow_recovery_predecessor=allow_recovery_predecessor)
+            allow_recovery_predecessor=allow_recovery_predecessor,
+            verify_external_objects=verify_external_objects)
 
 
 def _pending_originals(tasks, binding, task_id, *, allow_recovery_predecessor=False):
@@ -133,7 +136,8 @@ def _pending_originals(tasks, binding, task_id, *, allow_recovery_predecessor=Fa
             allow_recovery_predecessor=allow_recovery_predecessor)
 
 
-def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_recovery_predecessor=False):
+def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_recovery_predecessor=False,
+                        verify_external_objects=False):
     current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor)
     _require(current == before, "Ordinary pending original materials changed during native read")
@@ -147,8 +151,8 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
     _require(prefix.schema_version == 2
         and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
         "Ordinary pending checkpoint model settlement differs from its original ledger")
-    outputs, artifacts_hash = read_projected_job_outputs(cur, tasks._settings, jobs,
-        include_artifact_digest=True)
+    outputs, artifacts_hash, external_objects_hash = read_projected_job_outputs(cur, tasks._settings, jobs,
+        include_artifact_digest=True, verify_external_objects=verify_external_objects)
     tail_events, tail_references = read_pending_tool_event_tail(cur, tasks._settings, binding,
         prefix, native, jobs, prefix_event_log=prefix_events)
     events = [*prefix_events, *tail_events]
@@ -156,20 +160,22 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
         event_log=events, projected_outputs=outputs)
     references = (*prefix.events, *tail_references)
     return FrameworkMessagePendingRead(original, source, native, prefix, events, references, tuple(jobs),
-        materials, outputs, model_hash, tool_hash, artifacts_hash, current)
+        materials, outputs, model_hash, tool_hash, artifacts_hash, external_objects_hash, current)
 
 
-def read_pending_message_in_transaction(cur, tasks, binding, task_id, proof, *, allow_recovery_predecessor=False):
+def read_pending_message_in_transaction(cur, tasks, binding, task_id, proof, *, allow_recovery_predecessor=False,
+                                        verify_external_objects=True):
     """Revalidate the exact ordinary pending source while caller locks are held."""
     before = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor)
     original, source = before[:2]
     native = read_native_pending_original(cur, tasks._settings, source, proof, original)
     return _assemble_originals(cur, tasks, binding, task_id, before, native,
-        allow_recovery_predecessor=allow_recovery_predecessor)
+        allow_recovery_predecessor=allow_recovery_predecessor,
+        verify_external_objects=verify_external_objects)
 
 
-def _pending_recovery_sha256(read, *, schema_version, include_artifact_digest):
+def _pending_recovery_sha256(read, *, schema_version, include_artifact_digest, include_external_objects=False):
     value = {
         "schema_version": schema_version,
         "scope": "settled_ordinary_graph_pending",
@@ -185,14 +191,17 @@ def _pending_recovery_sha256(read, *, schema_version, include_artifact_digest):
     }
     if include_artifact_digest:
         value["tool_artifacts_sha256"] = read.tool_artifacts_sha256
+    if include_external_objects:
+        value["tool_external_objects_sha256"] = read.tool_external_objects_sha256
     return approval_value_hash(value)
 
 
 def pending_recovery_sha256(read, *, version=2):
     """Digest each pending-material contract under its explicit format version."""
-    if type(version) is not int or version not in {1, 2}:
+    if type(version) is not int or version not in {1, 2, 3}:
         raise ValueError("Unsupported ordinary pending digest version")
-    return _pending_recovery_sha256(read, schema_version=version, include_artifact_digest=version >= 2)
+    return _pending_recovery_sha256(read, schema_version=version, include_artifact_digest=version >= 2,
+        include_external_objects=version >= 3)
 
 
 def _legacy_stage46_artifact_digest(read):
@@ -201,19 +210,22 @@ def _legacy_stage46_artifact_digest(read):
 
 
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
-    """Verify explicit Stage47 contracts and the two historical unversioned Stage46 forms."""
-    if stage_schema_version >= 47:
+    """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
+    if stage_schema_version >= 48:
+        return (link.pending_sha256_version == 3
+            and pending_recovery_sha256(read, version=3) == link.pending_sha256)
+    if stage_schema_version == 47:
         return (link.pending_sha256_version == 2
             and pending_recovery_sha256(read, version=2) == link.pending_sha256)
-    # Stage46 was committed once without the artifact digest (§1075) and once
-    # with it still labeled schema_version=1 (§1076). Neither wire form carried
-    # a digest-version field, so accept only an exact match to those records.
+    # Stage46 was committed with the original v1 digest and with the §1076
+    # artifact digest mislabeled as schema_version=1. Preserve those wire forms.
     return (stage_schema_version == 46 and link.pending_sha256_version is None
         and link.pending_sha256 in {pending_recovery_sha256(read, version=1),
             _legacy_stage46_artifact_digest(read)})
 
 
-async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_recovery_predecessor=False):
+async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_recovery_predecessor=False,
+                               verify_external_objects=True):
     """Stable read evidence only; admission must recheck the head under its locks."""
     try:
         before = await asyncio.to_thread(_pending_originals, tasks, binding, task_id,
@@ -227,7 +239,8 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
         # Match the completed-message reader's boundary: disposing native I/O
         # can yield too. Recheck application originals only after that boundary.
         assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
-            allow_recovery_predecessor=allow_recovery_predecessor)
+            allow_recovery_predecessor=allow_recovery_predecessor,
+            verify_external_objects=verify_external_objects)
     except Exception as exc:
         logger.warning("framework_message_pending_originals_rejected", extra={"binding_id": binding.binding_id,
             "task_id": task_id, "error_type": type(exc).__name__})

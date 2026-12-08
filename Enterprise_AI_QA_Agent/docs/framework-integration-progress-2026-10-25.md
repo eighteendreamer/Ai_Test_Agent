@@ -40454,3 +40454,25 @@ P0差异根因仍以§54及§1030记录为准：固定Postgres saver按task path
 | D；§6.2/§17.3；E1/E3协议观察 | §1078 | 无产品代码改动；复用正式SDK/client hook；私有计划、报告与真实请求原件 | self-test 4 mock/外网0；真实4请求、每场1次HTTP 200；配置指纹一致；Key未写入证据 | 独立token/账单证明、供应商兼容修复、结构化结果与独立评分、完整D/E/F及全项目出口 | 本节文档提交，ID见交付 |
 
 整体goal继续active。§994撤回的旧4–8周估计仍不适用于当前剩余范围；P0、A1/A2/A3/B/C/D/E/F仍有开放验收，当前没有足够证据给出可信完成日期，也不能称项目接近整体完成。
+
+## 1079. v4 C、§10.1/H11 与 §15：普通待办恢复核对 RustFS 附件对象字节（2026-12-08）
+
+承接§1077的Stage47附件行原件摘要。本步将RustFS外部对象字节摘要纳入新Stage48恢复契约，使普通待办恢复在successor准入和claim时核对数据库附件行、ToolJob descriptor及对象当前字节。Stage46/47摘要格式保持精确兼容；旧Worker仍在claim前延后超出能力的Stage48。只关闭RustFS对象字节漂移这一子项，不代表所有附件后端、P0独立Worker或C阶段完成。
+
+依据位置→问题→采用：①`ArtifactStorageService`已有统一RustFS上传、URI解析、对象读取和清理边界；既有附件恢复reader只核对PostgreSQL `ToolArtifactRecord`和ToolJob descriptor，摘要没有覆盖对象存储字节。→上传时记录内联内容或源文件SHA256，文件上传前后复核本机源文件稳定性；pending reader在Stage48核验时对RustFS对象流式计算SHA256、核对内容长度及冻结摘要，不把对象整体载入内存；无摘要、对象不可读、流中断、长度变化或摘要不符均拒绝恢复。复用现有pending reader、恢复admission/claim和摘要链路，不新建恢复分支或调度层。②§1077明确Stage46两种历史摘要wire形态及Stage47 digest v2。→新增digest v3与Stage48标记，保留旧格式的精确匹配及Worker版本门。
+
+修复前真实RustFS/PG/Redis恢复样本复现了对象字节变化后仍签发successor；纯服务层测试同时覆盖上传摘要、已有对象引用、摘要冲突及无`type`字段URI。实施后真实RustFS测试覆盖：先上传fixture自有原件，改写同一URI的对象字节，恢复admission拒绝且无successor/新领域副作用，最后删除并确认fixture对象不存在。初次真实RustFS命令因未打开真实PG/Redis fixture而skip；随后按项目既有环境开关重跑，结果通过。该I/O在pending恢复数据库事务中执行，流式读取避免内存随对象大小增长，但外部对象服务延迟会延长附件行共享锁的持有时间；高延迟/大对象容量与延迟边界仍待单独验收。
+
+| JUnit/验证 | 结果 | 证据范围 |
+| --- | --- | --- |
+| RustFS对象漂移／pending准入 | **1 passed／13.76s** | 使用现有bigdata-major PostgreSQL/Redis及配置好的RustFS；fixture自有对象同URI改写后拒绝恢复，finally删除并确认对象不存在；无新容器或镜像 |
+| Artifact、pending、recovery、stage、reader、event、Worker跨层模块 | **703 passed、1 skipped／143.98s** | 8个受影响测试模块；skip如实保留，范围不是全量测试 |
+| compileall／限定diff check | **13个变更Python源/测试文件编译成功；`git diff --check`退出0** | 未运行Ruff/mypy；项目此处未配置/未安装相应lint/typecheck |
+
+当前工作区还存在与本步无关的历史删除、旧方案文件改动及私有日志未跟踪目录；不恢复、不覆盖，也不纳入本节提交。供应商调用无新增。准确pytest命令均从`Agent_Server`目录使用固定`E:/MiniConda3/envs/Agent/python.exe`执行：8模块回归命令为`python -m pytest tests/test_artifact_storage_service.py tests/test_framework_message_pending_recovery.py tests/test_framework_message_recovery.py tests/test_framework_message_stages.py tests/test_framework_message_pending_reader.py tests/test_framework_message_pending_events.py tests/test_agent_v2_worker_contract.py tests/test_framework_harness_settings.py -q`；RustFS单例命令为`QA_RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 python -m pytest tests/test_framework_message_pending_recovery.py::test_real_rustfs_artifact_byte_drift_blocks_pending_recovery -q -rs`（Windows使用PowerShell环境变量设置）。本步最终代码改动文件及测试清单见对应commit。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H11、§15公共故障恢复与摘要兼容 | §1079 | ArtifactStorageService上传/读取SHA256；pending原件摘要v3、Stage48；RustFS漂移admission负例及附件URI/上传契约测试 | 真实RustFS单例1通过；8模块703通过、1 skip；13文件compileall及限定diff check通过 | 外部对象大文件/高延迟与锁持有压力、其它pending/强杀/并发/重复claim、P0独立Worker原生messages精确样本、A1/A2/A3/B/C/D/E/F和发布/回滚出口 | 本节与本步代码、测试同一提交，完整ID见Git历史 |
+
+整体goal继续active。P0独立Worker原生`messages`样本最近仍在Redis `lease_missing`处被截断，未达到终态比较；本步没有重测或解除该阻塞。A1/A2/A3/B/C/D/E/F及供应商质量门仍有开放验收，当前证据不足以给出可信结束日期；不能称整体已完成或接近完成。

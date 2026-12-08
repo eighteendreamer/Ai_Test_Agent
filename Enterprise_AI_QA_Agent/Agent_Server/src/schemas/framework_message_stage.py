@@ -25,7 +25,7 @@ class FrameworkMessageRecoveryLink(BaseModel):
     result_reference: str | None = Field(default=None, min_length=1)
     result_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     pending_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    pending_sha256_version: Literal[2] | None = None
+    pending_sha256_version: Literal[2, 3] | None = None
     native_pending_proof: dict[str, Any] | None = None
 
     @model_serializer(mode="wrap")
@@ -133,7 +133,7 @@ class FrameworkPausedInvocationArchive(BaseModel):
 class FrameworkMessageStage(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47] = 3
+    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48] = 3
     task_id: str
     binding_id: str
     input_sha256: str

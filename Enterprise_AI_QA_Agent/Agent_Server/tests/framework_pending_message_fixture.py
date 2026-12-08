@@ -28,7 +28,9 @@ from tests.test_runtime_binding_persistence import make_binding, make_command, m
 @pytest_asyncio.fixture
 async def ordinary_pending_message(request, projection_harness, root_budget_provider):
     h = projection_harness
-    inline_artifact = getattr(request, 'param', None) == 'inline_artifact'
+    artifact_mode = getattr(request, 'param', None)
+    inline_artifact = artifact_mode == 'inline_artifact'
+    rustfs_artifact = artifact_mode in {'rustfs_artifact', 'rustfs_live_artifact'}
     transport, (url, requests) = root_budget_provider
     config = _config(transport, url, key='fake')
     fingerprint = model_config_fingerprint(config)
@@ -57,14 +59,64 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
     h.runtime._model_runtime_service = models
     adapter = h.runtime._deep_agent_bound_runtime_adapter
     adapter._model_resolver = models.resolve_langchain_chat_model
+    if rustfs_artifact:
+        from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+
+        service = ArtifactStorageService(h.settings)
+        if artifact_mode == 'rustfs_artifact':
+            class ObjectBody:
+                def __init__(self, content):
+                    self.content = content
+                    self.position = 0
+
+                def read(self, size=-1):
+                    if size < 0:
+                        size = len(self.content) - self.position
+                    chunk = self.content[self.position:self.position + size]
+                    self.position += len(chunk)
+                    return chunk
+
+                def close(self):
+                    pass
+
+            class ObjectClient:
+                def __init__(self):
+                    self.buckets = {'qa-agent'}
+                    self.objects = {}
+
+                def head_bucket(self, *, Bucket):
+                    assert Bucket in self.buckets
+
+                def put_object(self, *, Bucket, Key, Body, ContentType):
+                    self.objects[(Bucket, Key)] = (Body, ContentType)
+
+                def get_object(self, *, Bucket, Key):
+                    content, content_type = self.objects[(Bucket, Key)]
+                    return {'Body': ObjectBody(content), 'ContentType': content_type,
+                        'ContentLength': len(content), 'ETag': '"pending-fixture"'}
+
+                def close(self):
+                    pass
+
+            h.pending_rustfs_client = ObjectClient()
+            service._rustfs_client = lambda: h.pending_rustfs_client
+        else:
+            client = service._rustfs_client()
+            client.head_bucket(Bucket=h.settings.storage.rustfs_bucket)
+            h.pending_rustfs_client = client
+        h.runtime._tool_runtime_service._artifact_storage_service = service
+
     async def waiting(arguments, context):
         h.effects.append((arguments['value'], context.tool_job_id))
         if arguments['value'] == 'B':
             return {'status': 'waiting_resource', 'waiting_reason': 'browser_lease_lost'}
         result = {'status': 'completed', 'summary': 'original A result', 'value': 'A'}
-        if inline_artifact:
-            result['artifacts'] = [{'type': 'text', 'label': 'evidence.txt',
-                'content': 'original attachment bytes', 'source_tag': 'pending-fixture'}]
+        if inline_artifact or rustfs_artifact:
+            artifact = {'type': 'text', 'label': 'evidence.txt',
+                'content': 'original attachment bytes', 'source_tag': 'pending-fixture'}
+            if rustfs_artifact:
+                artifact['filename'] = 'evidence.txt'
+            result['artifacts'] = [artifact]
         return result
     h.runtime._tool_runtime_service._handlers['inspect_value'] = waiting
     session = await h.store.get_session(h.session_id)

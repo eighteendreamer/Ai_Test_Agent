@@ -123,6 +123,8 @@ def test_recovery_link_serializer_preserves_legacy_and_explicit_digest_versions(
 
     current = FrameworkMessageRecoveryLink(**identity, pending_sha256_version=2)
     assert current.model_dump(mode="json")["pending_sha256_version"] == 2
+    next_format = FrameworkMessageRecoveryLink(**identity, pending_sha256_version=3)
+    assert next_format.model_dump(mode="json")["pending_sha256_version"] == 3
 
 
 @pytest.mark.asyncio
@@ -345,7 +347,7 @@ async def test_approval_preparation_format_is_checked_before_claim(operation, re
 
 
 @pytest.mark.asyncio
-async def test_stage47_native_continuation_is_deferred_by_v46_worker_before_claim():
+async def test_stage48_native_continuation_is_deferred_by_v47_worker_before_claim():
     selected = binding()
     task = stored_task(selected)
     task.operation = "message_recover"
@@ -354,16 +356,16 @@ async def test_stage47_native_continuation_is_deferred_by_v46_worker_before_clai
 
     async def version(task_id, *, session_id):
         assert task_id == task.id and session_id == task.session_id
-        return 47
+        return 48
 
     tasks.get_framework_message_stage_version = version
     dispatcher = AgentTaskDispatcher(_Settings(), tasks, None, None,
-        framework_capabilities=FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=46))
+        framework_capabilities=FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=47))
     envelope = command(selected).model_copy(update={"operation": "message_recover", "reference_id": task.reference_id})
     delivery = QueuedTask("message-1", envelope.model_dump(mode="json"))
 
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        await dispatcher.handle_v2(delivery, worker_id="legacy-v46-worker")
+        await dispatcher.handle_v2(delivery, worker_id="legacy-v47-worker")
 
     assert tasks.claimed == []
 

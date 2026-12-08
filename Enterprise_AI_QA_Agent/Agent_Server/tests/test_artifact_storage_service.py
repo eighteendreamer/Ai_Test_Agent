@@ -24,10 +24,15 @@ class _ClientError(Exception):
 class _Body:
     def __init__(self, content: bytes) -> None:
         self._content = content
+        self._position = 0
         self.closed = False
 
-    def read(self) -> bytes:
-        return self._content
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            size = len(self._content) - self._position
+        chunk = self._content[self._position:self._position + size]
+        self._position += len(chunk)
+        return chunk
 
     def close(self) -> None:
         self.closed = True
@@ -71,6 +76,9 @@ class _RustFSClient:
 
     def delete_object(self, *, Bucket: str, Key: str) -> None:
         self.objects.pop((Bucket, Key), None)
+
+    def close(self) -> None:
+        pass
 
 
 def _settings(tmp_path: Path, *, backend: str = "rustfs") -> SimpleNamespace:
@@ -143,6 +151,7 @@ def test_rustfs_rewrites_file_artifact_and_rejects_minio_uri(tmp_path: Path, in_
     )
 
     stored = output["artifacts"][0]
+    assert stored["sha256"] == hashlib.sha256(artifact.read_bytes()).hexdigest()
     source = hashlib.sha256(str(artifact.resolve()).encode("utf-8")).hexdigest()
     expected = "owned/result.json" if in_artifact_root else f"session-1/turn-1/api-test/source-{source}/result.json"
     assert stored["path"] == f"rustfs://qa-agent/{expected}"
@@ -182,9 +191,38 @@ def test_rustfs_rewrites_inline_content_artifact_and_reuses_embedded_copy(tmp_pa
     assert embedded["path"] == stored["path"]
     assert stored["storage_backend"] == "rustfs"
     assert stored["size_bytes"] == len(content.encode("utf8"))
+    assert stored["sha256"] == hashlib.sha256(content.encode("utf8")).hexdigest()
+    assert embedded["sha256"] == stored["sha256"]
     assert "content" not in stored and "content" not in embedded
     assert len(client.objects) == 1
     assert next(iter(client.objects.values())) == (content.encode("utf8"), "application/json")
+
+
+def test_existing_rustfs_artifact_reference_is_frozen_to_current_object_sha256(tmp_path: Path) -> None:
+    client = _RustFSClient()
+    client.buckets.add("qa-agent")
+    client.objects[("qa-agent", "owned/existing.json")] = (b"frozen object bytes", "application/json")
+    service = ArtifactStorageService(_settings(tmp_path))
+    service._rustfs_client = lambda: client
+
+    result = asyncio.run(service.store_output_artifacts(
+        {"artifacts": [{"type": "json", "label": "existing.json",
+            "path": "rustfs://qa-agent/owned/existing.json"}]},
+        session_id="session-1", turn_id="turn-1", tool_key="api-test"))
+
+    descriptor = result["artifacts"][0]
+    assert descriptor["sha256"] == hashlib.sha256(b"frozen object bytes").hexdigest()
+    untyped = asyncio.run(service.store_output_artifacts(
+        {"artifacts": [{"path": descriptor["path"]}]},
+        session_id="session-1", turn_id="turn-1", tool_key="api-test"))["artifacts"][0]
+    assert untyped["sha256"] == descriptor["sha256"]
+    with pytest.raises(ValueError, match="differs from its supplied SHA256"):
+        asyncio.run(service.store_output_artifacts(
+            {"artifacts": [{"type": "json", "label": "existing.json",
+                "path": descriptor["path"], "sha256": "0" * 64}]},
+            session_id="session-1", turn_id="turn-1", tool_key="api-test"))
+    client.objects[("qa-agent", "owned/existing.json")] = (b"changed object bytes", "application/json")
+    assert service.read_object_sha256_sync(descriptor["path"]) == hashlib.sha256(b"changed object bytes").hexdigest()
 
 
 def test_non_rustfs_backend_is_disabled(tmp_path: Path) -> None:

@@ -1,6 +1,8 @@
 """Resume the real ordinary wait through its original message recovery chain."""
 import asyncio
 from copy import deepcopy
+import hashlib
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +18,10 @@ from tests.framework_pending_message_fixture import (
 from tests.test_framework_approval_recovery import run_delivery
 
 
+LIVE_RUSTFS = pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
+    reason="requires existing RustFS and a fixture-owned object")
+
+
 def _pending_digest_sample():
     def dumped(value):
         return SimpleNamespace(model_dump=lambda mode="json": value)
@@ -26,10 +32,11 @@ def _pending_digest_sample():
         native_read=SimpleNamespace(proof=dumped({"checkpoint_id": "checkpoint"})),
         checkpoint_event_prefix=dumped({"schema_version": 2, "events": []}),
         event_references=(dumped({"event_id": "event"}),), event_log=[{"type": "tool.execution_completed"}],
-        model_calls_sha256="m" * 64, tool_jobs_sha256="j" * 64, tool_artifacts_sha256="a" * 64)
+        model_calls_sha256="m" * 64, tool_jobs_sha256="j" * 64, tool_artifacts_sha256="a" * 64,
+        tool_external_objects_sha256="x" * 64)
 
 
-def test_pending_recovery_hash_versions_preserve_stage46_and_require_stage47_marker():
+def test_pending_recovery_hash_versions_preserve_stage46_stage47_and_require_stage48_marker():
     read = _pending_digest_sample()
     original_material = {
         "scope": "settled_ordinary_graph_pending",
@@ -46,18 +53,25 @@ def test_pending_recovery_hash_versions_preserve_stage46_and_require_stage47_mar
     legacy_hash = approval_value_hash({"schema_version": 1, **original_material})
     legacy_artifact_hash = approval_value_hash({"schema_version": 1, **original_material,
         "tool_artifacts_sha256": read.tool_artifacts_sha256})
-    current_hash = approval_value_hash({"schema_version": 2, **original_material,
+    stage47_hash = approval_value_hash({"schema_version": 2, **original_material,
         "tool_artifacts_sha256": read.tool_artifacts_sha256})
+    stage48_hash = approval_value_hash({"schema_version": 3, **original_material,
+        "tool_artifacts_sha256": read.tool_artifacts_sha256,
+        "tool_external_objects_sha256": read.tool_external_objects_sha256})
     assert pending_recovery_sha256(read, version=1) == legacy_hash
-    assert pending_recovery_sha256(read, version=2) == current_hash
+    assert pending_recovery_sha256(read, version=2) == stage47_hash
+    assert pending_recovery_sha256(read, version=3) == stage48_hash
     for digest in (legacy_hash, legacy_artifact_hash):
         link = SimpleNamespace(pending_sha256=digest, pending_sha256_version=None)
         assert pending_recovery_sha256_matches(read, link, stage_schema_version=46)
         assert not pending_recovery_sha256_matches(read, link, stage_schema_version=47)
 
-    link = SimpleNamespace(pending_sha256=current_hash, pending_sha256_version=2)
+    link = SimpleNamespace(pending_sha256=stage47_hash, pending_sha256_version=2)
     assert pending_recovery_sha256_matches(read, link, stage_schema_version=47)
-    assert not pending_recovery_sha256_matches(read, link, stage_schema_version=46)
+    assert not pending_recovery_sha256_matches(read, link, stage_schema_version=48)
+    link = SimpleNamespace(pending_sha256=stage48_hash, pending_sha256_version=3)
+    assert pending_recovery_sha256_matches(read, link, stage_schema_version=48)
+    assert not pending_recovery_sha256_matches(read, link, stage_schema_version=47)
 
 
 @pytest.mark.asyncio
@@ -182,3 +196,82 @@ async def test_pending_recovery_admission_rejects_artifact_drift_before_successo
         assert current[0].label == 'changed label'
     else:
         assert current[0].metadata['source_tag'] == 'changed metadata'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("ordinary_pending_message", ["rustfs_artifact"], indirect=True)
+async def test_pending_recovery_admission_rejects_rustfs_artifact_byte_drift(ordinary_pending_message, monkeypatch):
+    h = ordinary_pending_message
+    from src.application.artifacts import artifact_storage_service
+
+    storage_type = artifact_storage_service.ArtifactStorageService
+
+    def fixture_storage(settings):
+        storage = storage_type(settings)
+        storage._rustfs_client = lambda: h.pending_rustfs_client
+        return storage
+
+    monkeypatch.setattr(artifact_storage_service, "ArtifactStorageService", fixture_storage)
+    source_job = next(job for job in await h.jobs.list_jobs(h.session_id)
+        if job.turn_id == h.binding.turn_id and job.input_payload.get('value') == 'A')
+    descriptor = source_job.output_payload['artifacts'][0]
+    assert descriptor['path'].startswith('rustfs://qa-agent/')
+    assert 'content' not in descriptor
+    artifacts = await h.jobs.list_artifacts(tool_job_id=source_job.id)
+    assert len(artifacts) == 1 and artifacts[0].path == descriptor['path']
+    assert h.pending_rustfs_client.objects
+    object_key = next(key for key in h.pending_rustfs_client.objects if key[1] == descriptor['object_name'])
+    original_bytes, content_type = h.pending_rustfs_client.objects[object_key]
+    assert original_bytes == b'original attachment bytes'
+
+    h.pending_rustfs_client.objects[object_key] = (b'changed object bytes', content_type)
+    effects_before, requests_before = deepcopy(h.effects), deepcopy(h.pending_requests)
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
+        native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+
+    assert successor is None
+    assert descriptor["sha256"] == hashlib.sha256(original_bytes).hexdigest()
+    assert not [task for task in await h.tasks.list_session(h.session_id) if task.operation == 'message_recover']
+    assert await h.tasks.get(h.owner.id) == h.expired
+    assert h.effects == effects_before and h.pending_requests == requests_before
+    assert h.pending_rustfs_client.objects[object_key][0] == b'changed object bytes'
+
+
+@pytest.mark.asyncio
+@LIVE_RUSTFS
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("ordinary_pending_message", ["rustfs_live_artifact"], indirect=True)
+async def test_real_rustfs_artifact_byte_drift_blocks_pending_recovery(ordinary_pending_message):
+    h = ordinary_pending_message
+    storage = h.runtime._tool_runtime_service._artifact_storage_service
+    source_job = next(job for job in await h.jobs.list_jobs(h.session_id)
+        if job.turn_id == h.binding.turn_id and job.input_payload.get('value') == 'A')
+    descriptor = source_job.output_payload['artifacts'][0]
+    artifact = next(iter(await h.jobs.list_artifacts(tool_job_id=source_job.id)))
+    uri = descriptor['path']
+    original_bytes = b'original attachment bytes'
+    assert uri.startswith(f'rustfs://{h.settings.storage.rustfs_bucket}/')
+    assert descriptor['sha256'] == hashlib.sha256(original_bytes).hexdigest()
+    assert artifact.metadata['sha256'] == descriptor['sha256']
+
+    try:
+        stored = await storage.read_object_uri(uri)
+        assert stored['content'] == original_bytes
+        corrupted = await storage.store_uploaded_bytes(content=b'changed RustFS object bytes',
+            filename='evidence.txt', object_prefix='', bucket_name=stored['bucket'],
+            object_name=stored['object_name'], content_type=stored['content_type'])
+        assert corrupted['uri'] == uri
+
+        effects_before, requests_before = deepcopy(h.effects), deepcopy(h.pending_requests)
+        successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
+            native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+        assert successor is None
+        assert not [task for task in await h.tasks.list_session(h.session_id) if task.operation == 'message_recover']
+        assert await h.tasks.get(h.owner.id) == h.expired
+        assert h.effects == effects_before and h.pending_requests == requests_before
+        assert (await storage.read_object_uri(uri))['content'] == b'changed RustFS object bytes'
+    finally:
+        await storage.delete_object_uri(uri)
+        assert await storage.read_object_uri_if_exists(uri) is None
+        await storage.close()

@@ -157,7 +157,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             _reject("Ordinary native continuation has unresolved model attempts")
         proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
             execution_sha256=stage.execution_sha256, model_calls_sha256=pending_read.model_calls_sha256,
-            pending_sha256=pending_recovery_sha256(pending_read, version=2), pending_sha256_version=2,
+            pending_sha256=pending_recovery_sha256(pending_read, version=3), pending_sha256_version=3,
             native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
     if stage.phase == "submitted":
         if snapshot.calls:
@@ -383,7 +383,8 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         )
 
         pending_read = read_pending_message_in_transaction(cur, tasks, binding, predecessor["id"],
-            link.native_pending_proof, allow_recovery_predecessor=True)
+            link.native_pending_proof, allow_recovery_predecessor=True,
+            verify_external_objects=stage.schema_version >= 48)
         if not pending_recovery_sha256_matches(pending_read, link, stage_schema_version=stage.schema_version):
             _reject("Native pending source changed after successor admission")
     budget, proof = _recoverable(cur, tasks, session, binding, stage, origin,
@@ -746,7 +747,7 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            required_version = (47 if proof["resume_phase"] == "native_continuing" else
+            required_version = (48 if proof["resume_phase"] == "native_continuing" else
                 34 if proof["resume_phase"] == "settlement_only" else
                 22 if proof["resume_phase"] == "settling" else
                 11 if proof["resume_phase"] == "finalizing" else
