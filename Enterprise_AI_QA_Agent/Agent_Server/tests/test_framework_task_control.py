@@ -39,7 +39,18 @@ async def wait_gate(redis, key, timeout, *, process=None):
         raise
 
 
-def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *, tool_key="inspect_value"):
+def _run_framework_worker(
+    settings,
+    prefix,
+    binding,
+    pause_at,
+    recovery_mode,
+    *,
+    tool_key="inspect_value",
+    safe_tool=False,
+    model_transport=None,
+    model_url=None,
+):
     request_pause_inflight = pause_at.startswith("pause_")
     if request_pause_inflight:
         pause_at = pause_at.removeprefix("pause_")
@@ -67,7 +78,7 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *,
         h.jobs = ToolJobService(PostgresToolJobStore(settings))
         h.provider = DeepAgentCheckpointProvider(settings)
         h.registry.register_dynamic(ToolDescriptor(key="inspect_value", name="Inspect value", category="execution",
-            description="Inspect a test value", permission_level="ask", input_schema={"type": "object",
+            description="Inspect a test value", permission_level="safe" if safe_tool else "ask", input_schema={"type": "object",
                 "properties": {"value": {"type": "string"}}, "required": ["value"]}), "inspect_value")
         if tool_key not in {"inspect_value", "api-test-runner"}:
             from src.registry.tools import ToolModule
@@ -75,7 +86,29 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *,
             # Same explicitly selected synthetic tool as the parent fixture.
             h.registry._tools[tool_key] = ToolModule(
                 h.registry.get("inspect_value").model_copy(update={"key": tool_key}), tool_key)
-        build_runtime(h)
+        if model_transport is None and model_url is None:
+            build_runtime(h)
+        else:
+            if not model_transport or not model_url:
+                raise ValueError("Both model_transport and model_url are required for the controlled Worker model.")
+            from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy
+            from src.application.models.model_runtime_service import ModelRuntimeService
+            from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+            from tests.test_framework_chat_models import _config
+
+            model_config = _config(model_transport, model_url, key="fake")
+            model_calls = PostgresFrameworkModelCalls(settings)
+            model_policy = FrameworkModelCallPolicy(
+                calls=model_calls,
+                model_config_resolver=lambda key: model_config,
+            )
+            build_runtime(h, model_call_policy=model_policy)
+            model_runtime = ModelRuntimeService(
+                SimpleNamespace(get_runtime_config=lambda key: model_config),
+                settings,
+            )
+            h.runtime._model_runtime_service = model_runtime
+            h.runtime._deep_agent_bound_runtime_adapter._model_resolver = model_runtime.resolve_langchain_chat_model
         sessions._runtime_service = h.runtime
         dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True))
         prepare = h.runtime._framework_approval_continuation.prepare

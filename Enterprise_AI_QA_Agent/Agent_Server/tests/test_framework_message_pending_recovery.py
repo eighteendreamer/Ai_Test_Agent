@@ -2,6 +2,7 @@
 import asyncio
 from copy import deepcopy
 import hashlib
+import multiprocessing
 import os
 from types import SimpleNamespace
 
@@ -119,6 +120,75 @@ async def test_settled_ordinary_wait_recovers_original_graph_and_all_application
     before_replay = (deepcopy(events), deepcopy(snapshot), len(h.pending_requests))
     await run_delivery(h, successor.id)
     assert (await h.store.list_events(h.session_id), await h.store.get_latest_snapshot(h.session_id), len(h.pending_requests)) == before_replay
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending_message, root_budget_provider):
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from tests.framework_worker_diagnostics import framework_worker_process
+
+    h = ordinary_pending_message
+    transport, (url, requests) = root_budget_provider
+    original_task = await h.tasks.get(h.owner.id)
+    original_jobs = deepcopy(h.pending_original_jobs)
+    original_events = await h.store.list_events(h.session_id)
+    original_tools = [event for event in original_events if event.type == "tool.execution_completed"
+        and event.payload.get("turn_id") == h.binding.turn_id]
+    assert len(original_tools) == 1
+
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:ordinary-recovery:v2"
+    queue = RedisTaskQueue(
+        h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream,
+        group="control-v2",
+        client=h.redis,
+    )
+    await queue.connect()
+    process = None
+    try:
+        successor = await h.tasks.ensure_framework_message_recovery(
+            h.owner.id,
+            native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader,
+        )
+        assert successor is not None and successor.operation == "message_recover"
+        assert await h.outbox.relay_once(queue) == 1
+
+        ctx = multiprocessing.get_context("spawn")
+        process = ctx.Process(
+            target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "none", None, "inspect_value", True, transport, url),
+        )
+        process.start()
+        await asyncio.to_thread(process.join, 90)
+        if process.exitcode is None:
+            pytest.fail(f"Fresh ordinary recovery Worker exceeded 90 seconds: pid={process.pid}, alive={process.is_alive()}")
+        assert process.exitcode == 0
+
+        completed = await h.tasks.get(successor.id)
+        assert completed.status == "completed" and completed.result_status == "completed"
+        assert await h.tasks.get(h.owner.id) == original_task
+        assert [job.model_dump(mode="json") for job in await h.jobs.list_jobs(h.session_id)] == original_jobs
+        assert h.effects == h.pending_original_effects
+        assert await h.redis.get(f"{h.prefix}:framework-effects") is None
+        assert len(requests) == 2
+        budget = await h.calls.snapshot(h.binding)
+        assert len(budget.calls) == 2 and all(call.phase == "completed" for call in budget.calls)
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        assert snapshot.stage == "completed"
+        assert {record["input"]["value"] for record in snapshot.graph_state["tool_results"]} == {"A", "B"}
+        assert len(snapshot.graph_state["tool_messages"]) == 2
+        events = await h.store.list_events(h.session_id)
+        assert next(event for event in events if event.id == original_tools[0].id) == original_tools[0]
+        assert len([event for event in events if event.type == "tool.execution_completed"
+            and event.payload.get("turn_id") == h.binding.turn_id]) == 2
+        assert len([event for event in events if event.type == "runtime.turn_completed"
+            and event.payload.get("turn_id") == h.binding.turn_id]) == 1
+    finally:
+        if process is not None and process.is_alive():
+            process.terminate()
+            await asyncio.to_thread(process.join, 10)
+        await queue.close()
 
 
 @pytest.mark.asyncio

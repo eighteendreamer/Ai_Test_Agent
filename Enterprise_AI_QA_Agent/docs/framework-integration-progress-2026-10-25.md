@@ -40540,3 +40540,17 @@ P0原生`messages`顺序差异的Delta根因、固定版Saver排序修复和当�
 | A1；§9.4/§10.1/§15既有完成确认 | §1083；历史首轮测试装配失败保留 | `test_framework_application_projection.py`两个`record_then_abort`替身同步正式`projection_source`调用契约；无生产代码改动 | 首轮2失败/177通过（TypeError）；目标2通过；当前五模块179通过、0 skip；待提交前compileall/diff check | A1其他真实发布/备份与跨进程出口；A2/A3/B/C/D/E/F模式、供应商/Runner/跨主机和发布验收继续开放 | 本节与测试维护提交，完整ID见Git历史 |
 
 整体目标仍active；P0、A1当前相关消费者门通过不等于其他阶段或全系统完成。
+
+## 1084. v4 A2-2/A2-3/C、§10.1/H07/H11/§15：普通工具待办恢复的独立 Worker 闭环（2026-12-08）
+
+承接§1075、§1079、§1081。当前普通root-tools待办的成功恢复样本原先由父进程直接调用Dispatcher；这证明reader/admission/claim/图续跑链，但缺少outbox→Redis→冷Worker进程的同条链验收。本步补一个fixture-only worker配置，直接调用现有真实v2 `RedisTaskWorker`/Dispatcher、当前固定Deep Agents图和官方PostgreSQL saver；Worker由spawn进程重建，模型请求走父进程托管的本机loopback OpenAI兼容fixture。没有生产代码改动，也没有外部模型/业务目标请求。
+
+新场景复用原真实普通待办：A工具已结算、B等待资源后在原owner仍有效时由domain job结案，随后原owner失租、只读pending reader签发唯一`message_recover` successor。为它使用fixture专属v2 stream/group，经现有PostgreSQL outbox relay入Redis，由新spawn Worker领取并继续；Worker的model-call policy使用fixture同一根预算和原本地endpoint。断言覆盖新Worker成功/ACK、原Task与所有原ToolJob逐字段不变、A/B工具结果与native ToolMessage均保留、原A完成事件不变、只新增B完成事实和一个Turn终态、模型调用从原1次到总计2次且两条均completed、工具副作用没有重放。另在共享测试Worker harness扩展后重跑P0原强杀参数`denied-after_applied-reconcile_after_commit`，当前仍 **1 passed／49.97s**，确认新增可选loopback模型配置不改变原审批Worker默认路径。
+
+TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧task-control spawn用例在gate前因测试Worker中受控model分支重复import遮蔽外层`build_runtime`，抛`UnboundLocalError`；exitcode=1，gate timeout是这个测试装配错误的后果，不是恢复逻辑/Redis租约失败。保留首轮 **2 failed、26 passed／96.39s**，删除重复局部import后，相关三个spawn目标 **3 passed／47.30s**。再以PG/Redis/RustFS live flags完整重跑两个模块，实际 **28 passed／70.16s、0 skip/failure/error/deselect**。单独的新独立Worker样本通过 **1 passed／26.24s**。该证据把普通已结算工具待办从父进程测试继续扩展到现有真实v2 Worker进程；不覆盖其它待办类型、并发多claim、短租约/进程强杀中断、全部错误/未知效果组合或完整A2/C。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3/C；§10.1/H07/H11、§15 | §1084，承接§1075/§1079/§1081 | `framework_worker_diagnostics.framework_worker_process`和task-control fixture可重建原本地受控模型调用策略；`test_settled_ordinary_wait_recovers_in_a_fresh_worker`覆盖新message_recover的outbox/Redis/spawn Worker/唯一投影 | 新场1通过；目标旧Worker消费者3通过；pending recovery + task-control整组28通过、0 skip；P0精确审批Worker 1通过；Python compileall与限定diff check通过 | 普通待办其它等待/失败/并发claim，强杀和自然短lease窗口，预算/物理attempt与未知效果矩阵；其余A2/A3/B/C/D/E/F真实Runner/供应商/跨主机及发布门 | 本节与测试fixture提交，完整ID见Git历史 |
+
+整体goal保持active；该独立Worker正例不代表A2-2/A2-3、C或全系统完成。
