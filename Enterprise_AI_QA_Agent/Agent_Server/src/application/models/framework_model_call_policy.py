@@ -379,9 +379,13 @@ class FrameworkModelCallPolicy:
         if budget.policy.graph_input_reservation_version == 2:
             intent = intent.model_copy(update={"reserved_input_tokens": model_visible_input_tokens})
         if (intent.model_dump(exclude={"attempt_id"}) != expected.intent.model_dump(exclude={"attempt_id"})
-            or expected.request is None or expected.request.sha256 != intent.request_sha256):
+            or intent.request_sha256 != expected.intent.request_sha256):
             raise ValueError("Completed graph import differs from its frozen request")
-        if canonical_model_input(await self._evidence.read(expected.request)) != envelope:
+        if expected.request is None:
+            if expected.phase != "ready":
+                raise ValueError("Completed graph import has no original request asset")
+        elif (expected.request.sha256 != intent.request_sha256
+            or canonical_model_input(await self._evidence.read(expected.request)) != envelope):
             raise ValueError("Completed graph request asset differs from its frozen input")
         return intent, envelope, model_visible_input_tokens
 

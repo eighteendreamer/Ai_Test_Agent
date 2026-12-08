@@ -893,7 +893,9 @@ def ordinary_followup_tool_provider(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
 @pytest.mark.parametrize("root_budget_provider,mode", [*((transport, "continue") for transport in TRANSPORTS),
-    *(("openai_chat_completions", mode) for mode in ("reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
+    *((transport, "unsaved") for transport in TRANSPORTS),
+    *(("openai_chat_completions", mode) for mode in (
+        "unsaved-old-reader", "unattached-upload", "reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
 ], indirect=["root_budget_provider"])
 async def test_killed_worker_unsent_model_reservation_continues_without_a_second_slot(
     ordinary_pending_message, root_budget_provider, caplog, mode, tmp_path,
@@ -915,6 +917,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
     h = ordinary_pending_message
     caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
     transport, (url, requests) = root_budget_provider
+    unstored = mode.startswith("unsaved") or mode == "unattached-upload"
     reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
     h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:unsent-model:v2"
     queue = RedisTaskQueue(h.settings.database.redis_url,
@@ -926,14 +929,19 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
         assert successor is not None and await h.outbox.relay_once(queue) == 1
         worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-            args=(h.settings, h.prefix, h.binding, "before_model_send", None,
+            args=(h.settings, h.prefix, h.binding,
+                {"unattached-upload": "after_request_upload_intent"}.get(mode,
+                    "before_request_persist" if unstored else "before_model_send"), None,
                 "inspect_value", True, transport, url, "unsent-model-producer"))
         worker.start()
         await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
         running = await h.tasks.get(successor.id)
         before = await h.calls.snapshot(h.binding)
         ready, = [call for call in before.calls if call.phase == "ready"]
-        assert len(requests) == 1 and ready.request is not None and ready.started_at is None
+        assert len(requests) == 1 and (ready.request is None) == unstored and ready.started_at is None
+        if unstored:
+            uploads = await h.calls.evidence_uploads(h.binding, attempt_id=ready.intent.attempt_id)
+            assert [upload.stage for upload in uploads] == (["request"] if mode == "unattached-upload" else [])
         assert not ready.response_observations and not ready.wire_observations
         assert before.reserved_calls == 2 and running.status == "running"
         with postgres_connect(h.settings) as connection, connection.cursor() as cur:
@@ -961,6 +969,10 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             assert len(requests) == 1 and await h.tasks.get(lost.id) == lost
             return
         resumed = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+        if mode == "unattached-upload":
+            assert resumed is None and await h.calls.snapshot(h.binding) == before and len(requests) == 1
+            assert await h.outbox.relay_once(queue) == 0
+            return
         rejection = next((record for record in reversed(caplog.records)
             if record.getMessage() == "framework_message_recovery_not_admitted"), None)
         assert resumed is not None, ("A proven unsent model attempt needs an exact checkpoint successor; "
@@ -970,7 +982,8 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         assert pending.ready_model_call == ready and pending.source.task_id == running.id
         prefix_messages = messages_to_dict(pending.native_read.snapshot.values["messages"])
         stage = h.pending_stages.get(h.owner.id, h.session_id)
-        assert stage.schema_version == 54 and stage.recoveries[-1].pending_sha256_version == 5
+        assert stage.schema_version == (55 if unstored else 54)
+        assert stage.recoveries[-1].pending_sha256_version == (6 if unstored else 5)
         if mode == "claim-proof":
             raw = stage.model_dump(mode="json")
             raw["recoveries"][-1]["pending_sha256"] = "f" * 64
@@ -1019,18 +1032,18 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             assert resumed is not None, ("A transferred but unsent reservation needs an exact second successor; "
                 f"reason={getattr(rejection, 'reason', None)!r}")
             assert await h.outbox.relay_once(queue) == 1
-        if mode == "old-reader":
+        if mode in {"old-reader", "unsaved-old-reader"}:
             from pathlib import Path
             from src.runtime.framework_release_archive import archive_release, restore_release
             from tests.test_framework_model_reader_admission import database_state
             from tests.test_framework_release_workers import run_worker
 
-            release_store = tmp_path / "stage53-release"
+            release_store = tmp_path / "previous-release"
             reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], release_store,
-                revision="4497a4f99")
-            source = tmp_path / "stage53-source"
+                revision="58db9db45" if unstored else "4497a4f99")
+            source = tmp_path / "previous-source"
             manifest = restore_release(release_store, reference, source)
-            assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == 53
+            assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == (54 if unstored else 53)
             assert manifest.environment["worker_capabilities"]["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
             h.settings.deep_agents.enabled = h.settings.deep_agents.checkpoint_enabled = True
             state_before_old, entries = database_state(h), await h.redis.xrange(queue.stream)
@@ -1056,7 +1069,12 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         assert len(requests) == 2 and after.reserved_calls == before.reserved_calls == 2
         assert after.policy == before.policy and len(after.calls) == len(before.calls) == 2
         saved, = [call for call in after.calls if call.intent.attempt_id == ready.intent.attempt_id]
-        assert saved.intent == ready.intent and saved.request == ready.request and saved.created_at == ready.created_at
+        assert saved.intent == ready.intent and saved.created_at == ready.created_at
+        if unstored:
+            assert ready.request is None and saved.request is not None
+            assert saved.request.sha256 == ready.intent.request_sha256
+        else:
+            assert saved.request == ready.request
         expected_transfers = 2 if mode == "transferred" else 1
         assert saved.phase == "completed" and saved.owner_task_id == resumed.id
         assert len(saved.reservation_transfers) == expected_transfers

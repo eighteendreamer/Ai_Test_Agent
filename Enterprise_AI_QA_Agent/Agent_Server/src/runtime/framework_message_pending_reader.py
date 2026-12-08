@@ -101,7 +101,7 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
         and intent.position_version == 1 and intent.branch_id == "root" and intent.parent_branch_id is None
         and intent.purpose == "agent" and intent.logical_call_id == logical
         and budget.policy.model_config_fingerprints.get(intent.model_key) == intent.model_config_fingerprint
-        and call.request is not None and (ready or call.settled_response_id is not None),
+        and (ready or call.request is not None) and (ready or call.settled_response_id is not None),
         "Settled model response has no exact completed pending-task producer")
     if ready:
         from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
@@ -129,6 +129,16 @@ def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, nati
         "Settled model checkpoint has no original root budget")
     prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
     call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget, allow_ready=True)
+    if call.request is None:
+        from src.runtime.postgres_framework_model_calls import (
+            FrameworkModelRecoveryRequired, PostgresFrameworkModelCalls,
+        )
+
+        try:
+            PostgresFrameworkModelCalls(tasks._settings)._require_request_upload_binding(cur, call)
+        except FrameworkModelRecoveryRequired as exc:
+            raise FrameworkMessageStageRecoveryRequired(
+                "Unattached model request upload requires reconciliation") from exc
     _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
         "Settled model checkpoint still has an unsettled tool effect")
     outputs, artifacts_hash, objects_hash = read_projected_job_outputs(cur, tasks._settings, jobs,
@@ -164,6 +174,8 @@ async def _read_settled_model_response(tasks, binding, call, native):
 
     objects = ArtifactStorageService(tasks._settings)
     try:
+        if call.phase == "ready" and call.request is None:
+            return None
         evidence = FrameworkModelEvidence(objects=objects)
         request = await evidence.read(call.request)
         _require(hashlib.sha256(canonical_model_input(request)).hexdigest() == call.intent.request_sha256
@@ -357,14 +369,20 @@ def _pending_recovery_sha256(read, *, schema_version, include_artifact_digest, i
 CURRENT_PENDING_RECOVERY_DIGEST_VERSION = 3
 
 
+def pending_recovery_digest_version(read):
+    if read.ready_model_call is not None:
+        return 6 if read.ready_model_call.request is None else 5
+    return 4 if read.completed_model_call is not None else CURRENT_PENDING_RECOVERY_DIGEST_VERSION
+
+
 def pending_recovery_sha256(read, *, version):
     """Digest each pending-material contract under its explicit format version."""
-    if type(version) is not int or version not in {1, 2, 3, 4, 5}:
+    if type(version) is not int or version not in {1, 2, 3, 4, 5, 6}:
         raise ValueError("Unsupported ordinary pending digest version")
-    if version == 5:
-        if read.ready_model_call is None or read.completed_model_call is not None:
+    if version in {5, 6}:
+        if pending_recovery_digest_version(read) != version or read.completed_model_call is not None:
             raise ValueError("Unsent model pending digest requires one exact ready reservation")
-        return approval_value_hash({"schema_version": 5,
+        return approval_value_hash({"schema_version": version,
             "originals_sha256": _pending_recovery_sha256(read, schema_version=3,
                 include_artifact_digest=True, include_external_objects=True),
             "ready_model_call": read.ready_model_call.model_dump(mode="json")})
@@ -386,8 +404,10 @@ def _legacy_stage46_artifact_digest(read):
 
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
-    if link.pending_sha256_version == 5:
-        if (stage_schema_version < 54 or read.ready_model_call is None or read.source != link.pending_source):
+    if link.pending_sha256_version in {5, 6}:
+        version = link.pending_sha256_version
+        if (stage_schema_version < 49 + version or pending_recovery_digest_version(read) != version
+            or read.source != link.pending_source):
             return False
         call = read.ready_model_call
         transfers = call.reservation_transfers
@@ -418,7 +438,7 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
                 base if item.intent.attempt_id == base.intent.attempt_id else item for item in budget.calls])
             frozen = replace(read, ready_model_call=base,
                 model_calls_sha256=model_call_records_sha256(base_budget))
-            if pending_recovery_sha256(frozen, version=5) == link.pending_sha256:
+            if pending_recovery_sha256(frozen, version=version) == link.pending_sha256:
                 matches += 1
         return matches == 1
     if getattr(read, "ready_model_call", None) is not None:

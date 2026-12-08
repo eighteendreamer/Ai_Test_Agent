@@ -139,7 +139,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
         from src.runtime.framework_application_projection import COMMIT_KEY
         from src.runtime.framework_runtime_results import RESULT_KEY
         from src.runtime.framework_message_pending_reader import (
-            CURRENT_PENDING_RECOVERY_DIGEST_VERSION, pending_recovery_sha256,
+            pending_recovery_digest_version, pending_recovery_sha256,
         )
 
         manifest = stage.source_manifest or {}
@@ -157,15 +157,14 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
         if any((call.phase != "completed" and call != pending_read.ready_model_call) or call.intent.position_version != 1
             or call.intent.branch_id != "root" or call.intent.purpose != "agent" for call in snapshot.calls):
             _reject("Ordinary native continuation has unresolved model attempts")
-        digest_version = (5 if pending_read.ready_model_call is not None else
-            4 if pending_read.completed_model_call is not None else CURRENT_PENDING_RECOVERY_DIGEST_VERSION)
+        digest_version = pending_recovery_digest_version(pending_read)
         proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
             execution_sha256=stage.execution_sha256, model_calls_sha256=pending_read.model_calls_sha256,
             pending_sha256=pending_recovery_sha256(pending_read, version=digest_version),
             pending_sha256_version=digest_version,
             native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
         proof["native_event_references"] = [item.model_dump(mode="json") for item in pending_read.event_references]
-        if digest_version in {4, 5} or pending_read.source.task_id != stage.task_id:
+        if digest_version in {4, 5, 6} or pending_read.source.task_id != stage.task_id:
             proof["pending_source"] = pending_read.source
     if stage.phase == "submitted":
         if snapshot.calls:
@@ -715,15 +714,15 @@ class FrameworkMessageRecovery:
 
                 if isinstance(original, FrameworkMessagePendingRead):
                     from src.runtime.framework_message_pending_reader import (
-                        CURRENT_PENDING_RECOVERY_DIGEST_VERSION, pending_recovery_sha256,
+                        pending_recovery_digest_version, pending_recovery_sha256,
                         read_pending_message_in_transaction,
                     )
 
                     pending_read = read_pending_message_in_transaction(cur, tasks, binding, original.source.task_id,
                         original.native_read.proof, allow_recovery_predecessor=original.source.task_id != task_id)
-                    version = (5 if pending_read.ready_model_call is not None else
-                        4 if pending_read.completed_model_call is not None else CURRENT_PENDING_RECOVERY_DIGEST_VERSION)
-                    if pending_recovery_sha256(pending_read, version=version) != pending_recovery_sha256(original, version=version):
+                    version = pending_recovery_digest_version(pending_read)
+                    if (version != pending_recovery_digest_version(original)
+                        or pending_recovery_sha256(pending_read, version=version) != pending_recovery_sha256(original, version=version)):
                         _reject("Ordinary pending source changed before recovery admission")
                     if predecessor["operation"] == "message_recover" and pending_read.source.task_id != task_id:
                         from src.runtime.framework_message_pending_reader import pending_recovery_sha256_matches
@@ -777,7 +776,8 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            required_version = (54 if proof.get("pending_sha256_version") == 5 else
+            required_version = (55 if proof.get("pending_sha256_version") == 6 else
+                54 if proof.get("pending_sha256_version") == 5 else
                 53 if proof.get("pending_source") is not None
                 and proof.get("pending_sha256_version") == 3 else
                 52 if proof.get("pending_sha256_version") == 4 else

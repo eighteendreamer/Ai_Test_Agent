@@ -41175,3 +41175,17 @@ TDD红测：`tests/test_framework_message_pending_recovery.py -k 'killed_worker_
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1124 | pending v5 transfer-prefix认证、claim digest保留、有限Worker续读及二次强杀回归 | 目标矩阵9通过/58筛除；影响回归267通过、1时间字段失败、13明确筛除 | 墙钟时间相关红测/自然租约、原请求尚未保存、无模型尝试安全边界、summary/子图、跨主机及完整v4发布门 | 本节与源码/测试同一提交，ID见Git历史 |
+
+## 1125. v4 C §6.2/§10.1：恢复请求尚未保存的模型预算预留（2026-12-09）
+
+续接 `58db9db45`。真实 Worker 在模型预算预留已提交、请求上传日志尚未写入时停车并强杀。Stage54 原件读者要求已有请求对象，无法签发后继。沿 `_start_intent` 的原顺序与 `transfer_ready` 的未发送校验，Stage55 允许这一个严格 ready 窗口。第 6 版摘要冻结原生产者、检查点、原调用意图和账本，签发、claim 与 Session 原件读取复用校验。节点用原冻结输入重建完整 envelope，核对请求 SHA、配置、位置和预留，转移原预算槽后才沿同一入口保存、绑定并取得发送许可。已存在未绑定上传日志的记录继续待对账，原已保存请求和 completed 分支仍校验原对象。重复强杀发生在新请求绑定后时，版本转换仍需独立验收。
+
+在 `Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest`。启用真实 PostgreSQL、Redis DB12 和 RustFS，使用已运行的 bigdata-major、固定官方图 SDK、Windows spawn Worker 和回环模型 HTTP 替身。首次 `tests/test_framework_message_pending_recovery.py -k 'killed_worker_unsent_model_reservation and unsaved' -q -rs --tb=short --basetemp=C:/qa-1126-red` 1 失败、67 筛除，19.67 秒。账本已存在、请求未发送，ensure 无后继。首次接线同选择器 1 通过、67 筛除，35.59 秒。加版本与上传日志边界前的矩阵 11 通过、61 筛除，269.90 秒，含一个重复参数，作为中间过程保留。
+
+最终运行 `tests/test_framework_message_pending_recovery.py tests/test_framework_model_result_import.py tests/test_framework_model_uploads.py tests/test_framework_harness_settings.py -k 'killed_worker_unsent_model_reservation or test_framework_model_result_import or test_framework_model_uploads or test_framework_harness_settings' -q -rs --tb=short --basetemp=C:/qa-1126-final`，174 通过、58 筛除，474.03 秒，零失败或跳过。四协议复用原 attempt 和预算槽，最终请求对象与原 intent SHA 一致，仅新增一次对应 HTTP，完整原生消息、ToolJob、终态重投断言保留。实际归档 `58db9db45` 的 Stage54 Worker 领取前延后，当前 Worker 继续。写入上传日志后强杀无续接或新增发送。既有伪造缺请求引用的测试仍拒绝，拒绝来自原 transfer 精确账本比较。自然租约及 §1124 时间戳失败所属广回归此次未重跑。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1126/`。`red.xml` SHA256 `F1545A91340A527117511E91B552319147A40F20B3DCE630BB1F367E73EB3234`，`final.xml` SHA256 `4A2289312CD80BEAF1F22BA64036348482590245549DAFF9F37F7E2C38E87A5B`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1125 | Stage55 请求 SHA、上传日志门、共用模型发送链和旧 Worker 兼容 | 红测保留，最终 174 通过、58 筛除 | Stage55 写入新材料后的再次失租、无预留的模型边界、summary／子图、自然租约及原完整发布门 | 本节与源码同一提交，ID 见 Git 历史 |

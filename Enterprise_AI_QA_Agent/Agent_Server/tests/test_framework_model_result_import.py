@@ -181,7 +181,7 @@ async def test_explicit_unsent_graph_selection_rejects_drift_without_transfer_or
         middleware = FrameworkModelCallMiddleware(policy=h.policy, owner=current.runtime_owner,
             model_key=h.request.model_key, ready_call=expected)
         error = (ContinuationLeaseLostError if changed == "owner_after_read" else
-            FrameworkModelRecoveryRequired if changed in {"invoking", "unknown", "record_after_read"} else ValueError)
+            FrameworkModelRecoveryRequired if changed in {"missing_request", "invoking", "unknown", "record_after_read"} else ValueError)
         with pytest.raises(error):
             await middleware.awrap_model_call(request, send)
         after = await h.calls.snapshot(h.binding)
