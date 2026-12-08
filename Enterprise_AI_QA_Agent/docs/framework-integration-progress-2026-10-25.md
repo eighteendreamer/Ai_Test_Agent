@@ -41021,3 +41021,19 @@ TDD 历史保留：`red.xml` **1 failed、58 deselected／24.41秒**，目标缺
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1117 | 原响应显式策略/middleware消费，原Worker合法owner消费与强杀原件核验 | 新9项通过；回归126通过、1结算时间一致性失败 | 后继模型待办准入/选取/零重发续图；稳定计时、供应商质量、跨主机及正式切换回滚 | 本节与源码/测试同一提交，ID见Git历史 |
+
+## 1118. v4 C §10.1：后继模型恢复红测及事件生产者边界，试验未纳入源码（2026-12-09）
+
+§1117代码提交为 `7e33dee0f`。随后实际扩展强杀场：模型响应已结算且原件核验通过→失效原任务→签发后继→冷Worker消费同一响应→要求完整终态且供应商请求仍为2。首测 `red.xml` **1 failed、29 deselected／25.48秒**，`ensure_framework_message_recovery` 返回None，明确尚无模型待办恢复准入。
+
+试验将同一pending读者扩展为精确model节点、冻结实际checkpoint生产者和唯一completed响应，并在既有调用链显式传递选定响应。没有增加调度器或放宽invoking/unknown。`integration.xml` **1 failed、29 deselected／33.39秒**：后继已签发，但被强杀的fixture agent逻辑槽尚占唯一配额，后继waiting_resource。确认子进程死亡并核对其attempt/worker后，用现有retire接口仅退役本fixture逻辑槽；不将此处理等同自然租约验收。`slot.xml` **1 failed、29 deselected／33.55秒**：新测试模式误进入fixture原finalization-only禁止图执行分支。修正测试模式选取，未改产品停止规则。
+
+最后 `execute.xml` **1 failed、29 deselected／32.11秒**，后继实际进入原图，但在FencedPostgresSaver写checkpoint时被 `_require_producer` 拒绝：`Runtime event completion has no original bound producer claim`。沿现有SQL核实：它要求本checkpoint生产者的claimed事件sequence小于prefix最后一个图事件sequence。后继在还没有新图事件时已经需要写checkpoint，继承的完整ACK prefix均早于其claimed，合法接管路径与该时间顺序前提不符。不能简单删除sequence限制或用伪造图事件满足条件；仍需用持久恢复谱系证明继承prefix，保留原producer/事件完整性。这里是新阻塞点，不是供应商重发或messages可忽略的理由。
+
+四次定向命令均为固定Python、真实PG/Redis/RustFS、独立Worker、本机HTTP供应商替身，选择器 `tests/test_framework_message_pending_recovery.py -k 'killed_worker_settled_model_has_exact_pending_originals and True' -q -rs --tb=short`，各用独立basetemp及JUnit，不覆盖历史结果。试验源码及失败测试全部按明确文件范围撤回到 `7e33dee0f`，Git规范化后的相关源码diff为空；没有留下Stage51写入能力、生产开关或自动恢复权限。测试资源按fixture原清理退出；没有改共享配置、重启PG、拉镜像或真实供应商调用。试验结果不能代表当前HEAD具备后继恢复能力，也不能代表HEAD全回归通过；HEAD验证仍以§1117的126通过/1失败为准。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1119/`，跨午夜继续保留原目录。SHA256：red.xml=`C4794E2C24E7988D9EA7FB7BC04556B75A1E36FAB650544CEEB0872641169A4E`；integration.xml=`3E37B65B8874AF81B83FEE68130035FA3C5318674B85856C341B41625E37F601`；slot.xml=`539003C8D9B0D0CC37FBCD4B6C0AA581F7C5DAEA2D986BFF95D6BAE7A2C3F09E`；execute.xml=`B26635849FD236665E0B6F70BB2F3CA44595BB7F6C10469BFCA94345C9F12FFD`。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1 | §1118 | 在§1117基础试验后继model恢复；试验源码已撤回 | 4次真实失败分别保留，未宣称续跑完成 | 持久谱系验证继承ACK prefix后接齐后继准入；其余v4门保持开放 | 本节独立证据提交，ID见Git历史 |
