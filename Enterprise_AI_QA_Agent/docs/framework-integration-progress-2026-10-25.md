@@ -40859,3 +40859,13 @@ JUnit 根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-s
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/H07 §10.1、§13.3 | §1106 | 审批强杀夹具保存失败现场 | 5 通过、1 失败，定位到结算前提前失租 | 稳定共享计时，复验原参数的审批与浏览器矩阵 | 本节与测试同一提交，ID 见 Git 历史 |
+
+## 1107. v4 F §14.1–14.3：复验证明修复后的离线制品与备份清单（2026-12-08）
+
+复用 §1092 的独立安装入口。`Agent_Server` 设置 `RUN_OFFLINE_RELEASE_INSTALL=1`、`QA_RELEASE_WHEELHOUSE` 为 §1068 的 115 个原锁缓存文件目录。执行 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_framework_database_manifest.py tests/test_framework_independent_install.py -q -rs --tb=short --basetemp=C:/qa-1107`，**51 passed／583.97 秒，0 failure、skip 或 deselect**。其中 50 项为备份清单行为，1 项在两套新环境用 `--no-index --require-hashes` 安装，分别通过 `pip check`，随后归档、恢复并验证源码导入、运行能力与合成模型图执行。
+
+源码 `790611304a0f0af7a2846c8461289f0fd55cdd7c` 的归档 SHA256 为 `11e5977bff988a0749058150af6ad0791b5e9f17da0184d668d6257c542df65a`。修复版 `bb2644b1a4302baf2687d828013b714671c9b652` 为 `0be7422246de4f4bbbc6a6f955a70b7c741227141f0683a0fcac58d322e57ab2`。JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1107/release.xml` SHA256 `E2E8A2B0B7038A4DAC690A624BF3F7CDFEAC50E4130D91FFECEFC96648D46AEA`。本节实际验证范围为离线同主机。真实跨主机、正式切换、回滚与短租约仍开放。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1–14.3 | §1107 | 原独立制品安装与清单模块 | 51 通过，原锁校验，当前制品哈希已取得 | 跨主机与正式切换回滚 | 本节独立提交，ID 见 Git 历史 |
