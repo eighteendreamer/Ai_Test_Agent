@@ -40795,3 +40795,15 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E3 §13.3、H07 | §1100 | 原只读服务取时路径与宿主双时钟对照 | 明确倒退后的客体贴近宿主，随后领先约 11 秒 | 确认前跳写入者并获得稳定计时环境，原租约及浏览器矩阵复验，D/E 与 F 其余发布门开放 | 本节证据独立提交，ID 见 Git 历史 |
+
+## 1101. v4 C/E3、§13.3/H07：确认墙钟前跳由 systemd-timesyncd 写入（2026-12-08）
+
+承接 §1099–1100。参考本机 `/usr/include/linux/timex.h` 的 `__kernel_timex` 与 `ADJ_SETOFFSET`／`ADJ_NANO` 定义，在隔离 tracefs 实例短时记录 `do_adjtimex` 的 modes、时间字段和返回值，另记录 `do_settimeofday64` 目标时间。包括原单调／墙钟／原始单调采样。执行 `wsl -d Ubuntu -u root -- sh /mnt/c/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1101/capture.sh`，退出 0。72 秒有 2047 个时钟样本、62/62 条跟踪事件。退出后临时实例和探针均为空，校时服务保持 active/running。
+
+两次倒退区间内 `initd` 分别于单调时间 594001.063459、594031.069489 调用 `do_settimeofday64`。随后两个前跳区间内，`systemd-timesyn-1191` 于 594001.411014、594031.627747 调用 `do_adjtimex`，`modes=0x211c`，含 `ADJ_SETOFFSET|ADJ_NANO`，输入增加量分别为 11.492191791 和 11.606158256 秒。对应墙钟分别前进 11.527358439 和 11.641419994 秒，同区间单调增量约 0.035 秒。两个净跳幅与调用参数吻合。同期 `chronyd` 的其他调用未设置 `ADJ_SETOFFSET`，未将其读出时间字段解释为时间写入。至此确认当次循环的倒退与前跳分别有两个实际写入者，尚未验证 `initd` 输入和 NTP 时间偏差的上游原因，也未验证持久环境修正。
+
+证据根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1101/`，`capture.sh` SHA256 `753999A3F4A35D569D4E5B65B971B1CA0242BACADF6077CAF549CC4AB4F937AB`，`trace.txt` SHA256 `8182AE69E0C3E140BA6B4098BDB2CF5DB6ADDB27A5ED160465D0F475EED5F8E5`。未改时钟、共享服务或源码，未重跑浏览器或租约产品测试。§681 的较早停服务对照仍记录有跳变，不能仅凭本次调用归因推定停用该服务即可让验收通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E3 §13.3、H07 | §1101 | 临时内核探针与墙钟原件 | 确认 2 次 `initd` 倒退及 2 次 `systemd-timesyncd` 前跳 | 验证稳定计时措施，然后复验原租约及浏览器矩阵。D/E 供应商和 F 跨主机/正式发布仍开放 | 本节证据独立提交，ID 见 Git 历史 |
