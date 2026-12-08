@@ -40911,3 +40911,13 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.3/H12 | §1111 | 复用 §1110 严格恢复入口 | 批准 1 通过 | 跨主机恢复及正式切换回滚 | 本节证据独立提交，ID 见 Git 历史 |
+
+## 1112. v4 F §11、§14.3/H12：保留审计纳入暂停任务（2026-12-08）
+
+数据库备份清单已采集任务的 `status` 和 `result_status`。保留审计的状态集合遗漏了 `paused`，因此报告未列出可继续的暂停任务。复用原清单夹具，增加暂停及取消对照。`pytest tests/test_framework_database_manifest.py -k reports_pending_task -q --tb=short` 复现 **1 failed、2 passed、49 deselected／20.66 秒**。修复后暂停任务进入 `preservation_task_ids`，取消行为沿用原规则。v4 §14.3 已同步。
+
+从 `Agent_Server` 用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_framework_database_manifest.py tests/test_framework_deployment_preflight.py tests/test_framework_backup_restore.py -q -rs --tb=short --basetemp=C:/qa-1112`，**72 passed／256.62 秒，0 skip 或 deselect**。本节验证清单、预检和恢复入口，跨主机暂停续跑待验。报告在 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1112/`，`red.xml` SHA256 `B94A00449DF42F96D1F3AB778804D8A445BB217FADA638B64AB7BC3F35AD1814`，`green.xml` SHA256 `1A10758A1E83BE3125E427961FB31F3CFB24587DF12647E9CF32961C54D422AB`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §11、§14.3/H12 | §1112 | 保留审计及清单三状态测试 | 1 红，修复后 72 通过 | 跨主机恢复和正式切换回滚 | 本节与代码同一提交，ID 见 Git 历史 |

@@ -116,7 +116,7 @@ def summarize_backup_retention(manifest: FrameworkBackupManifest, digest: str) -
         task_count = len(inventory.task_references)
         preserve_statuses = {
             "queued", "waiting_resource", "claimed", "running", "recovery_required",
-            "waiting_children", "coordinator_resuming",
+            "waiting_children", "coordinator_resuming", "paused",
         }
         preserve_result_statuses = {
             "waiting_approval", "recovery_required", "unknown", "unknown_effect",

@@ -194,7 +194,14 @@ async def test_retention_audit_exposes_unrelated_unresolved_delta_parent(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_retention_audit_reports_pending_task_that_requires_preservation(tmp_path):
+@pytest.mark.parametrize(("status", "result_status", "expected_preservation"), [
+    ("running", None, ("pending-task",)),
+    ("paused", "paused", ("pending-task",)),
+    ("cancelled", None, ()),
+])
+async def test_retention_audit_reports_pending_task_that_requires_preservation(
+    tmp_path, status, result_status, expected_preservation,
+):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
     from src.runtime.framework_backup_retention_audit import audit_backup_retention
     from src.runtime.framework_database_backup_inventory import FrameworkTaskRetentionReference
@@ -202,8 +209,8 @@ async def test_retention_audit_reports_pending_task_that_requires_preservation(t
     path, original = await manifest_files(tmp_path)
     facts = original.database_inventory.model_copy(update={
         "task_references": (FrameworkTaskRetentionReference(
-            task_id="pending-task", operation="approval_resume", status="running",
-            result_status=None, session_id="session", binding_id="binding", parent_task_id=None,
+            task_id="pending-task", operation="approval_resume", status=status,
+            result_status=result_status, session_id="session", binding_id="binding", parent_task_id=None,
             reference_id="approval", updated_at=datetime.now(timezone.utc),
         ),),
     })
@@ -220,7 +227,7 @@ async def test_retention_audit_reports_pending_task_that_requires_preservation(t
     report = audit_backup_retention(manifest_path)
 
     assert report.task_reference_count == 1
-    assert report.preservation_task_ids == ("pending-task",)
+    assert report.preservation_task_ids == expected_preservation
     assert report.task_activity_captured is True
 
 
