@@ -80,7 +80,16 @@ async def isolate_recovery_stores(admission):
 
 async def expired(h):
     task = await selected(h)
-    assert await h.store.renew_turn_execution(h.session_id, task.lease_token, 0)
+    # This fixture needs an already expired lease at claim, independent of
+    # wall-clock movement between the fixture write and the claim transaction.
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"UPDATE {h.settings.database.postgres_session_table} "
+            "SET metadata=jsonb_set(metadata,'{turn_lease_expires_at}',to_jsonb(%s::text)) "
+            "WHERE id=%s AND metadata->>'turn_lease_token'=%s",
+            ("2000-01-01T00:00:00+00:00", h.session_id, task.lease_token),
+        )
+        assert cur.rowcount == 1
     result = await h.tasks.claim(task.id, worker_id="expiry-observer", expected_binding=h.binding)
     assert result.status == "recovery_required"
     return task, await h.tasks.get(task.id)

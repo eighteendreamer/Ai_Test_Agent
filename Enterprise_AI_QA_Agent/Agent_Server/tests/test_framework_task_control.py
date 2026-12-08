@@ -182,6 +182,8 @@ def _run_framework_worker(
 
         async def counted_adapter(*args, **kwargs):
             await redis.incr(f"{prefix}:framework-adapter-calls")
+            if pause_at == "after_native_adoption":
+                await pause()
             result = await execute_adapter(*args, **kwargs)
             if request_pause_inflight:
                 import json

@@ -263,6 +263,7 @@ class SessionService:
                     native_pending_continuation = False
                     continuation_graph_input = None
                     continuation_tool_materials = ()
+                    continuation_event_log = None
                     if task.runtime_owner is not None:
                         from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
 
@@ -297,6 +298,7 @@ class SessionService:
 
                                     raise FrameworkMessageStageRecoveryRequired("Native pending source changed after claim")
                                 continuation_tool_materials = pending.tool_materials
+                                continuation_event_log = pending.event_log
                                 continuation_graph_input = (existing.source_manifest or {}).get("graph_input_asset")
                                 if continuation_graph_input is None:
                                     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
@@ -377,7 +379,8 @@ class SessionService:
                         ),
                         **({"framework_graph_input": continuation_graph_input,
                             "continue_from_checkpoint": True,
-                            "framework_pending_tool_materials": continuation_tool_materials}
+                            "framework_pending_tool_materials": continuation_tool_materials,
+                            "framework_pending_event_log": continuation_event_log}
                             if native_pending_continuation else {}),
                     )
                     if stages is not None:
@@ -2330,6 +2333,7 @@ class SessionService:
         framework_graph_input=None,
         continue_from_checkpoint: bool = False,
         framework_pending_tool_materials=(),
+        framework_pending_event_log=None,
     ) -> ConversationResponse | SessionSnapshot:
         session_id = session.id
         turn_fenced_write = {"turn_lease_token": turn_lease_token}
@@ -2351,115 +2355,27 @@ class SessionService:
         session = await self._require_session(session_id)
         restore_worker_context_messages(session)
 
-        if session.status == SessionStatus.interrupted and allow_interrupted:
-            superseded_turn_id = str((session.metadata.get("pending_turn") or {}).get("turn_id") or "")
-            session.metadata["pending_turn"] = {}
-            await self._store.append_event(
-                session_id,
-                self._make_event(
+        if not continue_from_checkpoint:
+            if session.status == SessionStatus.interrupted and allow_interrupted:
+                superseded_turn_id = str((session.metadata.get("pending_turn") or {}).get("turn_id") or "")
+                session.metadata["pending_turn"] = {}
+                await self._store.append_event(
                     session_id,
-                    "queue.interrupted_turn_superseded",
-                    {
-                        "message": "A queued input superseded the interrupted turn and started a new turn.",
-                        "superseded_turn_id": superseded_turn_id,
-                        "next_turn_id": execution_request.turn_id,
-                    },
-                ),
-                **turn_fenced_write,
-            )
+                    self._make_event(
+                        session_id,
+                        "queue.interrupted_turn_superseded",
+                        {
+                            "message": "A queued input superseded the interrupted turn and started a new turn.",
+                            "superseded_turn_id": superseded_turn_id,
+                            "next_turn_id": execution_request.turn_id,
+                        },
+                    ),
+                    **turn_fenced_write,
+                )
 
-        session.status = SessionStatus.running
-        control = self._ensure_control_metadata(session)
-        queued_entries = self._get_pending_input_queue(session)
-        control.update(
-            {
-                "control_state": "active_turn",
-                "is_interrupted": False,
-                "is_resumable": False,
-                "last_turn_id": execution_request.turn_id,
-                "queued_input_count": len(queued_entries),
-                "last_superseded_turn_id": superseded_turn_id or str(control.get("last_superseded_turn_id") or ""),
-            }
-        )
-        session.metadata["control"] = control
-        session.metadata["pending_turn"] = {}
-        if payload.mode_key:
-            mode = self._mode_registry.resolve(payload.mode_key)
-            session.mode_key = mode.key
-            if not payload.agent_key:
-                session.selected_agent = mode.default_agent_key
-        if payload.agent_key:
-            session.selected_agent = payload.agent_key
-        if payload.model_key:
-            session.preferred_model = payload.model_key
-
-        user_message_metadata = self._transcript_hygiene_service.user_message_metadata(
-            {
-                "turn_id": execution_request.turn_id,
-                "requested_agent": payload.agent_key,
-                "requested_model": payload.model_key,
-                "message_kind": execution_request.message_kind.value,
-                "submit_mode": execution_request.submit_mode,
-                "command_name": execution_request.command_name,
-                "attachment_count": len(execution_request.attachments),
-                "execution_lane": (
-                    execution_request.routing_decision.execution_lane
-                    if execution_request.routing_decision
-                    else ""
-                ),
-                "queue_behavior": (
-                    execution_request.routing_decision.queue_behavior
-                    if execution_request.routing_decision
-                    else ""
-                ),
-                "has_attachments": bool(execution_request.attachments),
-                "attachment_names": [item.name for item in execution_request.attachments[:5]],
-                "attachments": [
-                    item.model_dump(mode="python") for item in execution_request.attachments
-                ],
-                "input_summary": execution_request.input_summary,
-                **payload.metadata,
-            }
-        )
-        if user_message_id is not None:
-            user_message_metadata.update(
-                turn_id=execution_request.turn_id,
-                delivery_status="delivered",
-                context_eligible=True,
-            )
-        if execution_request.message_kind in {
-            MessageKind.task_notification,
-            MessageKind.coordinator_assignment,
-        }:
-            user_message_metadata.update(
-                {
-                    "persist_transcript": False,
-                    "context_eligible": False,
-                    "transcript_bucket": "event",
-                }
-            )
-
-        user_message = ChatMessage(
-            id=user_message_id or str(uuid4()),
-            role=MessageRole.user,
-            content=payload.content.strip(),
-            created_at=datetime.utcnow(),
-            metadata=user_message_metadata,
-        )
-        target_mode_key = session.mode_key
-        target_selected_agent = session.selected_agent
-        target_preferred_model = session.preferred_model
-        for attempt in range(3):
-            candidate = await self._require_session(session_id)
-            restore_worker_context_messages(candidate)
-            await self._store.assert_turn_execution(session_id, turn_lease_token)
-            candidate.status = SessionStatus.running
-            candidate.mode_key = target_mode_key
-            candidate.selected_agent = target_selected_agent
-            candidate.preferred_model = target_preferred_model
-            candidate.metadata["pending_turn"] = {}
-            control = self._ensure_control_metadata(candidate)
-            queued_entries = self._get_pending_input_queue(candidate)
+            session.status = SessionStatus.running
+            control = self._ensure_control_metadata(session)
+            queued_entries = self._get_pending_input_queue(session)
             control.update(
                 {
                     "control_state": "active_turn",
@@ -2467,48 +2383,30 @@ class SessionService:
                     "is_resumable": False,
                     "last_turn_id": execution_request.turn_id,
                     "queued_input_count": len(queued_entries),
-                    "last_superseded_turn_id": superseded_turn_id or str(
-                        control.get("last_superseded_turn_id") or ""
-                    ),
+                    "last_superseded_turn_id": superseded_turn_id or str(control.get("last_superseded_turn_id") or ""),
                 }
             )
-            candidate.metadata["control"] = control
-            candidate.messages = list(candidate.messages)
-            existing_message = next(
-                (index for index, message in enumerate(candidate.messages)
-                 if message.id == user_message.id),
-                None,
-            )
-            if existing_message is None:
-                candidate.messages.append(user_message)
-            else:
-                user_message.created_at = candidate.messages[existing_message].created_at
-                candidate.messages[existing_message] = user_message
-            try:
-                await self._store.save_session(candidate, **turn_fenced_write)
-                session = candidate
-                break
-            except SessionWriteConflictError:
-                if attempt == 2:
-                    raise
-                logger.info(
-                    "session_input_commit_rebased_after_conflict",
-                    extra={"session_id": session_id, "turn_id": execution_request.turn_id,
-                           "attempt": attempt + 1},
-                )
-        await self._store.append_event(
-            session_id,
-            self._make_event(
-                session_id,
-                "input.orchestrated",
+            session.metadata["control"] = control
+            session.metadata["pending_turn"] = {}
+            if payload.mode_key:
+                mode = self._mode_registry.resolve(payload.mode_key)
+                session.mode_key = mode.key
+                if not payload.agent_key:
+                    session.selected_agent = mode.default_agent_key
+            if payload.agent_key:
+                session.selected_agent = payload.agent_key
+            if payload.model_key:
+                session.preferred_model = payload.model_key
+
+            user_message_metadata = self._transcript_hygiene_service.user_message_metadata(
                 {
                     "turn_id": execution_request.turn_id,
-                    "message": "Input orchestrator normalized the submission and produced an execution request.",
+                    "requested_agent": payload.agent_key,
+                    "requested_model": payload.model_key,
                     "message_kind": execution_request.message_kind.value,
                     "submit_mode": execution_request.submit_mode,
-                    "command_name": execution_request.command_name or "",
+                    "command_name": execution_request.command_name,
                     "attachment_count": len(execution_request.attachments),
-                    "hook_count": len(execution_request.hook_results),
                     "execution_lane": (
                         execution_request.routing_decision.execution_lane
                         if execution_request.routing_decision
@@ -2519,71 +2417,178 @@ class SessionService:
                         if execution_request.routing_decision
                         else ""
                     ),
-                    "interrupt_policy": (
-                        execution_request.routing_decision.interrupt_policy
-                        if execution_request.routing_decision
-                        else ""
-                    ),
+                    "has_attachments": bool(execution_request.attachments),
+                    "attachment_names": [item.name for item in execution_request.attachments[:5]],
+                    "attachments": [
+                        item.model_dump(mode="python") for item in execution_request.attachments
+                    ],
                     "input_summary": execution_request.input_summary,
-                },
-            ),
-            **turn_fenced_write,
-        )
-        await self._store.append_event(
-            session_id,
-            self._make_event(
+                    **payload.metadata,
+                }
+            )
+            if user_message_id is not None:
+                user_message_metadata.update(
+                    turn_id=execution_request.turn_id,
+                    delivery_status="delivered",
+                    context_eligible=True,
+                )
+            if execution_request.message_kind in {
+                MessageKind.task_notification,
+                MessageKind.coordinator_assignment,
+            }:
+                user_message_metadata.update(
+                    {
+                        "persist_transcript": False,
+                        "context_eligible": False,
+                        "transcript_bucket": "event",
+                    }
+                )
+
+            user_message = ChatMessage(
+                id=user_message_id or str(uuid4()),
+                role=MessageRole.user,
+                content=payload.content.strip(),
+                created_at=datetime.utcnow(),
+                metadata=user_message_metadata,
+            )
+            target_mode_key = session.mode_key
+            target_selected_agent = session.selected_agent
+            target_preferred_model = session.preferred_model
+            for attempt in range(3):
+                candidate = await self._require_session(session_id)
+                restore_worker_context_messages(candidate)
+                await self._store.assert_turn_execution(session_id, turn_lease_token)
+                candidate.status = SessionStatus.running
+                candidate.mode_key = target_mode_key
+                candidate.selected_agent = target_selected_agent
+                candidate.preferred_model = target_preferred_model
+                candidate.metadata["pending_turn"] = {}
+                control = self._ensure_control_metadata(candidate)
+                queued_entries = self._get_pending_input_queue(candidate)
+                control.update(
+                    {
+                        "control_state": "active_turn",
+                        "is_interrupted": False,
+                        "is_resumable": False,
+                        "last_turn_id": execution_request.turn_id,
+                        "queued_input_count": len(queued_entries),
+                        "last_superseded_turn_id": superseded_turn_id or str(
+                            control.get("last_superseded_turn_id") or ""
+                        ),
+                    }
+                )
+                candidate.metadata["control"] = control
+                candidate.messages = list(candidate.messages)
+                existing_message = next(
+                    (index for index, message in enumerate(candidate.messages)
+                     if message.id == user_message.id),
+                    None,
+                )
+                if existing_message is None:
+                    candidate.messages.append(user_message)
+                else:
+                    user_message.created_at = candidate.messages[existing_message].created_at
+                    candidate.messages[existing_message] = user_message
+                try:
+                    await self._store.save_session(candidate, **turn_fenced_write)
+                    session = candidate
+                    break
+                except SessionWriteConflictError:
+                    if attempt == 2:
+                        raise
+                    logger.info(
+                        "session_input_commit_rebased_after_conflict",
+                        extra={"session_id": session_id, "turn_id": execution_request.turn_id,
+                               "attempt": attempt + 1},
+                    )
+            await self._store.append_event(
                 session_id,
-                "turn.started",
-                {
-                    "turn_id": execution_request.turn_id,
-                    "message": "User turn has been accepted by the backend runtime.",
-                    "content_preview": truncate_text(payload.content, 180),
-                    "normalized_preview": truncate_text(execution_request.normalized_input, 180),
-                    "agent_key": payload.agent_key or "",
-                    "model_key": payload.model_key or "",
-                    "skill_count": len(execution_request.skill_keys),
-                    "context_keys": ",".join(sorted(execution_request.context.keys())) or "none",
-                    "message_kind": execution_request.message_kind.value,
-                    "attachment_count": len(execution_request.attachments),
-                    "command_name": execution_request.command_name or "",
-                    "execution_lane": (
-                        execution_request.routing_decision.execution_lane
-                        if execution_request.routing_decision
-                        else ""
-                    ),
-                    "queue_behavior": (
-                        execution_request.routing_decision.queue_behavior
-                        if execution_request.routing_decision
-                        else ""
-                    ),
-                },
-            ),
-            **turn_fenced_write,
-        )
-        await self._store.append_event(
-            session_id,
-            self._make_event(
+                self._make_event(
+                    session_id,
+                    "input.orchestrated",
+                    {
+                        "turn_id": execution_request.turn_id,
+                        "message": "Input orchestrator normalized the submission and produced an execution request.",
+                        "message_kind": execution_request.message_kind.value,
+                        "submit_mode": execution_request.submit_mode,
+                        "command_name": execution_request.command_name or "",
+                        "attachment_count": len(execution_request.attachments),
+                        "hook_count": len(execution_request.hook_results),
+                        "execution_lane": (
+                            execution_request.routing_decision.execution_lane
+                            if execution_request.routing_decision
+                            else ""
+                        ),
+                        "queue_behavior": (
+                            execution_request.routing_decision.queue_behavior
+                            if execution_request.routing_decision
+                            else ""
+                        ),
+                        "interrupt_policy": (
+                            execution_request.routing_decision.interrupt_policy
+                            if execution_request.routing_decision
+                            else ""
+                        ),
+                        "input_summary": execution_request.input_summary,
+                    },
+                ),
+                **turn_fenced_write,
+            )
+            await self._store.append_event(
                 session_id,
-                "message.received",
-                {
-                    "turn_id": execution_request.turn_id,
-                    "message": "User input has been persisted to the session transcript.",
-                    "role": "user",
-                    "content_preview": truncate_text(payload.content, 180),
-                    "requested_agent": payload.agent_key or session.selected_agent or "auto",
-                    "requested_model": payload.model_key or session.preferred_model or "auto",
-                    "message_kind": execution_request.message_kind.value,
-                    "submit_mode": execution_request.submit_mode,
-                    "attachment_count": len(execution_request.attachments),
-                    "execution_lane": (
-                        execution_request.routing_decision.execution_lane
-                        if execution_request.routing_decision
-                        else ""
-                    ),
-                },
-            ),
-            **turn_fenced_write,
-        )
+                self._make_event(
+                    session_id,
+                    "turn.started",
+                    {
+                        "turn_id": execution_request.turn_id,
+                        "message": "User turn has been accepted by the backend runtime.",
+                        "content_preview": truncate_text(payload.content, 180),
+                        "normalized_preview": truncate_text(execution_request.normalized_input, 180),
+                        "agent_key": payload.agent_key or "",
+                        "model_key": payload.model_key or "",
+                        "skill_count": len(execution_request.skill_keys),
+                        "context_keys": ",".join(sorted(execution_request.context.keys())) or "none",
+                        "message_kind": execution_request.message_kind.value,
+                        "attachment_count": len(execution_request.attachments),
+                        "command_name": execution_request.command_name or "",
+                        "execution_lane": (
+                            execution_request.routing_decision.execution_lane
+                            if execution_request.routing_decision
+                            else ""
+                        ),
+                        "queue_behavior": (
+                            execution_request.routing_decision.queue_behavior
+                            if execution_request.routing_decision
+                            else ""
+                        ),
+                    },
+                ),
+                **turn_fenced_write,
+            )
+            await self._store.append_event(
+                session_id,
+                self._make_event(
+                    session_id,
+                    "message.received",
+                    {
+                        "turn_id": execution_request.turn_id,
+                        "message": "User input has been persisted to the session transcript.",
+                        "role": "user",
+                        "content_preview": truncate_text(payload.content, 180),
+                        "requested_agent": payload.agent_key or session.selected_agent or "auto",
+                        "requested_model": payload.model_key or session.preferred_model or "auto",
+                        "message_kind": execution_request.message_kind.value,
+                        "submit_mode": execution_request.submit_mode,
+                        "attachment_count": len(execution_request.attachments),
+                        "execution_lane": (
+                            execution_request.routing_decision.execution_lane
+                            if execution_request.routing_decision
+                            else ""
+                        ),
+                    },
+                ),
+                **turn_fenced_write,
+            )
 
         assistant_message_id = str(uuid4())
         stream_chunk_handler = self._build_stream_chunk_handler(
@@ -2659,7 +2664,8 @@ class SessionService:
                 on_runtime_result=on_runtime_result,
                 **({"framework_graph_input": framework_graph_input,
                     "continue_from_checkpoint": True,
-                    "framework_pending_tool_materials": framework_pending_tool_materials}
+                    "framework_pending_tool_materials": framework_pending_tool_materials,
+                    "framework_pending_event_log": framework_pending_event_log}
                     if continue_from_checkpoint else {}),
                 **({"projection_identity": projection_identity} if projection_identity is not None else {}),
             )

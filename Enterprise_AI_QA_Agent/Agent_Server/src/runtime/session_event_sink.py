@@ -53,6 +53,14 @@ class SessionEventSink:
         self._acknowledged_events = []
         self._acknowledged_event_ids = set()
 
+    def restore_acknowledged_prefix(self, binding, event_log) -> None:
+        """Seed a new sink with the recovery reader's verified durable events."""
+        if (self.runtime_owner is None or self.runtime_owner.binding != binding
+            or self._acknowledged_events or self._checkpoint_preparation is not None):
+            raise ValueError("Recovered events require a fresh sink for their original binding")
+        self._acknowledged_events = deepcopy(event_log)
+        self._acknowledged_event_ids = {event["id"] for event in event_log}
+
     def bind_checkpoint_preparation(self, preparation, *, model_budget_source=None) -> None:
         """Bind the already persisted input; this is not a completion declaration."""
         from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, parse_graph_input_asset

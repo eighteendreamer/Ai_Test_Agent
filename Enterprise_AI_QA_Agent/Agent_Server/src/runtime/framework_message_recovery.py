@@ -710,6 +710,12 @@ class FrameworkMessageRecovery:
                         original.native_read.proof, allow_recovery_predecessor=original.source.task_id != task_id)
                     if pending_recovery_sha256(pending_read) != pending_recovery_sha256(original):
                         _reject("Ordinary pending source changed before recovery admission")
+                    if predecessor["operation"] == "message_recover":
+                        from src.runtime.framework_message_pending_reader import pending_recovery_sha256_matches
+
+                        if not pending_recovery_sha256_matches(pending_read, stage.recoveries[-1],
+                            stage_schema_version=stage.schema_version):
+                            _reject("Native pending checkpoint or original materials changed after prior admission")
                 else:
                     self._seal_original(cur, binding, stage, predecessor, owner, original)
                 stage = _stage(cur, tasks, binding)
@@ -722,7 +728,9 @@ class FrameworkMessageRecovery:
                         and stage.recoveries[-1].resume_phase == "native_continuing"):
                         from src.runtime.framework_event_completion import original_checkpoint_source
 
-                        return original_checkpoint_source(cur, self._settings, binding, origin, stage.owner_epoch)
+                        source_epoch = (stage.recoveries[0].predecessor_owner_epoch
+                            if stage.schema_version >= 50 else stage.owner_epoch)
+                        return original_checkpoint_source(cur, self._settings, binding, origin, source_epoch)
                     return RuntimeCheckpointSource(binding=binding, task_id=task_id,
                         attempt_id=predecessor["attempt_id"], owner_epoch=owner["owner_epoch"],
                         worker_id=owner["worker_id"])
@@ -752,14 +760,12 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            required_version = (48 if proof["resume_phase"] == "native_continuing" else
+            required_version = (50 if proof["resume_phase"] == "native_continuing" else
                 34 if proof["resume_phase"] == "settlement_only" else
                 22 if proof["resume_phase"] == "settling" else
                 11 if proof["resume_phase"] == "finalizing" else
                 5 if stage.phase == "runtime_submitted" else
                 4 if stage.phase == "orchestrating" else 3)
-            if proof["resume_phase"] == "native_continuing" and predecessor["operation"] == "message_recover":
-                required_version = 49
             updated = validate_message_stage(stage.model_copy(update={"schema_version": max(stage.schema_version,
                 required_version),
                 "recoveries": [*stage.recoveries, link],

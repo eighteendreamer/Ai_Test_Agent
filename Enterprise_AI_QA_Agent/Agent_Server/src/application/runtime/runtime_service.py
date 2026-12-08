@@ -230,6 +230,7 @@ class RuntimeService:
         framework_graph_input=None,
         continue_from_checkpoint: bool = False,
         framework_pending_tool_materials=(),
+        framework_pending_event_log=None,
     ) -> RuntimeTurnResult:
         with self._runtime_control.execution_scope(session.id), graph_event_scope(event_queue):
             result = await self._execute_turn(
@@ -239,6 +240,7 @@ class RuntimeService:
                 framework_graph_input=framework_graph_input,
                 continue_from_checkpoint=continue_from_checkpoint,
                 framework_pending_tool_materials=framework_pending_tool_materials,
+                framework_pending_event_log=framework_pending_event_log,
             )
             # The result callback is part of the runtime boundary: callers can
             # persist the exact terminal result before this method returns.
@@ -281,6 +283,7 @@ class RuntimeService:
         framework_graph_input=None,
         continue_from_checkpoint: bool = False,
         framework_pending_tool_materials=(),
+        framework_pending_event_log=None,
     ) -> RuntimeTurnResult:
         if self._should_use_deep_agent(request):
             pilot_stage = self._deep_agent_pilot_stage()
@@ -327,15 +330,25 @@ class RuntimeService:
                     deep_agent_governed_tool_stage="DA-E4")
             else:
                 self._prepare_deep_agent_governed_tools(session, request, state)
-            await append_graph_event_durable(
-                state,
-                "runtime.turn_started",
-                "runtime",
-                "Deep Agents pilot execution started for the current turn.",
-                harness="deepagents",
-                pilot_stage=pilot_stage,
-                mode_key=request.mode_key,
-            )
+            if continue_from_checkpoint:
+                from src.runtime.execution_context import current_graph_event_sink
+                from src.runtime.session_event_sink import SessionEventSink
+
+                sink = current_graph_event_sink()
+                if not framework_pending_event_log or not isinstance(sink, SessionEventSink):
+                    raise FrameworkPauseRecoveryRequired("Ordinary checkpoint continuation requires its verified event prefix")
+                sink.restore_acknowledged_prefix(request.runtime_binding, framework_pending_event_log)
+                state["event_log"] = deepcopy(framework_pending_event_log)
+            else:
+                await append_graph_event_durable(
+                    state,
+                    "runtime.turn_started",
+                    "runtime",
+                    "Deep Agents pilot execution started for the current turn.",
+                    harness="deepagents",
+                    pilot_stage=pilot_stage,
+                    mode_key=request.mode_key,
+                )
             return await self._execute_observed(
                 session,
                 request,

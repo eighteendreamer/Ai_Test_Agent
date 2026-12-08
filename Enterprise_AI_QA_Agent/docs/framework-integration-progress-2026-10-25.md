@@ -40609,3 +40609,31 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | C；§10.1/H07/H11、§15；普通恢复后继再次失租 | §1087，承接§1084–§1086 | recovery/result reader/stage/capability/schema；真实自然过期强杀、谱系正负例、v48旧Worker拒领与PEL诊断；同一原件/执行链 | 产品红None→最终自然场1绿；744绿/1单跑长场deselect；P0组40绿；9文件compileall/diff通过 | 已adopt图后的崩溃与其它pending、未知效果/模型物理attempt/短租约窗口；完整A2/A3/B/C/D/E/F、真实供应商/领域Runner/跨主机与发布验收 | 本节与代码、测试、v4契约同一提交，完整ID见Git历史 |
 
 本步仅关闭普通已结算root-tools恢复task接管图前强杀后再接管的单机证据；不宣称自然H07全部、已adopt图后的自动恢复或全系统完成。整体goal保持active，供应商质量门及其它阶段出口不缩小。
+
+## 1088. v4 C、§10.1/H07/H11、§15：接管阶段后、图写入前的普通恢复（2026-12-08）
+
+承接 `7cb233c99` 和 §1087。独立恢复 Worker 领取任务并提交阶段接管后，如果尚未调用原 adapter 就被终止，原生检查点仍属于最初生产者。直接 PG 红测 `test_adopted_native_successor_without_new_graph_writes_recovers_original_source` 在基线得到 `replacement=None`，见 `adopted-red.xml`，1 failed／18.33s。原件 reader 把阶段当前 owner 当成检查点生产者，接管之后两者已分离。
+
+参考位置 → 问题 → 采用方式。现有 `original_checkpoint_source` 和 `stage.recoveries` 提供最初生产者及逐次准入谱系。Stage50 从首个冻结 link 解析原生产者，并逐次核对阶段 owner 是否属于已准入谱系。签发后继前重新读取原件，并与上一准入的冻结摘要比较。新 head、pending writes、ToolJob、未知模型记录和谱系外 owner 负例均拒绝。Stage49 保留接管后拒绝的语义，max49 Worker 在 claim 前延后 Stage50。
+
+实际独立 Worker 初版暴露两个额外的持久化副作用。接管后、调用原 adapter 前，Runtime 重发 `runtime.turn_started`，原事件尾部校验拒绝签发。Session 随后仍被查出重新写入用户消息元数据和 Session 运行偏好，捕获到 `Frozen message runtime sources changed`。Session 续跑改为复用原已准入输入，并将原已核验的事件前缀传给 Runtime。新 `SessionEventSink` 从该前缀继续收集，原事件 ID 和顺序保持一致。普通新输入仍经过原装配和持久化路径。后续原生图、工具账本、模型预算和唯一投影沿既有路径执行。
+
+| 验证 | 实际结果 |
+| --- | --- |
+| `adopted-boundaries.xml` | 8 passed／34.76s。覆盖一次／两次接管失租，以及 owner、旧格式、模型、checkpoint head、pending writes、ToolJob 漂移。早于最后的 Session 修复。 |
+| `natural-expiry-matrix.xml`、`adopted-kill-final.xml`、`adopted-kill-reason.xml` | 原两场 1 passed、1 failed，随后两次独立接管后场失败。最后一次捕获上面的冻结 Session 原件拒绝。历史文件保留。 |
+| `adopted-kill-session.xml` | 1 passed／348.94s。接管后、调用原 adapter 前强杀实际 spawn Worker，等 Turn 120 秒与 Redis 资源 300 秒自然过期，再由冷 Worker 消费后继。旧 Task/ToolJob 原件、原 messages、模型总两次、无工具重执与终态重复投递均核验。 |
+| `pre-adoption-session.xml` | 1 passed／349.26s。同一版产品源码复验接管前边界和原自然租约。 |
+| `consumers-session.xml` | 807 passed、1 failed、2 deselected／371.71s。两项 deselect 是分开执行的自然失租场。失败为 `test_stage_read_requires_successor_reference_to_its_scoped_origin` 的 `expired()` 夹具遇到 `TaskDeferred: Agent task is owned by another worker`，尚未执行产品场断言。P0 的当前 Delta、严格 native terminal、精确审批强杀参数合计 40 项通过。 |
+| `recovery-explicit-expiry.xml` | 恢复模块 27 passed／40.47s。按 `test_controlled_case_approval_delivery.py` 的现有夹具方式，仅对自有 Session 行且匹配原 token 写入显式过去的租约截止值。修复 `renew(0)` 与 claim 跨事务对瞬时墙钟的依赖。该失败期间未同步捕获时钟采样，保留共享时钟首因的未决状态。 |
+| `event-consumers.xml` | 28 passed／17.70s。包含实际 PG 的受 owner 约束事件持久化、重放校验及执行上下文。 |
+
+正式测试在 `Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe -m pytest`，设置 `RUN_LIVE_POSTGRES_TESTS=1` 和 `RUN_LIVE_REDIS_TESTS=1`，跨层组打开 `QA_RUN_LIVE_RUSTFS_TESTS=1`。使用现有 `bigdata-major` 和夹具自有表、schema、Redis 命名空间、清理 stream。真实 PG/Redis、原框架和独立 OS 进程，与本机受控模型／工具夹具分开计证。
+
+跨层命令选 `tests/test_framework_message_pending_recovery.py tests/test_framework_message_recovery.py tests/test_framework_message_result_reconstruction.py tests/test_framework_message_pending_reader.py tests/test_framework_message_stages.py tests/test_agent_v2_worker_contract.py tests/test_framework_harness_settings.py tests/test_framework_task_control.py tests/test_framework_native_pending_transaction.py tests/test_framework_native_terminal.py tests/test_framework_delta_replay_order.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry'`。恢复模块重跑选 `tests/test_framework_message_recovery.py`。事件组选择 `tests/test_framework_live_event_persistence.py tests/test_execution_event_context.py`。
+
+自然失租命令选择 `tests/test_framework_message_pending_recovery.py::test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry` 的 `[after_native_adoption-openai_chat_completions]` 和 `[before_message_execution-openai_chat_completions]`，分别写 JUnit。所有本节 JUnit 在 `C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261208-step1088\`。两个自然失租报告 SHA256 分别为 `78C9A1921C03BC29C61C33A74747F38E34D133F68E0DEA411872711D2F01AE96`、`8FD4FEA4168D08C1C7BBBDD86557F24C033687B466B7FB9560706CE91CAB2E83`。首次跨层失败报告 `E867C35CDA6D30A23370C22C326C15257595B9C1C105C8B015A972B4F7A88C95`，恢复模块重跑 `87667DA0218D3C3214D100F074884A98F5ACA2BFB8ADF81E4869CCED1F22A526`。两自然场、事件和恢复模块重跑均无 skip/error。12 个变更 Python 文件 compileall 与限定 `git diff --check` 通过。本轮未做全量回归、Ruff/mypy、外部模型调用或正式发布演练。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1/H07/H11、§15 | §1088 | 阶段 owner／检查点生产者独立核验，Session/Runtime 复用原输入和事件，Stage50 与 Worker 门，强杀和漂移回归 | 两场真实自然失租通过，首次跨层 807 通过/1 失败/2 单跑，恢复模块复跑 27 通过，事件 28 通过 | 原生图已推进、未知外部效果、自然短租约与跨主机，D/E 的供应商与按模式验收，F 切换与回滚等 | 本节与代码和 v4 契约同一提交，完整 ID 见 Git 历史 |

@@ -347,7 +347,7 @@ async def test_approval_preparation_format_is_checked_before_claim(operation, re
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stage_version,reader_version", [(48, 47), (49, 48)])
+@pytest.mark.parametrize("stage_version,reader_version", [(48, 47), (49, 48), (50, 49)])
 async def test_native_continuation_is_deferred_by_previous_worker_before_claim(stage_version, reader_version):
     selected = binding()
     task = stored_task(selected)

@@ -133,6 +133,9 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
     original_task = await h.tasks.get(h.owner.id)
     original_jobs = deepcopy(h.pending_original_jobs)
     original_events = await h.store.list_events(h.session_id)
+    original_starts = [event for event in original_events if event.type == "runtime.turn_started"
+        and event.payload.get("turn_id") == h.binding.turn_id]
+    assert len(original_starts) == 1
     original_tools = [event for event in original_events if event.type == "tool.execution_completed"
         and event.payload.get("turn_id") == h.binding.turn_id]
     assert len(original_tools) == 1
@@ -191,6 +194,8 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
         assert {record["input"]["value"] for record in snapshot.graph_state["tool_results"]} == {"A", "B"}
         assert len(snapshot.graph_state["tool_messages"]) == 2
         events = await h.store.list_events(h.session_id)
+        assert [event for event in events if event.type == "runtime.turn_started"
+            and event.payload.get("turn_id") == h.binding.turn_id] == original_starts
         assert next(event for event in events if event.id == original_tools[0].id) == original_tools[0]
         assert len([event for event in events if event.type == "tool.execution_completed"
             and event.payload.get("turn_id") == h.binding.turn_id]) == 2
@@ -311,7 +316,7 @@ async def test_native_pending_successor_lost_before_adoption_keeps_original_chec
     replacement = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
     assert replacement is not None and replacement.parent_task_id == lost.id
     stage = h.pending_stages.get(h.owner.id, h.session_id)
-    assert stage.schema_version == 49 and len(stage.recoveries) == 2
+    assert stage.schema_version == 50 and len(stage.recoveries) == 2
     assert stage.recoveries[0].native_pending_proof == stage.recoveries[1].native_pending_proof
     assert stage.recoveries[0].pending_sha256 == stage.recoveries[1].pending_sha256
     await run_delivery(h, replacement.id)
@@ -369,18 +374,85 @@ async def test_reclaimed_lost_delivery_and_new_native_successor_share_one_worker
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
-async def test_adopted_native_successor_cannot_reuse_unadopted_original_source(ordinary_pending_message):
+@pytest.mark.parametrize("loss_count", [1, 2])
+async def test_adopted_native_successor_without_new_graph_writes_recovers_original_source(ordinary_pending_message, loss_count):
     from tests.test_framework_approval_recovery import expire
 
     h = ordinary_pending_message
     reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
     successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
-    claimed = await h.tasks.claim(successor.id, worker_id="adopted-loss", expected_binding=h.binding)
-    await h.tasks.begin(claimed, resource_id="adopted-loss", fencing_token=4)
+    lost_tasks = []
+    replacement = successor
+    for index in range(loss_count):
+        claimed = await h.tasks.claim(replacement.id, worker_id=f"adopted-loss-{index}", expected_binding=h.binding)
+        await h.tasks.begin(claimed, resource_id="adopted-loss", fencing_token=4 + index)
+        await h.pending_stages.resume_native_continuing(claimed.runtime_owner, modes=h.sessions._mode_registry.list())
+        lost = await expire(h, claimed)
+        lost_tasks.append(lost)
+        replacement = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+        assert replacement is not None and replacement.parent_task_id == lost.id
+    await run_delivery(h, replacement.id)
+    assert (await h.tasks.get(replacement.id)).status == "completed"
+    for lost in lost_tasks:
+        assert await h.tasks.get(lost.id) == lost
+    assert len(h.pending_requests) == 2 and h.effects == h.pending_original_effects
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("changed", ["unknown_model", "pending_write", "new_head", "stage_owner", "old_format", "job"])
+async def test_adopted_native_pending_drift_never_reuses_old_checkpoint(ordinary_pending_message, changed):
+    import json
+    from langgraph.checkpoint.base import empty_checkpoint
+    from psycopg import sql
+    from src.runtime.framework_message_stages import message_stage_table
+    from tests.test_framework_approval_recovery import expire
+
+    h = ordinary_pending_message
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+    claimed = await h.tasks.claim(successor.id, worker_id="adopted-drift", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="adopted-drift", fencing_token=4)
     await h.pending_stages.resume_native_continuing(claimed.runtime_owner, modes=h.sessions._mode_registry.list())
     lost = await expire(h, claimed)
+    stage = h.pending_stages.get(h.owner.id, h.session_id)
+    proof = stage.recoveries[-1].native_pending_proof
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        if changed == "unknown_model":
+            cur.execute(f"UPDATE {h.calls.calls_table} SET record=jsonb_set(record,'{{phase}}','\"unknown\"'::jsonb) "
+                "WHERE binding_id=%s", (h.binding.binding_id,))
+        elif changed == "job":
+            cur.execute(f"UPDATE {h.settings.database.postgres_tool_job_table} SET summary='changed after adoption' "
+                "WHERE session_id=%s AND turn_id=%s", (h.session_id, h.binding.turn_id))
+        elif changed in {"stage_owner", "old_format"}:
+            raw = stage.model_dump(mode="json")
+            if changed == "stage_owner":
+                raw["owner_attempt_id"] = "foreign-attempt"
+            else:
+                raw["schema_version"] = 49
+            cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=%s::jsonb WHERE task_id=%s",
+                (json.dumps(raw), h.owner.id))
+        else:
+            table = sql.Identifier(h.settings.deep_agents.checkpoint_schema,
+                "checkpoint_writes" if changed == "pending_write" else "checkpoints").as_string()
+            parameters = (h.binding.thread_id, h.binding.checkpoint_namespace, proof["checkpoint_id"])
+            if changed == "pending_write":
+                cur.execute(f"UPDATE {table} SET channel='__error__' WHERE thread_id=%s AND checkpoint_ns=%s "
+                    "AND checkpoint_id=%s AND channel='messages'", parameters)
+            else:
+                new_id = empty_checkpoint()["id"]
+                cur.execute(f"INSERT INTO {table}(thread_id,checkpoint_ns,checkpoint_id,parent_checkpoint_id,type,checkpoint,metadata) "
+                    "SELECT thread_id,checkpoint_ns,%s,checkpoint_id,type,jsonb_set(checkpoint,'{id}',%s::jsonb),metadata "
+                    f"FROM {table} WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s",
+                    (new_id, json.dumps(new_id), *parameters))
+        assert cur.rowcount > 0
+    before = h.pending_stages.get(h.owner.id, h.session_id)
+    jobs = await h.jobs.list_jobs(h.session_id)
     assert await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader) is None
+    assert h.pending_stages.get(h.owner.id, h.session_id) == before
     assert await h.tasks.get(lost.id) == lost
+    assert await h.jobs.list_jobs(h.session_id) == jobs
+    assert not [task for task in await h.tasks.list_session(h.session_id) if task.parent_task_id == lost.id]
     assert len(h.pending_requests) == 1 and h.effects == h.pending_original_effects
 
 
@@ -416,8 +488,9 @@ async def test_repeated_native_pending_claim_rejects_checkpoint_lineage_drift(or
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("kill_point", ["before_message_execution", "after_native_adoption"])
 async def test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry(
-    ordinary_pending_message, root_budget_provider,
+    ordinary_pending_message, root_budget_provider, kill_point, caplog,
 ):
     from time import monotonic
 
@@ -426,6 +499,7 @@ async def test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natura
     from tests.test_framework_task_control import wait_gate
 
     h = ordinary_pending_message
+    caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
     transport, (url, requests) = root_budget_provider
     original_task = await h.tasks.get(h.owner.id)
     original_jobs = deepcopy(h.pending_original_jobs)
@@ -454,10 +528,12 @@ async def test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natura
             native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
         assert successor is not None and successor.operation == "message_recover"
         assert await h.outbox.relay_once(queue) == 1
-        killed = start_worker("ordinary-recovery-killed", pause_at="before_message_execution")
+        killed = start_worker("ordinary-recovery-killed", pause_at=kill_point)
         await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=killed)
         running = await h.tasks.get(successor.id)
         assert running.status == "running" and running.attempt_no == 1
+        adopted_stage = h.pending_stages.get(h.owner.id, h.session_id)
+        assert (adopted_stage.owner_attempt_id == running.attempt_id) == (kill_point == "after_native_adoption")
         assert len(requests) == 1
         killed.terminate()
         await asyncio.to_thread(killed.join, 10)
@@ -487,7 +563,14 @@ async def test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natura
         terminal = await h.tasks.get(successor.id)
         replacement = await h.tasks.ensure_framework_message_recovery(successor.id,
             native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
-        assert replacement is not None and replacement.id != successor.id
+        if replacement is None:
+            rejection = next((record for record in reversed(caplog.records)
+                if record.getMessage() == "framework_message_recovery_not_admitted"), None)
+            pytest.fail("Expired native recovery successor was not admitted: "
+                f"reason={getattr(rejection, 'reason', None)!r}, "
+                f"recovery_reason={getattr(rejection, 'recovery_reason', None)!r}, "
+                f"error_type={getattr(rejection, 'error_type', None)!r}")
+        assert replacement.id != successor.id
         assert replacement.parent_task_id == successor.id and replacement.reference_id == h.owner.id
         assert await h.outbox.relay_once(queue) == 1
         await join_worker(start_worker("ordinary-recovery-replacement", recovery_mode="execution-drain"))

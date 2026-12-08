@@ -121,8 +121,28 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
         (binding.session_id, completion_event_id(binding)))
     declaration = cur.fetchone()
     _require(declaration is not None or allow_unsealed, "Message result original event completion is missing")
-    _require(stage.owner_attempt_id == task["attempt_id"], "Message result original attempt changed")
-    source = original_checkpoint_source(cur, settings, binding, task, stage.owner_epoch)
+    source_epoch = stage.owner_epoch
+    if allow_recovery_predecessor and linked_predecessor and stage.schema_version >= 50:
+        from src.runtime.postgres_runtime_owner import runtime_owner_table
+
+        first = stage.recoveries[0]
+        # The frozen checkpoint producer is independent of stage adoption.
+        # Validate the adopted owner against its durable admission/runtime row;
+        # the native reader below still verifies the original producer itself.
+        producer = (first.predecessor_attempt_id, first.predecessor_owner_epoch)
+        known_owners = {(link.predecessor_attempt_id, link.predecessor_owner_epoch)
+            for link in stage.recoveries}
+        cur.execute(f"SELECT task_id,attempt_id,owner_epoch FROM {runtime_owner_table(settings)} "
+            "WHERE binding_id=%s", (binding.binding_id,))
+        execution_owner = cur.fetchone()
+        if execution_owner is not None and execution_owner["task_id"] in {link.task_id for link in stage.recoveries}:
+            known_owners.add((execution_owner["attempt_id"], execution_owner["owner_epoch"]))
+        _require((stage.owner_attempt_id, stage.owner_epoch) in known_owners
+            and task["attempt_id"] == producer[0], "Native pending stage adoption has no admitted owner lineage")
+        source_epoch = producer[1]
+    else:
+        _require(stage.owner_attempt_id == task["attempt_id"], "Message result original attempt changed")
+    source = original_checkpoint_source(cur, settings, binding, task, source_epoch)
     read = None
     if declaration is not None:
         material = RuntimeEventCompletion.model_validate(declaration["payload"].get("completion"))
