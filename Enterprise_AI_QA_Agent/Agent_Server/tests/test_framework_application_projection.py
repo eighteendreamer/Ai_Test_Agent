@@ -990,8 +990,8 @@ async def test_memory_plan_rolls_back_with_the_real_application_transaction(proj
     record = commits.record_application_commit
     observed = []
 
-    def record_then_abort(cur, settings, session, events, write):
-        record(cur, settings, session, events, write)
+    def record_then_abort(cur, settings, session, events, write, *, projection_source=None):
+        record(cur, settings, session, events, write, projection_source=projection_source)
         cur.execute(f"SELECT record FROM {message_stage_table(h.settings)} WHERE binding_id=%s", (h.binding.binding_id,))
         observed.append(cur.fetchone()["record"]["source_manifest"]["post_commit_memory_plan"])
         raise failure
@@ -1255,8 +1255,8 @@ async def test_memory_intent_rolls_back_with_the_real_application_transaction(pr
     record = commits.record_application_commit
     observed = []
 
-    def record_then_abort(cur, settings, session, events, write):
-        record(cur, settings, session, events, write)
+    def record_then_abort(cur, settings, session, events, write, *, projection_source=None):
+        record(cur, settings, session, events, write, projection_source=projection_source)
         cur.execute(f"SELECT record FROM {message_stage_table(h.settings)} WHERE binding_id=%s", (h.binding.binding_id,))
         observed.append(cur.fetchone()["record"]["source_manifest"]["post_commit_memory_intent"])
         raise failure

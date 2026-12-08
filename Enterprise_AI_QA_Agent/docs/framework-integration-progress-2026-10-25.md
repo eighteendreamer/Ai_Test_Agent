@@ -40528,3 +40528,15 @@ $env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT='C:\qa-saver-conformance-20261208'
 | P0；§8.3／§13.3 H12／§15；审批恢复Delta依赖 | §1082，保留§1080旧环境错误 | 无产品源码改动；固定官方Saver、Delta/native terminal、approval recovery/Runtime五模块 | 当前完整依赖组137通过、0 skip；官方固定commit及17文件SHA核验 | P0其它部署/备份语义及自然H07、全系统其他阶段/逐模式真实Runner与供应商、跨主机与F发布/回滚仍按方案开放 | 本节文档提交，完整ID见Git历史 |
 
 P0原生`messages`顺序差异的Delta根因、固定版Saver排序修复和当前审批/终态消费门已有可复现通过证据，可作为不依赖H07的后续工作前置。此组不证明H07自然租约、P0整库备份/部署或整个LangGraph/Deep Agents全系统接入完成；整体目标继续active。
+
+## 1083. v4 A1、§9.4/§10.1/§15：应用回执 ACK-only 与部分投影恢复消费者复验（2026-12-08）
+
+承接§1082，按v4 §15复用A1已存在的应用提交证明及窄权限恢复契约，重跑应用投影、finalization、派生观察、部分投影恢复和事件projection五个消费者模块。生产代码未改。首轮 **2 failed、177 passed／284.68s**；两个失败均发生在测试monkeypatch的`record_then_abort`函数，不是产品结果断言：正式`record_application_commit`已有关键字参数`projection_source`，两个替身未接受/转发，调用在实际事务回滚断言前抛`TypeError`。这是测试替身接口落后于正式调用契约。
+
+只修正两个测试替身的签名并将`projection_source`透传给原实现，保留其记录事务内存事实后主动抛出原`ConnectionError`的行为和所有回滚断言。两个目标回滚测试随即 **2 passed／11.59s**；再从同一固定Python环境、现有PG/Redis fixture完整重跑五模块 **179 passed／283.19s，0 skip/failure/error/deselect**。该验证包括ACK-only reader不获取结果写权限、派生Memory变化不成为应用提交真相、原子回滚与部分投影后续恢复；不外推到A1所有部署门或全系统完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A1；§9.4/§10.1/§15既有完成确认 | §1083；历史首轮测试装配失败保留 | `test_framework_application_projection.py`两个`record_then_abort`替身同步正式`projection_source`调用契约；无生产代码改动 | 首轮2失败/177通过（TypeError）；目标2通过；当前五模块179通过、0 skip；待提交前compileall/diff check | A1其他真实发布/备份与跨进程出口；A2/A3/B/C/D/E/F模式、供应商/Runner/跨主机和发布验收继续开放 | 本节与测试维护提交，完整ID见Git历史 |
+
+整体目标仍active；P0、A1当前相关消费者门通过不等于其他阶段或全系统完成。
