@@ -56,8 +56,8 @@ class FrameworkSettledModelPendingRead:
     execution_authority: Literal[False] = False
 
 
-def require_settled_pending_model_call(binding, source, native, prefix_budget, budget):
-    """Identify one completed root model attempt beyond its checkpoint budget.
+def require_settled_pending_model_call(binding, source, native, prefix_budget, budget, *, allow_ready=False):
+    """Identify one exact completed (or explicitly allowed ready) root call.
 
     No upstream counterpart (checked: native_pending, settled tools reader,
     graph-position-v1, v4 §6.2/§10.1): SDK tasks cannot prove this ledger's
@@ -85,15 +85,21 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
     logical = graph_model_logical_call_id(binding, branch_id="root",
         checkpoint_namespace=f"{task.name}:{task.id}",
         task_id=task.id, purpose="agent")
-    _require(all(item.phase == "completed" for item in budget.calls)
-        and call.binding_id == binding.binding_id and call.phase == "completed"
+    ready = allow_ready and call.phase == "ready"
+    _require(all(item.phase == "completed" for item in prefix_budget.calls)
+        and call.binding_id == binding.binding_id and (call.phase == "completed" or ready)
         and (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
             == (source.task_id, source.attempt_id, source.owner_epoch)
         and intent.position_version == 1 and intent.branch_id == "root" and intent.parent_branch_id is None
         and intent.purpose == "agent" and intent.logical_call_id == logical
         and budget.policy.model_config_fingerprints.get(intent.model_key) == intent.model_config_fingerprint
-        and call.request is not None and call.settled_response_id is not None,
+        and call.request is not None and (ready or call.settled_response_id is not None),
         "Settled model response has no exact completed pending-task producer")
+    if ready:
+        from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+
+        PostgresFrameworkModelCalls._require_unsent_reservation(call)
+        return call
     selected = [item for item in call.response_observations if item.observation_id == call.settled_response_id]
     _require(len(selected) == 1 and selected[0].response_kind == "langchain_messages",
         "Settled pending model has no unique selected graph response")
@@ -114,7 +120,7 @@ def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, nati
     _require(prefix.schema_version in {2, 3} and prefix.root_model_budget_material is not None,
         "Settled model checkpoint has no original root budget")
     prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
-    call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget)
+    call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget, allow_ready=True)
     _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
         "Settled model checkpoint still has an unsettled tool effect")
     outputs, artifacts_hash, objects_hash = read_projected_job_outputs(cur, tasks._settings, jobs,
@@ -163,6 +169,8 @@ async def _read_settled_model_response(tasks, binding, call, native):
         _require(native_messages and len(request_messages) >= len(native_messages)
             and request_messages[-len(native_messages):] == native_messages,
             "Settled model request messages differ from the exact pending checkpoint")
+        if call.phase == "ready":
+            return None
         selected = next(item for item in call.response_observations
             if item.observation_id == call.settled_response_id)
         payload = await evidence.read_response(binding, call.intent, selected.response)
@@ -188,6 +196,7 @@ class FrameworkMessagePendingRead:
     tool_external_objects_sha256: str
     originals: tuple = field(repr=False)
     completed_model_call: FrameworkModelCallRecord | None = None
+    ready_model_call: FrameworkModelCallRecord | None = None
     completed_model_response: ModelResponse | None = field(default=None, repr=False)
     execution_authority: Literal[False] = False
 
@@ -277,7 +286,8 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
         original, source, _, jobs, model_hash, tool_hash = before[:6]
         return FrameworkMessagePendingRead(original, source, native, prefix, events, tuple(prefix.events), tuple(jobs),
             materials, outputs, model_hash, tool_hash, artifacts_hash, objects_hash, before,
-            completed_model_call=call)
+            completed_model_call=call if call.phase == "completed" else None,
+            ready_model_call=call if call.phase == "ready" else None)
     current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor)
     _require(current == before, "Ordinary pending original materials changed during native read")
@@ -341,8 +351,15 @@ CURRENT_PENDING_RECOVERY_DIGEST_VERSION = 3
 
 def pending_recovery_sha256(read, *, version):
     """Digest each pending-material contract under its explicit format version."""
-    if type(version) is not int or version not in {1, 2, 3, 4}:
+    if type(version) is not int or version not in {1, 2, 3, 4, 5}:
         raise ValueError("Unsupported ordinary pending digest version")
+    if version == 5:
+        if read.ready_model_call is None or read.completed_model_call is not None:
+            raise ValueError("Unsent model pending digest requires one exact ready reservation")
+        return approval_value_hash({"schema_version": 5,
+            "originals_sha256": _pending_recovery_sha256(read, schema_version=3,
+                include_artifact_digest=True, include_external_objects=True),
+            "ready_model_call": read.ready_model_call.model_dump(mode="json")})
     if version == 4:
         if read.completed_model_call is None:
             raise ValueError("Model pending digest requires an exact selected completed response")
@@ -361,6 +378,12 @@ def _legacy_stage46_artifact_digest(read):
 
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
+    if link.pending_sha256_version == 5:
+        return (stage_schema_version >= 54 and read.ready_model_call is not None
+            and read.source == link.pending_source
+            and pending_recovery_sha256(read, version=5) == link.pending_sha256)
+    if getattr(read, "ready_model_call", None) is not None:
+        return False
     if link.pending_sha256_version == 4:
         return (stage_schema_version >= 52 and read.completed_model_call is not None
             and read.source == link.pending_source
@@ -405,8 +428,9 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
         assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
             allow_recovery_predecessor=allow_recovery_predecessor,
             verify_external_objects=verify_external_objects)
-        if assembled.completed_model_call is not None:
-            response = await _read_settled_model_response(tasks, binding, assembled.completed_model_call, native)
+        selected_call = assembled.completed_model_call or assembled.ready_model_call
+        if selected_call is not None:
+            response = await _read_settled_model_response(tasks, binding, selected_call, native)
             checked = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
                 allow_recovery_predecessor=allow_recovery_predecessor,
                 verify_external_objects=verify_external_objects)

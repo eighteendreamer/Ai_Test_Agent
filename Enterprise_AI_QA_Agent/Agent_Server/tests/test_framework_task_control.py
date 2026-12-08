@@ -145,7 +145,7 @@ def _run_framework_worker(
 
             h.jobs.finish_output_processing = settled_job_then_pause
 
-        if pause_at == "after_model_settlement":
+        if pause_at in {"after_model_settlement", "before_model_send"}:
             if model_transport is None:
                 raise ValueError("Settled model gate requires an explicit local provider transport")
             from langchain_core.messages import messages_to_dict
@@ -154,6 +154,14 @@ def _run_framework_worker(
 
             model_policy._evidence = FrameworkModelEvidence(
                 objects=ArtifactStorageService(settings), writes=model_calls)
+            if pause_at == "before_model_send":
+                start_model = model_calls.start
+
+                async def model_ready_then_pause(*args, **kwargs):
+                    await pause()
+                    return await start_model(*args, **kwargs)
+
+                model_calls.start = model_ready_then_pause
             invoke_model = model_policy.invoke
 
             async def model_settled_then_pause(**kwargs):
@@ -178,7 +186,8 @@ def _run_framework_worker(
                 await pause()
                 return result
 
-            model_policy.invoke = model_settled_then_pause
+            if pause_at == "after_model_settlement":
+                model_policy.invoke = model_settled_then_pause
 
         async def prepare_with_pause(*args):
             if pause_at == "before_prepare":

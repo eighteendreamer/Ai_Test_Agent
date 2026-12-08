@@ -41133,3 +41133,29 @@ TDD：固定Python `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest`
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1122 | 显式ready_call策略/middleware、共用原请求验证、原预算槽唯一发送 | 目标红测保留；13项定向通过；192项回归通过，无跳过/筛除 | ready图待办签发/claim/冷Worker及更多恢复边界；原完整v4环境门 | 本节与源码/测试同一提交，ID见Git历史 |
+
+## 1123. v4 C §6.2/§10.1：ready图待办强杀后经冷Worker接管原attempt（2026-12-09）
+
+承接§1122提交`4497a4f99`，本步不止调用端口。真实原A/B待办恢复Worker在第二模型请求已保存原对象、账本仍ready、尚未取得start发送许可时停车强杀；通过原ensure/outbox/claim/Session继续，冷Worker才显式transfer_ready并发送一次。原两预算槽、attempt、请求对象与created_at保持，记录真实转移谱系；原失败任务和已结算工具不变。§1122正常调用链/未发送证明继续复用，没有另造发送/恢复调度层。
+
+参考位置→问题→采用：§1120精确model pending原件/第4版摘要→现有只接受completed→同一节点/原producer/预算前缀/请求对象规则仅增加严格ready状态，原未发送证明要求无started/settled/usage/response/wire；已结算仍读原响应，ready只读原请求。原`FrameworkMessageRecovery`及Session/Runtime/Adapter显式参数→签发、claim不应发送或转移→新第5版pending摘要与Stage54冻结原attempt/producer，节点才消费§1122的ready_call。max53 Worker领取前延后。原模型事实摘要误复用应用完成前置条件→ready尚未进入精确校验即拒绝→提取`model_call_records_sha256`纯函数；源材料只读用原账本精确记录，`_model_hash`保留全completed前置条件，不能借ready事实生成应用结果回执。
+
+固定Python、真实PG/Redis/RustFS、官方图与独立spawn Worker、本机HTTP供应商替身；Redis回环DB12，原服务bigdata-major不变。fixture确认子进程死亡后，仅核对attempt/worker并退役它原来的无外部资源逻辑agent槽，不代替自然租约回收。每场upload journal限定原地址删除并复查不存在。
+
+TDD和失败保留，命令选择器为`tests/test_framework_message_pending_recovery.py -k killed_worker_unsent_model_reservation -q -rs --tb=short`：
+
+- `red.xml` **1 failed、58 deselected／21.02秒**，真实ready原件/零新增HTTP已证明，但没有模型待办后继，ensure返回None。
+- `continue.xml` **1 failed、58 deselected／20.59秒**。首次接线仍拒绝；发现新增第5版摘要匹配分支被patch错置在函数末尾不可达，移入既有摘要匹配器，没有新增fallback。加入准入拒绝诊断后`proof.xml` **1 failed、58 deselected／19.28秒**，拒绝原因为`Application projection has unsettled model facts`，命中上述材料摘要/完成权耦合。提取纯摘要并保持应用完成断言后，`ledger.xml` **1 passed、58 deselected／32.93秒**。
+- 扩四协议、再次adopt失租、claim摘要漂移、把ready改为invoking及真实旧制品，`matrix.xml` **8 passed、58 deselected／187.76秒，0 skip**。四协议完整framework_messages等于原checkpoint消息加实际保存的完整响应消息；保留所有usage/原metadata。HTTP始终从1次到2次、2个原预算槽，不重发第一次模型，不运行新工具，原Job不变。未转移前再次失租可继续，漂移claim零attempt，invoking保留待对账而不生成后继；每场还验证ready被原应用完成hash拒绝。归档§1122的Stage53实际源码，独立Worker对Stage54两条消息零领取/零执行、数据库及stream不变，再交当前冷Worker完成；没有只靠能力对象假设兼容。
+
+私有证据`C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1124/`。SHA256：red.xml=`B6E907853D374E69E566E9BB7CAE8805AD5C05B5C5328FC760889A5BFCE6536D`；continue.xml=`1A35CC158FEC10EC1DA32F395C4FAF2EFB60EE8BD876DD8956DCB98CDE7BBA61`；proof.xml=`CACEE100F772B57A3137085A149CCCC91A6240FC9C411F341412AC16664420D9`；ledger.xml=`74BC9133D325542704AD5380D9EAB29C28484CFEA1AAD0C3B1E60DEE1D1F06A9`；matrix.xml=`66C36FDF928AE5C258468F322119FA41258679FE2A79B40724F2CFB79FEBB1EA`。
+
+受影响回归：`tests/test_framework_message_pending_recovery.py tests/test_framework_message_pending_reader.py tests/test_framework_application_projection.py tests/test_framework_message_result_reconstruction.py tests/test_framework_model_budget_projection.py tests/test_framework_model_result_import.py tests/test_framework_harness_settings.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry and not test_settled_ordinary_wait_recovers_in_a_fresh_worker and not test_killed_worker_unsent_model_reservation_continues_without_a_second_slot' -q -rs --tb=short --basetemp=C:/qa-1124-regression`，**267 passed、1 failed、12 deselected／742.33秒，0 skip**。筛除8项本步已独立执行的ready矩阵、2项已知共享时钟条件下自然租约场、2项未重复旧工具制品场；不把筛除算通过。
+
+唯一失败是既有`test_killed_worker_settled_model_has_exact_pending_originals[openai_chat_completions-reclaim-archived_reader]`末尾`assert not await queue.pending()`：本次后继已completed，原账本、完整messages、Job及请求次数断言均通过，原强杀Worker一条pending delivery仍在其原consumer、times_delivered=1、断言时time_since_delivered=16538ms。查原RedisTaskWorker先执行一次XAUTOCLAIM再消费新消息，fixture采用min_idle_ms=1；断言时的idle不是先前reclaim调用时刻的值。共享时钟历史故障仍开放，但本场无同刻采样，不宣称此失败已证明由特定时钟跳变导致，亦不认定与ready改动无关。保留失败/原断言，不循环重跑取绿、不主动ACK原delivery。当前源码全回归未绿。regression.xml SHA256 `08548F075828C003EF949D65D4093570EE762AFCD1C322093CB8600A9E6F4ADF`。
+
+AST、引用与限定diff检查通过。本步全部服务复用bigdata-major，未拉镜像、改共享配置/时钟、重启PG、升级依赖、新增真实供应商调用或开启生产路由。P0原messages顺序根因沿§1092续接，失败原样保留。ready已转移后再次失租、原请求未保存窗口、无模型调用事实的安全model边界、summary/子图、自然租约、供应商质量、跨主机及正式切换回滚继续开放；整体未完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1123 | Stage54 ready原件/第5版摘要、签发/claim/Session/Adapter冷续图、事实摘要与应用完成权分离 | ready真实矩阵8通过；受影响267通过/1旧pending ACK失败/12明确筛除 | 当前全回归未绿；ready转移后强杀与其余完整v4出口 | 本节与源码/测试同一提交，ID见Git历史 |

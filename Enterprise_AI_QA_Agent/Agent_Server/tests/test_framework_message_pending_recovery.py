@@ -893,6 +893,174 @@ def ordinary_followup_tool_provider(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
 @pytest.mark.parametrize("root_budget_provider,mode", [*((transport, "continue") for transport in TRANSPORTS),
+    *(("openai_chat_completions", mode) for mode in ("reclaim", "claim-proof", "invoking", "old-reader")),
+], indirect=["root_budget_provider"])
+async def test_killed_worker_unsent_model_reservation_continues_without_a_second_slot(
+    ordinary_pending_message, root_budget_provider, caplog, mode, tmp_path,
+):
+    import json
+    from dataclasses import fields
+    from datetime import datetime, timezone
+    from langchain_core.messages import messages_to_dict
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.resource_lease_manager import ResourceLease
+    from src.runtime.framework_application_projection import _model_hash
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired, message_stage_table
+    from src.schemas.framework_model_call import model_evidence_prefix
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_approval_recovery import expire
+    from tests.test_framework_task_control import wait_gate
+
+    h = ordinary_pending_message
+    caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
+    transport, (url, requests) = root_budget_provider
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:unsent-model:v2"
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="control-v2", client=h.redis)
+    storage = ArtifactStorageService(h.settings)
+    await queue.connect()
+    worker = None
+    try:
+        successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+        assert successor is not None and await h.outbox.relay_once(queue) == 1
+        worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "before_model_send", None,
+                "inspect_value", True, transport, url, "unsent-model-producer"))
+        worker.start()
+        await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
+        running = await h.tasks.get(successor.id)
+        before = await h.calls.snapshot(h.binding)
+        ready, = [call for call in before.calls if call.phase == "ready"]
+        assert len(requests) == 1 and ready.request is not None and ready.started_at is None
+        assert not ready.response_observations and not ready.wire_observations
+        assert before.reserved_calls == 2 and running.status == "running"
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            with pytest.raises(FrameworkMessageStageRecoveryRequired, match="unsettled model facts"):
+                _model_hash(cur, h.settings, h.binding)
+        jobs = await h.jobs.list_jobs(h.session_id)
+        worker.terminate()
+        await asyncio.to_thread(worker.join, 10)
+        assert worker.exitcode not in {None, 0}
+        lost = await expire(h, running)
+        slot = await h.resources.get(resource_type="agent", resource_id=running.resource_id)
+        if slot is not None:
+            assert slot["attempt_id"] == running.attempt_id and slot["worker_id"] == running.worker_id
+            material = {field.name: slot.get(field.name) for field in fields(ResourceLease)}
+            material["lease_expire_at"] = datetime.fromtimestamp(slot["lease_expire_at_ms"] / 1000, timezone.utc)
+            assert await h.resources.retire(ResourceLease(**material))
+        if mode == "invoking":
+            raw = ready.model_dump(mode="json")
+            raw.update(phase="invoking", started_at=ready.created_at.isoformat())
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"UPDATE {h.calls.calls_table} SET record=%s::jsonb WHERE binding_id=%s AND attempt_id=%s",
+                    (json.dumps(raw), h.binding.binding_id, ready.intent.attempt_id))
+                assert cur.rowcount == 1
+            assert await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader) is None
+            assert len(requests) == 1 and await h.tasks.get(lost.id) == lost
+            return
+        resumed = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+        rejection = next((record for record in reversed(caplog.records)
+            if record.getMessage() == "framework_message_recovery_not_admitted"), None)
+        assert resumed is not None, ("A proven unsent model attempt needs an exact checkpoint successor; "
+            f"reason={getattr(rejection, 'reason', None)!r}")
+        pending = await read_pending_message(h.tasks, h.binding, successor.id, native_reader=reader,
+            allow_recovery_predecessor=True)
+        assert pending.ready_model_call == ready and pending.source.task_id == running.id
+        prefix_messages = messages_to_dict(pending.native_read.snapshot.values["messages"])
+        stage = h.pending_stages.get(h.owner.id, h.session_id)
+        assert stage.schema_version == 54 and stage.recoveries[-1].pending_sha256_version == 5
+        if mode == "claim-proof":
+            raw = stage.model_dump(mode="json")
+            raw["recoveries"][-1]["pending_sha256"] = "f" * 64
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=%s::jsonb WHERE binding_id=%s",
+                    (json.dumps(raw), h.binding.binding_id))
+                assert cur.rowcount == 1
+            rejected = await h.tasks.claim(resumed.id, worker_id="ready-proof-drift", expected_binding=h.binding)
+            assert rejected.status == "recovery_required" and rejected.error_code == "framework_message_recovery_changed"
+            assert rejected.attempt_no == 0 and await h.calls.snapshot(h.binding) == before and len(requests) == 1
+            return
+        if mode == "reclaim":
+            assert await h.outbox.relay_once(queue) == 1
+            adopted = await h.tasks.claim(resumed.id, worker_id="ready-adopted-loss", expected_binding=h.binding)
+            await h.tasks.begin(adopted, resource_id="ready-adopted-loss", fencing_token=5)
+            await h.pending_stages.resume_native_continuing(adopted.runtime_owner, modes=h.sessions._mode_registry.list())
+            failed = await expire(h, adopted)
+            resumed = await h.tasks.ensure_framework_message_recovery(failed.id, native_reader=reader)
+            assert resumed is not None and await h.tasks.get(failed.id) == failed
+        assert await h.outbox.relay_once(queue) == 1
+        if mode == "old-reader":
+            from pathlib import Path
+            from src.runtime.framework_release_archive import archive_release, restore_release
+            from tests.test_framework_model_reader_admission import database_state
+            from tests.test_framework_release_workers import run_worker
+
+            release_store = tmp_path / "stage53-release"
+            reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], release_store,
+                revision="4497a4f99")
+            source = tmp_path / "stage53-source"
+            manifest = restore_release(release_store, reference, source)
+            assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == 53
+            assert manifest.environment["worker_capabilities"]["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
+            h.settings.deep_agents.enabled = h.settings.deep_agents.checkpoint_enabled = True
+            state_before_old, entries = database_state(h), await h.redis.xrange(queue.stream)
+            old = await run_worker(h, (release_store, {"old": (source, reference, manifest)}), "old",
+                consumer="stage53-ready-reader", group=queue.group)
+            assert old["processed"] == old["executions"] == 0 and old["seen"] == len(entries) == 2
+            assert old["reasons"] == ["framework_message_stage_unavailable"] * 2
+            assert database_state(h) == state_before_old and await h.redis.xrange(queue.stream) == entries
+            assert len(requests) == 1
+        worker.close()
+        worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "none", "settled-model-continue",
+                "inspect_value", True, transport, url, "unsent-model-successor"))
+        worker.start()
+        await asyncio.to_thread(worker.join, 90)
+        assert worker.exitcode == 0
+        completed = await h.tasks.get(resumed.id)
+        assert completed.status == "completed" and completed.result_status == "completed", completed.error_code
+        after = await h.calls.snapshot(h.binding)
+        assert len(requests) == 2 and after.reserved_calls == before.reserved_calls == 2
+        assert after.policy == before.policy and len(after.calls) == len(before.calls) == 2
+        saved, = [call for call in after.calls if call.intent.attempt_id == ready.intent.attempt_id]
+        assert saved.intent == ready.intent and saved.request == ready.request and saved.created_at == ready.created_at
+        assert saved.phase == "completed" and saved.owner_task_id == resumed.id and len(saved.reservation_transfers) == 1
+        assert saved.reservation_transfers[0].predecessor.owner_attempt_id == running.attempt_id
+        assert await h.tasks.get(lost.id) == lost and await h.jobs.list_jobs(h.session_id) == jobs
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        assert snapshot.stage == "completed" and snapshot.graph_state["framework_messages"][:len(prefix_messages)] == prefix_messages
+        from src.application.models.framework_model_evidence import FrameworkModelEvidence
+
+        response = next(item for item in saved.response_observations if item.observation_id == saved.settled_response_id)
+        payload = await FrameworkModelEvidence(objects=storage).read_response(h.binding, saved.intent, response.response)
+        assert snapshot.graph_state["framework_messages"] == prefix_messages + payload["data"]["messages"]
+        assert h.effects == h.pending_original_effects
+        assert await h.redis.get(f"{h.prefix}:framework-effects") is None and not await queue.pending()
+        events = await h.store.list_events(h.session_id)
+        await run_delivery(h, resumed.id)
+        assert await h.tasks.get(resumed.id) == completed and await h.calls.snapshot(h.binding) == after
+        assert len(requests) == 2 and await h.store.list_events(h.session_id) == events
+    finally:
+        if worker is not None:
+            if worker.is_alive():
+                worker.terminate()
+            await asyncio.to_thread(worker.join, 10)
+            worker.close()
+        for upload in await h.calls.evidence_uploads(h.binding):
+            assert upload.target.storage_uri.startswith(f"rustfs://{h.settings.storage.rustfs_bucket}/"
+                f"{model_evidence_prefix(h.binding.binding_id, upload.intent.attempt_id, upload.upload_id)}/")
+            await storage.delete_object_uri(upload.target.storage_uri)
+            assert await storage.read_object_uri_if_exists(upload.target.storage_uri) is None
+        await storage.close()
+        await queue.close()
+
+
+@LIVE_RUSTFS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
+@pytest.mark.parametrize("root_budget_provider,mode", [*((transport, "continue") for transport in TRANSPORTS),
     *(("openai_chat_completions", mode) for mode in ("reclaim", "claim-source", "claim-proof", "stage-owner", "old-reader")),
 ], indirect=["root_budget_provider"])
 async def test_recovery_worker_new_settled_tools_checkpoint_gets_an_exact_successor(

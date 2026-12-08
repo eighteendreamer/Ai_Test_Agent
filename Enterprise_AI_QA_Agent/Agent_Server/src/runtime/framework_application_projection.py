@@ -135,6 +135,8 @@ def _event_hashes(cur, settings, session_id, identities):
 
 
 def _model_hash(cur, settings, binding):
+    from src.application.models.framework_model_budget_projection import model_call_records_sha256
+
     snapshot = PostgresFrameworkModelCalls(settings)._snapshot(cur, binding)
     # This receipt acknowledges already-committed application output; it never
     # imports a model response or advances a graph. Legacy completed ledger facts
@@ -142,7 +144,7 @@ def _model_hash(cur, settings, binding):
     # Model/graph result import retains its stronger unique-response contract.
     _require(all(call.phase == "completed" for call in snapshot.calls),
         "Application projection has unsettled model facts")
-    return approval_value_hash([call.model_dump(mode="json") for call in snapshot.calls])
+    return model_call_records_sha256(snapshot)
 
 
 def _tool_hash(cur, settings, binding):

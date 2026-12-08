@@ -265,6 +265,7 @@ class SessionService:
                     continuation_tool_materials = ()
                     continuation_event_log = None
                     continuation_model_response = None
+                    continuation_ready_model_call = None
                     if task.runtime_owner is not None:
                         from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
 
@@ -302,6 +303,7 @@ class SessionService:
                                     raise FrameworkMessageStageRecoveryRequired("Native pending source changed after claim")
                                 continuation_tool_materials = pending.tool_materials
                                 continuation_model_response = pending.completed_model_call
+                                continuation_ready_model_call = pending.ready_model_call
                                 continuation_event_log = pending.event_log
                                 continuation_graph_input = (existing.source_manifest or {}).get("graph_input_asset")
                                 if continuation_graph_input is None:
@@ -385,6 +387,7 @@ class SessionService:
                             "continue_from_checkpoint": True,
                             "framework_pending_tool_materials": continuation_tool_materials,
                             "framework_completed_model_response": continuation_model_response,
+                            "framework_ready_model_call": continuation_ready_model_call,
                             "framework_pending_event_log": continuation_event_log}
                             if native_pending_continuation else {}),
                     )
@@ -2340,6 +2343,7 @@ class SessionService:
         framework_pending_tool_materials=(),
         framework_pending_event_log=None,
         framework_completed_model_response=None,
+        framework_ready_model_call=None,
     ) -> ConversationResponse | SessionSnapshot:
         session_id = session.id
         turn_fenced_write = {"turn_lease_token": turn_lease_token}
@@ -2672,7 +2676,8 @@ class SessionService:
                     "continue_from_checkpoint": True,
                     "framework_pending_tool_materials": framework_pending_tool_materials,
                     "framework_pending_event_log": framework_pending_event_log,
-                    "framework_completed_model_response": framework_completed_model_response}
+                    "framework_completed_model_response": framework_completed_model_response,
+                    "framework_ready_model_call": framework_ready_model_call}
                     if continue_from_checkpoint else {}),
                 **({"projection_identity": projection_identity} if projection_identity is not None else {}),
             )

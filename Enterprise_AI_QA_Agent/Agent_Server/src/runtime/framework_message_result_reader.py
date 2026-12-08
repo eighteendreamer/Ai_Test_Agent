@@ -205,7 +205,13 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
             jobs=ToolJobService(PostgresToolJobStore(settings)))
         applied = tuple(read_prepared_approval_materials(cur, binding, manifest.get("approval_graph_inputs", {}),
             records, continuation=continuation).values())
-    return (original, source, read, jobs, _model_hash(cur, settings, binding), _tool_hash(cur, settings, binding),
+    from src.application.models.framework_model_budget_projection import model_call_records_sha256
+
+    # A source-only pending read must preserve unsent/unsettled facts. The
+    # final application receipt still requires all-completed via _model_hash;
+    # pending admission independently verifies its exact selected model phase.
+    model_hash = model_call_records_sha256(budget) if allow_unsealed else _model_hash(cur, settings, binding)
+    return (original, source, read, jobs, model_hash, _tool_hash(cur, settings, binding),
         stage.source_sha256, applied, budget)
 
 def project_original_message_result(original, source, read, native, jobs, *, applied_materials=()):

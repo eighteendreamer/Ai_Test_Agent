@@ -53,6 +53,7 @@ class DeepAgentRuntimeRequest:
     resume: dict[str, Any] | None = None
     continue_from_checkpoint: bool = False
     completed_model_response: Any | None = None
+    ready_model_call: Any | None = None
     resume_approval_checkpoint: dict[str, Any] | None = None
     structured_output_version: int | None = None
     summary_coverage_version: int | None = None
@@ -106,7 +107,7 @@ class DeepAgentRuntimeAdapter:
             raise DeepAgentRuntimeError("Cooperative Deep Agents pause requires a checkpointer.")
         if request.resume is not None and request.continue_from_checkpoint:
             raise DeepAgentRuntimeError("A checkpoint continuation cannot also submit a new decision.")
-        if request.completed_model_response is not None and (
+        if (request.completed_model_response is not None or request.ready_model_call is not None) and (
             not request.continue_from_checkpoint or self._model_call_policy is None):
             raise DeepAgentRuntimeError("A selected model response requires its governed checkpoint continuation.")
         checkpoint_context = (
@@ -215,7 +216,7 @@ class DeepAgentRuntimeAdapter:
 
                 harness_kwargs = configure_model_policy(harness_kwargs, policy=self._model_call_policy,
                     owner=execution_owner, model=model, model_key=request.model_key,
-                    completed_response=request.completed_model_response)
+                    completed_response=request.completed_model_response, ready_call=request.ready_model_call)
             if request.interrupt_on:
                 try:
                     from langchain.agents.middleware import HumanInTheLoopMiddleware

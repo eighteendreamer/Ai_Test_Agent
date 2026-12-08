@@ -15,6 +15,11 @@ from src.schemas.framework_model_call import FrameworkModelBudgetSnapshot
 from src.schemas.runtime_binding import RuntimeBinding
 
 
+def model_call_records_sha256(snapshot: FrameworkModelBudgetSnapshot) -> str:
+    """Hash original ledger records only; phases do not grant completion rights."""
+    return approval_value_hash([call.model_dump(mode="json") for call in snapshot.calls])
+
+
 def _snapshot_wire(snapshot: FrameworkModelBudgetSnapshot) -> dict[str, Any]:
     # Computed totals are projections, not input fields (extra='forbid'). Keep
     # the original call serializer, including its v1/v2 settlement omission.
