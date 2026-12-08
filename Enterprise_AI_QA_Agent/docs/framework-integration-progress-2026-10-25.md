@@ -40476,3 +40476,17 @@ P0差异根因仍以§54及§1030记录为准：固定Postgres saver按task path
 | C；§10.1/H11、§15公共故障恢复与摘要兼容 | §1079 | ArtifactStorageService上传/读取SHA256；pending原件摘要v3、Stage48；RustFS漂移admission负例及附件URI/上传契约测试 | 真实RustFS单例1通过；8模块703通过、1 skip；13文件compileall及限定diff check通过 | 外部对象大文件/高延迟与锁持有压力、其它pending/强杀/并发/重复claim、P0独立Worker原生messages精确样本、A1/A2/A3/B/C/D/E/F和发布/回滚出口 | 本节与本步代码、测试同一提交，完整ID见Git历史 |
 
 整体goal继续active。P0独立Worker原生`messages`样本最近仍在Redis `lease_missing`处被截断，未达到终态比较；本步没有重测或解除该阻塞。A1/A2/A3/B/C/D/E/F及供应商质量门仍有开放验收，当前证据不足以给出可信结束日期；不能称整体已完成或接近完成。
+
+## 1080. v4 P0、§8.3/§15：复验审批恢复独立 Worker 样本与 Delta/messages 契约（2026-12-08）
+
+承接§1075与§1079。按保留的§1075 JUnit失败项精确重跑`test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]`，验证当前源码是否仍在Redis短lease处被截断。没有修改比较器、租约、Worker调度或共享服务。
+
+修复/变化前的当前事实是§1075原样本Worker退出断言失败，诊断为Redis PTTL `-2`／`lease_missing`，未到该测试末段的原生结果投影相等检查。当前同一参数、固定Python环境及现有PG/Redis fixture实际 **1 passed／61.20s**；测试完整执行至终态断言，否决／应用的原生ToolMessage与正式投影消息对象一致，且恢复、兄弟任务、最终receipt及副作用计数均满足此用例断言。这是该精确参数本次未被租约截断的证据，不证明整个审批恢复矩阵、全量原生messages序列格式和所有租约窗口已关闭。
+
+随后从`Agent_Server`运行`test_framework_native_terminal.py`、`test_framework_delta_replay_order.py`及`test_framework_saver_conformance.py`，实际 **39 passed、2 setup errors／28.78s**。native terminal与Delta模块测试通过；两个官方固定版 conformance 用例因其必需源目录`Agent_Server/.codex-logs/d315/upstream`当前不存在而在fixture setup失败，错误信息要求固定revision `fde3068970679184b68d3d068a92c83c966a4888`源码。没有重新下载或恢复缺失的本地checkout，故本次官方conformance状态为未验收，而非通过或skip。该工作区目录属于既有测试输入，保持不变。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0；§8.3/§15；Delta次序为严格终态messages比较的前置 | §1080；历史失败见§1075 | 无产品代码改动；复跑审批恢复精确强杀参数及native terminal/Delta消费者 | 精确独立Worker参数1通过；native terminal/Delta包含在39通过中；官方conformance 2 setup errors，缺固定源码目录 | 官方conformance当前源码复验、完整审批恢复矩阵、独立Worker其它强杀/自然短lease窗口、原生全消息序列和全系统验收仍开放 | 本节文档提交，完整ID见Git历史 |
+
+P0当前状态是：§54已记录Delta顺序根因及代码修复，历史失败精确参数本次通过，相关严格终态消费者通过；固定官方conformance本次因源码输入缺失未运行成功，且其它恢复窗口仍未全部验收。此前“此精确样本仍被lease_missing截断”的描述已由本节更新，但不应外推为完整P0完成。整体goal、A1/A2/A3/B/C/D/E/F及发布门保持active；当前仍没有足够覆盖率或剩余工作拆解可给可信完成日期。
