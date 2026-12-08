@@ -40921,3 +40921,13 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §11、§14.3/H12 | §1112 | 保留审计及清单三状态测试 | 1 红，修复后 72 通过 | 跨主机恢复和正式切换回滚 | 本节与代码同一提交，ID 见 Git 历史 |
+
+## 1113. v4 §11、F §14.3/H12：在真实审批暂停点读取保留清单（2026-12-08）
+
+承接 §1112。复用 `test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph`，在原审批任务持久暂停并确认原生 `before_model` 检查点后，调用现有 `capture_database_backup_inventory`。从 PostgreSQL 只读清单核对同一个任务的 `paused` 状态、结果状态、Session 和绑定身份，随后沿原测试入口继续。清单保留规则由 §1112 红绿回归独立证明。
+
+从 `Agent_Server` 启用 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，使用 bigdata-major 和 Redis DB12。执行 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_framework_approval_pause_lifecycle.py -k 'test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph and (False or True)' -q -rs --tb=short --basetemp=C:/qa-1113`。当前进程及独立 Worker 两场均通过，**2 passed、66 deselected／61.14 秒，0 skip**。没有从备份恢复目标库，本场验证真实清单采集和同一暂停检查点继续。JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1113/pause.xml` SHA256 `F5BFFF54CF5566C3B8900F0BE83EC35FC8A5A9CE5D9B2271CEB1B54D29846F14`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11、F §14.3/H12 | §1113 | 原审批暂停续跑夹具接入只读清单 | 2 通过、66 筛除 | 暂停任务从恢复目标库继续及跨主机验收 | 本节与测试同一提交，ID 见 Git 历史 |

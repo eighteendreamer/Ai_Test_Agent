@@ -2024,6 +2024,12 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             assert stage.schema_version >= 42 and "runtime_result_asset" not in stage.source_manifest
             assert "paused_runtime_result_asset" in stage.source_manifest
             assert "application_projection_commit" in stage.source_manifest["paused_projection_parts"]
+            from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+            inventory = await capture_database_backup_inventory(h.settings)
+            paused_task, = [task for task in inventory.task_references if task.task_id == a.id]
+            assert (paused_task.status, paused_task.result_status) == ("paused", "paused")
+            assert (paused_task.session_id, paused_task.binding_id) == (h.session_id, h.binding.binding_id)
             if cold_worker:
                 h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:approval-pause-cold:v2"
             resumed = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "approval-pause-continue"})
