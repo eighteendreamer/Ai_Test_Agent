@@ -40935,3 +40935,19 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1
 ### §1113 后续强杀与重复暂停回归
 
 同一环境和固定 Python 执行 `tests/test_framework_approval_pause_lifecycle.py -k 'test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph and not (False or True)' -q -rs --tb=short --basetemp=C:/qa-1114`，**4 passed、64 deselected／220.80 秒，0 skip**。覆盖原四个 kill／asset gap／repeat pause 参数。与 §1113 共同验证该测试全部六参数。未外推其它模块或备份目标恢复。JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1114/pause.xml` SHA256 `11B3C5F19EBA126F5DF48D751C70CE9A9527E3AFC4CB8633E82E9EF163A7A0FF`。
+
+## 1114. v4 §11、F §14.3/H12：暂停任务从真实恢复目标库经冷 Worker 继续（2026-12-08）
+
+承接 §1113 的明确缺口。参考位置→问题→采用：`test_framework_postgres_backup` 的自有源/目标数据库与原生客户端→防止测试影响共享开发库→复用其创建、空目标校验和自有库清理；`paused_application_material` 的真实审批工具暂停→保留原生暂停点→分别构造最后工具完成及仍有兄弟审批未决；`native_pause_resume_worker_process`→冷进程实际消费→恢复后经公开 `/resume`、原 outbox 和真实 Redis 交付。没有新增恢复分支、调度器或产品契约。
+
+新增 `test_framework_paused_postgres_restore.py`。先结算实际暂停任务，独立只读进程取得原检查点身份及完整原生消息摘要，再通过原一致快照清单/pg_dump/pg_restore 恢复到夹具自有目标数据库。逐表摘要和独立原生读取在源/目标间完全一致；恢复清单保持同一 paused 任务、绑定及 Session。随后公开继续请求交给独立 Worker：最后工具完成分支只调用一次合成模型，未决审批分支零模型调用并返回原等待审批身份；两场均保持完整原消息前缀、原 ToolJob 和审批回执。继续请求重放不增加事件，源数据库逐表摘要始终不变。`.gitignore` 按项目既有白名单方式登记新测试。
+
+本步新增验收首测直接通过，未发现产品缺陷，不制造红测、不修改产品代码。首测仅最后工具完成场，**1 passed／83.01 秒**。补齐另一分支及完整原消息断言后，从 `Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_framework_paused_postgres_restore.py tests/test_framework_postgres_inventory_backup.py -q -rs --tb=short --basetemp=C:/qa-1115-matrix`，**9 passed／159.08 秒，0 failure、skip、deselect**。开启 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，两个 Redis URL 为回环 DB12；`FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`、内部端口5432。AST 与限定 diff 检查通过。仅复用现有容器和自有测试资源，无镜像下载、共享配置/服务重启、付费调用或生产路由变更。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1115/`，首测 `restore.xml` SHA256 `ED5BE3229FF668E6D60006EB35C983725F437924702EB9B0D5967170DDCADA38`，最终 `matrix.xml` SHA256 `772509B1C0EDAC4A04E5F4D2E64CFBE4223F97892E56C3D8A2E7AC66FCF1B25A`。真实官方框架、PostgreSQL、Redis、原生备份客户端与独立进程；模型/工具使用受控测试实现。本节仅证明 PostgreSQL 暂停恢复，不替代四存储严格恢复或真实跨主机验收。
+
+P0 原消息差异按 §1092 的 Delta 顺序修复结果续接；§1105–1106 的原参数矩阵失败保留，不用本节通过代替。共享时钟跳变的归因证据在 §1099–1101；新的临时停校时对照尚无授权，不改共享时钟。供应商 §1078 四次授权已耗尽且协议门失败；跨主机目标和正式切换回滚窗口未落实。整体仍未完成，无可信总剩余时长，不能把局部测试耗时作为项目 ETA。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11、F §14.3/H12 | §1114 | 两种实际暂停从目标库经公开继续入口及冷 Worker 续跑，原备份消费者回归 | 首测1通过；最终9通过，无跳过/筛除 | 稳定时钟后的原参数矩阵、供应商质量、跨主机及正式切换回滚；完整 v4 继续开放 | 本节与测试同一提交，ID见Git历史 |
