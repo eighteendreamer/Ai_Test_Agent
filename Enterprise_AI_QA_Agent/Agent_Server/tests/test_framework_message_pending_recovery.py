@@ -608,6 +608,88 @@ async def test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natura
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_ordinary_recovery_does_not_replay_an_advanced_native_checkpoint(
+    ordinary_pending_message, root_budget_provider,
+):
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_task_control import wait_gate
+
+    h = ordinary_pending_message
+    transport, (url, requests) = root_budget_provider
+    native_reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:advanced-recovery:v2"
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="control-v2", client=h.redis)
+    await queue.connect()
+    worker = None
+    try:
+        successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=native_reader)
+        assert successor is not None
+        pending_stage = h.pending_stages.get(h.owner.id, h.session_id)
+        checkpoint_id = pending_stage.recoveries[-1].native_pending_proof["checkpoint_id"]
+        assert await h.outbox.relay_once(queue) == 1
+        worker = multiprocessing.get_context("spawn").Process(
+            target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "after_native_return", None,
+                "inspect_value", True, transport, url, "advanced-native-worker"),
+        )
+        worker.start()
+        await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
+        running = await h.tasks.get(successor.id)
+        assert running.status == "running"
+        adopted = h.pending_stages.get(h.owner.id, h.session_id)
+        assert adopted.phase == "runtime_submitted" and adopted.owner_attempt_id == running.attempt_id
+        assert len(requests) == 2
+        worker.terminate()
+        await asyncio.to_thread(worker.join, 10)
+        assert worker.exitcode is not None and worker.exitcode != 0
+
+        def checkpoint_ids():
+            from psycopg import sql
+
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(sql.SQL("SELECT checkpoint_id FROM {} WHERE thread_id=%s AND checkpoint_ns=%s "
+                    "ORDER BY checkpoint_id").format(sql.Identifier(h.settings.deep_agents.checkpoint_schema,
+                    "checkpoints")), (h.binding.thread_id, h.binding.checkpoint_namespace))
+                return [row["checkpoint_id"] for row in cur.fetchall()]
+
+        advanced = checkpoint_ids()
+        assert checkpoint_id in advanced and advanced[-1] != checkpoint_id
+        budget = await h.calls.snapshot(h.binding)
+        assert len(budget.calls) == 2 and all(call.phase == "completed" for call in budget.calls)
+        jobs = await h.jobs.list_jobs(h.session_id)
+        events = await h.store.list_events(h.session_id)
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            cur.execute(
+                f"UPDATE {h.settings.database.postgres_session_table} "
+                "SET metadata=jsonb_set(metadata,'{turn_lease_expires_at}',to_jsonb(%s::text)) WHERE id=%s "
+                "AND metadata->>'turn_lease_token'=%s",
+                ("2000-01-01T00:00:00+00:00", h.session_id, running.lease_token),
+            )
+            assert cur.rowcount == 1
+        terminal = await h.tasks.claim(successor.id, worker_id="advanced-native-observer", expected_binding=h.binding)
+        assert terminal.status == "recovery_required" and terminal.attempt_no == 1
+        assert await h.tasks.ensure_framework_message_recovery(successor.id, native_reader=native_reader) is None
+        assert await h.tasks.claim(successor.id, worker_id="late-duplicate", expected_binding=h.binding) == terminal
+        assert not [task for task in await h.tasks.list_session(h.session_id) if task.parent_task_id == successor.id]
+        assert await h.calls.snapshot(h.binding) == budget
+        assert await h.jobs.list_jobs(h.session_id) == jobs
+        assert checkpoint_ids() == advanced
+        assert len(requests) == 2 and h.effects == h.pending_original_effects
+        assert await h.redis.get(f"{h.prefix}:framework-effects") is None
+        assert not any(event.type == "turn.completed" and event.payload.get("turn_id") == h.binding.turn_id
+            for event in events + await h.store.list_events(h.session_id))
+    finally:
+        if worker is not None:
+            if worker.is_alive():
+                worker.terminate()
+            await asyncio.to_thread(worker.join, 10)
+        await queue.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 @pytest.mark.parametrize("ordinary_pending_message", ["inline_artifact"], indirect=True)
 async def test_pending_recovery_claim_rejects_artifact_content_drift_after_admission(ordinary_pending_message):
     h = ordinary_pending_message

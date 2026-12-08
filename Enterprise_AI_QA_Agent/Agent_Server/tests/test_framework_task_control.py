@@ -185,6 +185,9 @@ def _run_framework_worker(
             if pause_at == "after_native_adoption":
                 await pause()
             result = await execute_adapter(*args, **kwargs)
+            if pause_at == "after_native_return":
+                assert not result.interrupts
+                await pause()
             if request_pause_inflight:
                 import json
 

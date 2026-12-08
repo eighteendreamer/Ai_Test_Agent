@@ -40647,3 +40647,15 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | F §14.1–14.2／§15 | §1089 | `test_framework_release_workers.py` 的制品加载路径检查取稳定快照 | 历史制品 Worker 独立模块复跑 5 passed／93.33s；当前源码材料归档及绑定 4 passed、97 deselected／128.92s；单文件 compileall 和 diff check 通过 | 独立固定依赖安装、实际 Stage49/50 双制品恢复、完整备份及上线回滚演练仍待验收 | 本节与夹具修正同一提交，ID 见 Git 历史 |
 
 从 `Agent_Server` 用 `E:/MiniConda3/envs/Agent/python.exe -m pytest -q`，启用 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`。四模块为 `tests/test_framework_release_workers.py tests/test_framework_release_startup.py tests/test_framework_deployment_preflight.py tests/test_release_rollback_preflight.py`。重跑仅选择 `tests/test_framework_release_workers.py`。当前材料命令选 `tests/test_framework_release_binding.py -k 'archives_the_actual_stage_material_schemas or current_source_snapshot_resolves_a_pinned_binding or stale_material_definitions'`。报告位于 §1088 证据目录，依次是 `release-consumers.xml`、`release-workers-snapshot.xml`、`release-materials.xml`。三轮均无 skip，保留原失败和明确筛选范围。32/49/50 等具体格式能力依对应制品的清单与领取证据判定；这里的历史版本 Worker 测试复用原冻结历史提交。未执行跨主机、生产路由或真实数据库切换。
+
+## 1090. v4 C、§10.1/H11、§15：恢复 Worker 已推进原生图后的真实强杀边界（2026-12-08）
+
+承接 §1088–1089。复用 `test_framework_task_control` 独立 Worker 的 adapter gate，把断点设在原 adapter 返回且无中断、Runtime 尚未投影的位置。新测试通过现有 outbox 和 Redis 交付普通恢复任务，观察第二次模型调用与阶段接管后强杀实际 spawn 进程。确认 PostgreSQL 已存在晚于准入证明的新检查点，两条模型调用均已结算。只对匹配原 token 的夹具 Session 行写入明确过去的失租时间，随后通过正式 claim 与恢复准入检查。旧任务保持 `recovery_required` 且 attempt 不增加，没有后继、终态事件或重复模型、工具、检查点写入。首次目标直接通过，说明现有防重契约覆盖该场，无产品代码改动。
+
+`Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe -m pytest -q --tb=short`，开启 `RUN_LIVE_POSTGRES_TESTS=1` 和 `RUN_LIVE_REDIS_TESTS=1`，消费者另开启 `QA_RUN_LIVE_RUSTFS_TESTS=1`。目标选 `tests/test_framework_message_pending_recovery.py::test_ordinary_recovery_does_not_replay_an_advanced_native_checkpoint`，**1 passed／24.57s**。消费者选 `tests/test_framework_message_pending_recovery.py tests/test_framework_task_control.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry'`，**43 passed、2 deselected／221.68s，0 skip**。两个自然失租场本节未重跑，证据在 §1088。编译检查和限定 diff check 通过。
+
+证据目录为 `C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261208-step1090\`。`advanced.xml` SHA256=`2BEA5285868699CBB4935C863A95DDD9283FBBFF57A04F9A4446286805C9867F`，`consumers.xml` SHA256=`24EDEA078700F63EB1448118469820458016382C70A3618D41FF3628570F341B`。使用现有 bigdata-major、官方框架、独立 Worker、真 PG/Redis 与本机受控模型。无真实供应商调用、镜像或共享配置变更。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1/H11、§15 | §1090 | 新增 adapter 返回后强杀场和夹具断点 | 目标 1 通过，跨层 43 通过、2 自然场筛除 | 验证已推进到合法终态的恢复任务能否从当前 producer 原件签发仅收尾后继，推进中与未知效果仍需独立契约；F 双制品、D/E 依赖及整体发布门开放 | 本节与测试同一提交，完整 ID 见 Git 历史 |
