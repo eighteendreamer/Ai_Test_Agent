@@ -55,6 +55,11 @@ def model_config_fingerprint(config: ModelConfigRecord) -> str:
     return hashlib.sha256(canonical_model_input(model_invocation_parameters(config))).hexdigest()
 
 
+def graph_model_logical_call_id(binding, *, branch_id, checkpoint_namespace, task_id, purpose):
+    return hashlib.sha256(canonical_model_input(["graph-position-v1", binding.binding_id, branch_id,
+        checkpoint_namespace, task_id, purpose])).hexdigest()
+
+
 def dto_call_contract(binding, fingerprint, request, options):
     """The same frozen input/position for initial sends and recovery admission."""
     for field, identity in (("session_id", binding.session_id), ("turn_id", binding.turn_id)):
@@ -78,6 +83,27 @@ def model_usage(value) -> FrameworkModelUsage | None:
         return None
     return FrameworkModelUsage(**{name: sum(message.usage_metadata[name] for message in ai)
         for name in ("input_tokens", "output_tokens", "total_tokens")})
+
+
+def decode_completed_graph_response(payload, usage):
+    """Decode the original application codec; this grants no execution rights."""
+    from langchain.agents.middleware.types import ModelResponse
+
+    if (payload.get("kind") != "langchain_messages"
+        or payload.get("serializer") != {
+            "name": "langchain.messages_to_dict", "version": version("langchain-core")}):
+        raise ValueError("Completed graph response serializer is unsupported")
+    data = payload.get("data")
+    if (not isinstance(data, dict) or set(data) != {"messages", "structured_response"}
+        or not isinstance(data["messages"], list)):
+        raise ValueError("Completed graph response data is unsupported")
+    restored_messages = messages_from_dict(data["messages"])
+    if TypeAdapter(list).dump_python(messages_to_dict(restored_messages), mode="json") != data["messages"]:
+        raise ValueError("Completed graph response contains unsupported message data")
+    result = ModelResponse(result=restored_messages, structured_response=data["structured_response"])
+    if model_usage(result) != usage:
+        raise ValueError("Completed graph response usage differs from its settled ledger")
+    return result
 
 
 def completed_observed_model_response(observation, error):
@@ -153,6 +179,11 @@ class FrameworkModelCallPolicy:
         try:
             if remaining > 0:
                 async with timer:
+                    if not before_execution:
+                        # A resumed graph may write checkpoints before its
+                        # next model call. Seed the same capture used after
+                        # settlement, without inferring a fresh/empty budget.
+                        await self._capture_checkpoint_budget(owner)
                     yield timer
                 if not timer.expired():
                     return
@@ -257,8 +288,8 @@ class FrameworkModelCallPolicy:
             # parent identifies the cognitive subgraph across model iterations.
             parent_ns = execution_info.checkpoint_ns.rsplit("|", 1)[0]
             branch_id = "subagent-" + hashlib.sha256(canonical_model_input([branch_name, parent_ns])).hexdigest()
-        logical = hashlib.sha256(canonical_model_input(["graph-position-v1", owner.binding.binding_id, branch_id,
-            execution_info.checkpoint_ns, execution_info.task_id, purpose])).hexdigest()
+        logical = graph_model_logical_call_id(owner.binding, branch_id=branch_id,
+            checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id, purpose=purpose)
         output_tokens = max([config.max_output_tokens] + [value for name, value in options.items()
             if name in {"max_tokens", "max_completion_tokens", "max_output_tokens"}
             and isinstance(value, int) and not isinstance(value, bool)])
@@ -293,8 +324,6 @@ class FrameworkModelCallPolicy:
             raise
 
     async def _restore_completed_graph(self, *, owner, expected, **arguments):
-        from langchain.agents.middleware.types import ModelResponse
-
         if self._evidence is None:
             raise ValueError("Completed graph import requires its original evidence store")
         expected = await self._calls.verify_completed(owner, expected=expected)
@@ -312,20 +341,7 @@ class FrameworkModelCallPolicy:
         if selected.response_kind != "langchain_messages":
             raise ValueError("Completed response is not a graph model response")
         payload = await self._evidence.read_response(owner.binding, expected.intent, selected.response)
-        if (payload.get("kind") != "langchain_messages"
-            or payload.get("serializer") != {
-                "name": "langchain.messages_to_dict", "version": version("langchain-core")}):
-            raise ValueError("Completed graph response serializer is unsupported")
-        data = payload.get("data")
-        if (not isinstance(data, dict) or set(data) != {"messages", "structured_response"}
-            or not isinstance(data["messages"], list)):
-            raise ValueError("Completed graph response data is unsupported")
-        restored_messages = messages_from_dict(data["messages"])
-        if TypeAdapter(list).dump_python(messages_to_dict(restored_messages), mode="json") != data["messages"]:
-            raise ValueError("Completed graph response contains unsupported message data")
-        result = ModelResponse(result=restored_messages, structured_response=data["structured_response"])
-        if model_usage(result) != expected.usage:
-            raise ValueError("Completed graph response usage differs from its settled ledger")
+        result = decode_completed_graph_response(payload, expected.usage)
         await self._calls.verify_completed(owner, expected=expected)
         logger.info("framework_model_completed_graph_read", extra={
             "binding_id": owner.binding.binding_id, "model_attempt_id": expected.intent.attempt_id,

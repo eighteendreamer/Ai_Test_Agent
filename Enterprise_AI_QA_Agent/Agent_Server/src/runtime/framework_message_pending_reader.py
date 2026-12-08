@@ -8,11 +8,13 @@ reuse the original input, ACK prefix, budget and tool projection verifiers.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from dataclasses import dataclass, field
 import logging
 from typing import Literal
 
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain.agents.middleware.types import ModelResponse
+from langchain_core.messages import AIMessage, ToolMessage, messages_from_dict
 from pydantic import ValidationError
 
 from src.application.deep_agents.native_pending import (
@@ -32,6 +34,7 @@ from src.runtime.postgres_runtime_owner import configure_runtime_owner_transacti
 from src.schemas.framework_approval import framework_tool_call_id, approval_value_hash
 from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
 from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
+from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 from src.schemas.tool_job import ToolJobRecord
@@ -39,6 +42,142 @@ from src.schemas.tool_job import ToolJobRecord
 
 logger = logging.getLogger(__name__)
 SETTLED_TOOL_STATUSES = frozenset({"completed", "partial", "failed", "denied", "cancelled"})
+
+
+@dataclass(frozen=True)
+class FrameworkSettledModelPendingRead:
+    graph_input_asset: FrameworkPreparedGraphInputAsset
+    source: RuntimeCheckpointSource
+    native_read: NativePendingRead
+    model_call: FrameworkModelCallRecord
+    response: ModelResponse = field(repr=False)
+    checkpoint_event_prefix: RuntimeCheckpointEventPrefix
+    event_log: list[dict] = field(repr=False)
+    execution_authority: Literal[False] = False
+
+
+def require_settled_pending_model_call(binding, source, native, prefix_budget, budget):
+    """Identify one completed root model attempt beyond its checkpoint budget.
+
+    No upstream counterpart (checked: native_pending, settled tools reader,
+    graph-position-v1, v4 §6.2/§10.1): SDK tasks cannot prove this ledger's
+    physical producer or whether a request completed. This returns read facts.
+    """
+    from src.application.models.framework_model_call_policy import graph_model_logical_call_id
+
+    snapshot = native.snapshot
+    _require(snapshot.next == ("model",) and len(snapshot.tasks) == 1
+        and not snapshot.interrupts, "Settled model originals require one pending root model task")
+    task = snapshot.tasks[0]
+    _require(task.name == "model" and task.error is None and task.result is None
+        and not task.interrupts and task.state is None,
+        "Settled model pending task has errors, child state, interrupts or an existing result")
+    before = {call.intent.attempt_id: call for call in prefix_budget.calls}
+    current = {call.intent.attempt_id: call for call in budget.calls}
+    _require(prefix_budget.policy == budget.policy and len(before) == len(prefix_budget.calls)
+        and len(current) == len(budget.calls) and len(current) == len(before) + 1
+        and all(current.get(key) == value for key, value in before.items()),
+        "Settled model ledger has no unique unchanged checkpoint prefix")
+    call, = [value for key, value in current.items() if key not in before]
+    intent = call.intent
+    # Fixed SDK _algo.py injects a task-scoped namespace into ExecutionInfo;
+    # native_interrupts._execution_info validates the same rule for tools.
+    logical = graph_model_logical_call_id(binding, branch_id="root",
+        checkpoint_namespace=f"{task.name}:{task.id}",
+        task_id=task.id, purpose="agent")
+    _require(all(item.phase == "completed" for item in budget.calls)
+        and call.binding_id == binding.binding_id and call.phase == "completed"
+        and (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
+            == (source.task_id, source.attempt_id, source.owner_epoch)
+        and intent.position_version == 1 and intent.branch_id == "root" and intent.parent_branch_id is None
+        and intent.purpose == "agent" and intent.logical_call_id == logical
+        and budget.policy.model_config_fingerprints.get(intent.model_key) == intent.model_config_fingerprint
+        and call.request is not None and call.settled_response_id is not None,
+        "Settled model response has no exact completed pending-task producer")
+    selected = [item for item in call.response_observations if item.observation_id == call.settled_response_id]
+    _require(len(selected) == 1 and selected[0].response_kind == "langchain_messages",
+        "Settled pending model has no unique selected graph response")
+    return call
+
+
+def _verify_settled_model_originals(tasks, binding, task_id, before, native):
+    with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
+        configure_runtime_owner_transaction(cur, tasks._settings)
+        current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True)
+        _require(current == before, "Settled model originals changed during native or object reads")
+        original, source, completion, jobs, _, _, _, _, budget = current
+        checked = read_native_pending_original(cur, tasks._settings, source, native.proof, original)
+        _require(checked == native and completion is None,
+            "Settled model native head or pending writes changed")
+        events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
+        prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
+        _require(prefix.schema_version == 2 and prefix.root_model_budget_material is not None,
+            "Settled model checkpoint has no original root budget")
+        prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
+        call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget)
+        _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
+            "Settled model checkpoint still has an unsettled tool effect")
+        outputs, _, _ = read_projected_job_outputs(cur, tasks._settings, jobs,
+            include_artifact_digest=True, verify_external_objects=True)
+        # A model boundary already includes completed tool replay callbacks.
+        # The tools-pending reader validates an unfinished batch's callback
+        # tail, so it cannot be used to reinterpret this complete ACK prefix.
+        cur.execute(f"SELECT 1 FROM {tasks._settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'turn_id'=%s AND payload ? 'step' "
+            "AND event_sequence>%s LIMIT 1",
+            (binding.session_id, binding.turn_id, prefix.events[-1].event_sequence))
+        _require(cur.fetchone() is None,
+            "Settled model checkpoint has an uncheckpointed graph event tail")
+        read_unapproved_tool_materials(original, binding, native.snapshot.values.get("messages", []),
+            jobs, event_log=events, projected_outputs=outputs)
+        return call, prefix, events
+
+
+async def read_settled_model_pending(tasks, binding, task_id, *, native_reader):
+    """Read an exact settled model gap; never admit, send, execute or write."""
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.application.models.framework_model_evidence import FrameworkModelEvidence
+    from src.application.models.framework_model_call_policy import (
+        canonical_model_input, decode_completed_graph_response,
+    )
+
+    objects = ArtifactStorageService(tasks._settings)
+    try:
+        before = await asyncio.to_thread(_pending_originals, tasks, binding, task_id)
+        original, source = before[:2]
+        native = await _collect_pending_native(original, source, binding, native_reader)
+        call, prefix, events = await asyncio.to_thread(
+            _verify_settled_model_originals, tasks, binding, task_id, before, native)
+        evidence = FrameworkModelEvidence(objects=objects)
+        request = await evidence.read(call.request)
+        _require(hashlib.sha256(canonical_model_input(request)).hexdigest() == call.intent.request_sha256
+            and isinstance(request, dict)
+            and request.get("configuration_fingerprint") == call.intent.model_config_fingerprint
+            and isinstance(request.get("messages"), list)
+            and isinstance(request.get("tools"), list) and isinstance(request.get("options"), dict),
+            "Settled model request differs from its original configuration or request digest")
+        request_messages = messages_from_dict(request["messages"])
+        native_messages = native.snapshot.values.get("messages", [])
+        _require(native_messages and len(request_messages) >= len(native_messages)
+            and request_messages[-len(native_messages):] == native_messages,
+            "Settled model request messages differ from the exact pending checkpoint")
+        selected = next(item for item in call.response_observations
+            if item.observation_id == call.settled_response_id)
+        payload = await evidence.read_response(binding, call.intent, selected.response)
+        response = decode_completed_graph_response(payload, call.usage)
+        _require(await asyncio.to_thread(_verify_settled_model_originals,
+            tasks, binding, task_id, before, native) == (call, prefix, events),
+            "Settled model originals changed after object reads")
+    except Exception as exc:
+        logger.warning("framework_settled_model_pending_rejected", extra={
+            "binding_id": binding.binding_id, "task_id": task_id, "error_type": type(exc).__name__})
+        raise
+    finally:
+        await objects.close()
+    logger.info("framework_settled_model_pending_read", extra={"binding_id": binding.binding_id,
+        "task_id": task_id, "model_attempt_id": call.intent.attempt_id,
+        "checkpoint_id": native.proof.checkpoint_id, "execution_authority": False})
+    return FrameworkSettledModelPendingRead(original, source, native, call, response, prefix, events)
 
 
 @dataclass(frozen=True)
@@ -234,11 +373,7 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
         before = await asyncio.to_thread(_pending_originals, tasks, binding, task_id,
             allow_recovery_predecessor=allow_recovery_predecessor)
         original, source = before[:2]
-        async with native_reader(original, source=source) as (graph, saver):
-            config = {"configurable": {"thread_id": binding.thread_id}}
-            native = await collect_native_pending(graph, saver, config)
-            _require(await collect_native_pending(graph, saver, native.snapshot.config) == native,
-                "Ordinary pending native head or writes changed during original read")
+        native = await _collect_pending_native(original, source, binding, native_reader)
         # Match the completed-message reader's boundary: disposing native I/O
         # can yield too. Recheck application originals only after that boundary.
         assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
@@ -254,3 +389,12 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
         "task_id": task_id, "checkpoint_id": native.proof.checkpoint_id,
         "tool_jobs": len(assembled.tool_jobs), "saved_sibling_materials": len(assembled.tool_materials)})
     return assembled
+
+
+async def _collect_pending_native(original, source, binding, native_reader):
+    async with native_reader(original, source=source) as (graph, saver):
+        config = {"configurable": {"thread_id": binding.thread_id}}
+        native = await collect_native_pending(graph, saver, config)
+        _require(await collect_native_pending(graph, saver, native.snapshot.config) == native,
+            "Ordinary pending native head or writes changed during original read")
+        return native

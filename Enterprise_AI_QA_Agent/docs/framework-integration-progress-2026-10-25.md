@@ -40974,3 +40974,31 @@ TDD：先增加真实本机 HTTP 供应商替身/官方图执行后的原件读�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1115 | 共用图调用契约、completed 图消息原件读取、23项定向契约与既有消费方 | 目标缺口红测1失败；测试样本错误1失败保留；最终144＋8通过 | 图模型节点消费、精确 pending 恢复准入、独立 Worker/真实对象读取；时钟、供应商质量与F环境门仍开放 | 本节与源码/测试同一提交，ID见Git历史 |
+
+## 1116. v4 C §6.2/§10.1：真实模型结算强杀的原件读取与恢复预算初始化（2026-12-08）
+
+承接 §1115 的独立 Worker/真实对象缺口。现有工具待办只接受 root tools 批次，不能把 model 节点的结算响应当工具结果继续。新增读者 `read_settled_model_pending` 仅提供只读证据，不接入恢复签发/claim或执行。没有改变 Stage50，也没有放宽旧 pending 准入。
+
+参考位置→问题→采用：①原 `FrameworkModelCallPolicy._graph_intent`、§1115 的 response codec→防止读取位置和消息格式另起规则→提取原逻辑身份和codec函数，由正常发送/原响应读取/待办证据共用；②`native_pending`、`read_message_originals`、ACK prefix、ToolJob/ToolArtifact原件读者→检查点/task与应用事实不能互相替代→双次读取并验证当前实际生产者、完整 checkpoint/pending writes、预算前缀、全部 settled 工具原件及完整持久事件；③固定本机 SDK `_algo.py` 的 `ExecutionInfo(checkpoint_ns=task_checkpoint_ns)` 与现有 `native_interrupts._execution_info`→task-scoped位置→精确采用 `model:<task_id>`，不以空根namespace代替。
+
+强杀测试复用原 ordinary recovery：真实 PG/Redis、本机HTTP供应商替身、官方框架和独立 spawn Worker，在第二次模型调用响应结算且真实 RustFS 对象保存后、节点返回之前停车并强杀。读者要求检查点预算的每条调用原件不变，只增加一个当前task精确匹配、同生产者且唯一结算的root agent调用；不接受invoking、未知模型、子图或错误task。校验对象摘要、请求完整消息与native原件、唯一响应及usage，异步对象读取后再核对全部事实。14项身份/预算/task漂移负例及真实读取后账本行漂移均拒绝。原消息、事件、模型账本、阶段和工具不变，没有增加请求；测试只删除并复查本绑定上传journal记录的RustFS对象。
+
+真实失败按顺序保留，未伪造测试绿色：
+
+- 首次 `red.xml`：**1 failed／37.41秒**，缺少读者。
+- 加入读者后 `reader.xml`：**1 failed／40.06秒**，发现后续model检查点没有原根预算。根因是既有 `_capture_checkpoint_budget` 只在模型结算后触发，恢复工具回放到下一模型之前的新检查点未初始化该材料。修复为图执行作用域入口复用同一捕获方法；DTO `before_execution=True` 路径不变，历史原件不回填。
+- `budget.xml`：**1 failed／35.98秒**，新校验把模型位置误当空根namespace；实际核对上述固定SDK与工具身份同类实现后纠正。
+- `position.xml`：**1 failed／44.73秒**，工具待办的未完成批次tail验证拒绝模型边界里合法的重复回放callback。模型边界改为原完整ACK prefix校验与其后无未checkpoint图事件检查，完整回放历史保持原样；不修改工具待办规则。
+- `prefix.xml`：**1 passed／63.30秒**。随后补实际对象读取后账本行漂移及逐对象删除复查。
+
+最终从 `Agent_Server`，启用 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`QA_RUN_LIVE_RUSTFS_TESTS=1`，两个Redis URL均为回环DB12，用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_message_pending_recovery.py tests/test_framework_task_control.py tests/test_framework_live_event_persistence.py tests/test_framework_model_result_import.py tests/test_framework_model_policy.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry' -q -rs --tb=short --basetemp=C:/qa-1117-regression`。**161 passed、1 failed、2 deselected／455.79秒，0 skip**。新目标含最后补充的真实账本漂移用例通过，JUnit用例时间24.283秒；两项自然租约因已确认共享时钟故障明确筛除，不算通过。
+
+唯一失败为既有 `test_summary_dto_restoration_keeps_original_purpose_without_another_send[openai_responses]`：首次DTO发送后结算时，`FrameworkModelCallRecord`拒绝“Settled model response time precedes its original observation”，尚未进入恢复读取。该路径保持 `before_execution=True`，未执行本轮图入口捕获；与§1115实测共享墙钟倒退一致，本场无同步时钟样本，不声称直接关联了特定跳变。保持原时间一致性校验与失败，不钳制/排序，不反复重跑取绿。全回归未通过，不能沿用§1115的历史绿色代表当前源码全绿。
+
+证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1117/`。JUnit SHA256：red=`5D3BEFDE028B2352113CB15603FB53C4D6E31BB9DBBD77A34C901CDC9197BF02`；reader=`8BEBCF9B471EC7897CBC41D36412DD19FBDACD11732EF40C4225DACD5ACD1F40`；budget=`38406B876783A86B3EE4037386F0E9A77AE2CC504D728E1D90705ACCDF2CCC0F`；position=`B624B86D532AEE3CDBE33AB778F5A9300B246641F9EABF601BF44F1474628A92`；prefix=`83587659C29943E499E5AD593E8105031C9ECD9BDD1B2819E3C078C5FF9600AE`；regression=`6A0C0D115FB6864103CFCB0E5B044264540FAF6446850330587DE35004679D91`。
+
+AST、限定diff和引用核对通过。全部服务复用bigdata-major，无拉镜像、共享配置/时钟变更或共享PG重启，无付费供应商调用或生产路由变更。该读取尚未代表完整非审批图内恢复，模型节点消费、后继准入、重复接管及相应格式能力仍需接齐；供应商质量、稳定计时、跨主机及正式切换回滚持续开放。整体无可验证完成日期。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1116 | 真实model结算强杀、原件只读证明、图作用域预算初始化与共用codec/位置 | 目标经历真实失败后通过；最终161通过、1时间一致性失败、2自然场筛除 | 当前全回归未绿，模型节点消费/恢复准入及整体环境门仍开放 | 本节与源码/测试同一提交，ID见Git历史 |

@@ -128,6 +128,27 @@ def _run_framework_worker(
             await wait_gate(redis, f"{prefix}:control:release",
                 60 if pause_at == "before_message_execution" else 25)
 
+        if pause_at == "after_model_settlement":
+            if model_transport is None:
+                raise ValueError("Settled model gate requires an explicit local provider transport")
+            from langchain_core.messages import messages_to_dict
+            from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+            from src.application.models.framework_model_evidence import FrameworkModelEvidence
+
+            model_policy._evidence = FrameworkModelEvidence(
+                objects=ArtifactStorageService(settings), writes=model_calls)
+            invoke_model = model_policy.invoke
+
+            async def model_settled_then_pause(**kwargs):
+                import json
+
+                result = await invoke_model(**kwargs)
+                await redis.set(f"{prefix}:settled-model-oracle", json.dumps(messages_to_dict(result.result)))
+                await pause()
+                return result
+
+            model_policy.invoke = model_settled_then_pause
+
         async def prepare_with_pause(*args):
             if pause_at == "before_prepare":
                 await pause()

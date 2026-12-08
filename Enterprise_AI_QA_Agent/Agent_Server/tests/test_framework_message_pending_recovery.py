@@ -730,6 +730,154 @@ def ordinary_model_response_gate(monkeypatch):
     return entered, release
 
 
+@LIVE_RUSTFS
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_killed_worker_settled_model_has_exact_pending_originals(
+    ordinary_pending_message, root_budget_provider, monkeypatch,
+):
+    import json
+
+    from langchain_core.messages import messages_to_dict
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.schemas.framework_model_call import model_evidence_prefix
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_task_control import wait_gate
+
+    h = ordinary_pending_message
+    transport, (url, requests) = root_budget_provider
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:settled-model-read:v2"
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="control-v2", client=h.redis)
+    storage = ArtifactStorageService(h.settings)
+    await queue.connect()
+    worker = None
+    try:
+        successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+        assert successor is not None
+        assert await h.outbox.relay_once(queue) == 1
+        worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "after_model_settlement", None,
+                "inspect_value", True, transport, url, "settled-model-worker"))
+        worker.start()
+        await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
+        running = await h.tasks.get(successor.id)
+        assert running.status == "running" and len(requests) == 2
+        before = await h.calls.snapshot(h.binding)
+        assert [call.phase for call in before.calls] == ["completed", "completed"]
+        assert before.calls[-1].settled_response_id is not None
+        worker.terminate()
+        await asyncio.to_thread(worker.join, 10)
+        assert worker.exitcode not in {None, 0}
+        stage = h.pending_stages.get(h.owner.id, h.session_id)
+        jobs = await h.jobs.list_jobs(h.session_id)
+        events = await h.store.list_events(h.session_id)
+        from src.runtime.framework_message_pending_reader import read_settled_model_pending
+
+        original = await read_settled_model_pending(h.tasks, h.binding, successor.id, native_reader=reader)
+        assert original.execution_authority is False
+        assert original.source.task_id == successor.id and original.source.attempt_id == running.attempt_id
+        assert original.native_read.proof.next_nodes == ("model",)
+        assert original.model_call == before.calls[-1]
+        assert messages_to_dict(original.response.result) == json.loads(
+            await h.redis.get(f"{h.prefix}:settled-model-oracle"))
+        _assert_settled_model_rejections(original, before)
+        from src.application.models.framework_model_evidence import FrameworkModelEvidence
+        from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+        call = original.model_call
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            cur.execute(f"SELECT record FROM {h.calls.calls_table} WHERE binding_id=%s AND attempt_id=%s",
+                (h.binding.binding_id, call.intent.attempt_id))
+            saved_record = cur.fetchone()["record"]
+        read_response = FrameworkModelEvidence.read_response
+
+        async def changed_after_response_read(evidence, *args):
+            payload = await read_response(evidence, *args)
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"UPDATE {h.calls.calls_table} "
+                    "SET record=jsonb_set(record,'{intent,purpose}',%s::jsonb) "
+                    "WHERE binding_id=%s AND attempt_id=%s",
+                    (json.dumps("summary"), h.binding.binding_id, call.intent.attempt_id))
+                assert cur.rowcount == 1
+            return payload
+
+        try:
+            with monkeypatch.context() as changed:
+                changed.setattr(FrameworkModelEvidence, "read_response", changed_after_response_read)
+                with pytest.raises(FrameworkMessageStageRecoveryRequired, match="changed during native or object reads"):
+                    await read_settled_model_pending(h.tasks, h.binding, successor.id, native_reader=reader)
+        finally:
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"UPDATE {h.calls.calls_table} SET record=%s::jsonb "
+                    "WHERE binding_id=%s AND attempt_id=%s",
+                    (json.dumps(saved_record), h.binding.binding_id, call.intent.attempt_id))
+                assert cur.rowcount == 1
+        assert await h.calls.snapshot(h.binding) == before
+        assert h.pending_stages.get(h.owner.id, h.session_id) == stage
+        assert await h.jobs.list_jobs(h.session_id) == jobs
+        assert await h.store.list_events(h.session_id) == events
+        assert len(requests) == 2 and h.effects == h.pending_original_effects
+    finally:
+        if worker is not None:
+            if worker.is_alive():
+                worker.terminate()
+            await asyncio.to_thread(worker.join, 10)
+            worker.close()
+        for upload in await h.calls.evidence_uploads(h.binding):
+            assert upload.target.storage_uri.startswith(
+                f"rustfs://{h.settings.storage.rustfs_bucket}/"
+                f"{model_evidence_prefix(h.binding.binding_id, upload.intent.attempt_id, upload.upload_id)}/")
+            await storage.delete_object_uri(upload.target.storage_uri)
+            assert await storage.read_object_uri_if_exists(upload.target.storage_uri) is None
+        await storage.close()
+        await queue.close()
+
+
+def _assert_settled_model_rejections(original, budget):
+    from dataclasses import replace
+    from src.application.models.framework_model_budget_projection import read_model_budget_material
+    from src.runtime.framework_message_pending_reader import require_settled_pending_model_call
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+    prefix = read_model_budget_material(original.source.binding,
+        original.checkpoint_event_prefix.root_model_budget_material)
+    index = next(i for i, call in enumerate(budget.calls)
+        if call.intent.attempt_id == original.model_call.intent.attempt_id)
+    for changed in ("phase", "owner_epoch", "owner_task_id", "owner_attempt_id", "logical_call_id",
+                    "purpose", "configuration", "selected", "extra_call", "prefix", "task_result", "task_error",
+                    "task_id", "task_child"):
+        candidate = budget.model_copy(deep=True)
+        previous = prefix.model_copy(deep=True)
+        native = original.native_read
+        call = candidate.calls[index]
+        if changed == "phase":
+            candidate.calls[index] = call.model_copy(update={"phase": "invoking"})
+        elif changed in {"owner_epoch", "owner_task_id", "owner_attempt_id"}:
+            candidate.calls[index] = call.model_copy(update={
+                changed: call.owner_epoch + 1 if changed == "owner_epoch" else "foreign-owner"})
+        elif changed in {"logical_call_id", "purpose", "configuration"}:
+            name = "model_config_fingerprint" if changed == "configuration" else changed
+            candidate.calls[index] = call.model_copy(update={"intent": call.intent.model_copy(
+                update={name: "foreign-position" if changed != "purpose" else "summary"})})
+        elif changed == "selected":
+            candidate.calls[index] = call.model_copy(update={"settled_response_id": "0" * 64})
+        elif changed == "extra_call":
+            candidate.calls.append(call.model_copy(update={"intent": call.intent.model_copy(
+                update={"attempt_id": "another-physical-attempt"})}))
+        elif changed == "prefix":
+            previous.calls[0] = previous.calls[0].model_copy(update={"phase": "unknown"})
+        else:
+            task = native.snapshot.tasks[0]
+            updates = {"task_result": {"result": {"messages": []}}, "task_error": {"error": "captured failure"},
+                "task_id": {"id": "foreign-task"}, "task_child": {"state": {}}}[changed]
+            native = replace(native, snapshot=native.snapshot._replace(tasks=(task._replace(**updates),)))
+        with pytest.raises(FrameworkMessageStageRecoveryRequired):
+            require_settled_pending_model_call(original.source.binding, original.source, native, previous, candidate)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 async def test_ordinary_recovery_finalizes_an_advanced_native_checkpoint_without_replay(
