@@ -101,7 +101,9 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
         first_predecessor = call.reservation_transfers[0].predecessor
         call_owner = (first_predecessor.owner_task_id, first_predecessor.owner_attempt_id,
             first_predecessor.owner_epoch)
-    owner_matches_source = call_owner == source_owner or (ready and call_owner in reservation_producers)
+    owner_matches_source = call_owner == source_owner or (
+        (ready or (call.phase == "completed" and not call.reservation_transfers))
+        and call_owner in reservation_producers)
     _require(all(item.phase == "completed" for item in prefix_budget.calls)
         and call.binding_id == binding.binding_id and (call.phase == "completed" or ready)
         and owner_matches_source
@@ -452,7 +454,7 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     if link.pending_sha256_version == 7:
         if stage_schema_version < 56 or read.source != link.pending_source:
             return False
-        call = read.ready_model_call
+        call = read.ready_model_call or read.completed_model_call
         if call is not None:
             # The shared reader authenticated this reservation's producer.
             # Prior admission must still match every pre-reservation fact.
@@ -462,7 +464,8 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
 
             budget = read.originals[-1]
             original_budget = budget.model_copy(update={"calls": [item for item in budget.calls if item != call]})
-            read = replace(read, ready_model_call=None, model_calls_sha256=model_call_records_sha256(original_budget))
+            read = replace(read, ready_model_call=None, completed_model_call=None,
+                model_calls_sha256=model_call_records_sha256(original_budget))
         return (pending_recovery_digest_version(read) == 7
             and pending_recovery_sha256(read, version=7) == link.pending_sha256)
     if link.pending_sha256_version in {5, 6}:

@@ -896,6 +896,7 @@ def ordinary_followup_tool_provider(monkeypatch):
     *((transport, "unsaved") for transport in TRANSPORTS),
     *(("openai_chat_completions", mode) for mode in (
         "unsaved-old-reader", "unsaved-attached", "unattached-upload", "before-reserve", "before-reserve-repeated",
+        "before-reserve-settled",
         "reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
 ], indirect=["root_budget_provider"])
 async def test_killed_worker_unsent_model_reservation_continues_without_a_second_slot(
@@ -920,7 +921,8 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
     transport, (url, requests) = root_budget_provider
     unstored = mode.startswith("unsaved") or mode == "unattached-upload"
     unreserved = mode.startswith("before-reserve")
-    reserve_after_recovery = mode == "before-reserve-repeated"
+    settled_after_recovery = mode == "before-reserve-settled"
+    reserve_after_recovery = mode in {"before-reserve-repeated", "before-reserve-settled"}
     reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
     h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:unsent-model:v2"
     queue = RedisTaskQueue(h.settings.database.redis_url,
@@ -1014,18 +1016,22 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         if mode in {"transferred", "unsaved-attached"} or reserve_after_recovery:
             worker.close()
             worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-                args=(h.settings, h.prefix, h.binding, "before_model_send", "settled-model-continue",
+                args=(h.settings, h.prefix, h.binding,
+                    "after_model_settlement" if settled_after_recovery else "before_model_send", "settled-model-continue",
                     "inspect_value", True, transport, url, "unsent-model-transferred"))
             worker.start()
             await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
             transferred = await h.calls.snapshot(h.binding)
-            transferred_call, = [call for call in transferred.calls if call.phase == "ready"]
+            original_ids = {call.intent.attempt_id for call in before.calls if call.phase == "completed"}
+            transferred_call, = [call for call in transferred.calls if call.intent.attempt_id not in original_ids]
+            assert transferred_call.phase == ("completed" if settled_after_recovery else "ready")
             assert len(transferred_call.reservation_transfers) == (0 if reserve_after_recovery else 1)
             assert transferred_call.request is not None
             assert transferred_call.request.sha256 == transferred_call.intent.request_sha256
             if not reserve_after_recovery:
                 assert transferred_call.intent == ready.intent
-            assert len(requests) == 1 and transferred.reserved_calls == before.reserved_calls + int(reserve_after_recovery)
+            assert len(requests) == (2 if settled_after_recovery else 1)
+            assert transferred.reserved_calls == before.reserved_calls + int(reserve_after_recovery)
             transfer_owner = await h.tasks.get(resumed.id)
             worker.terminate()
             await asyncio.to_thread(worker.join, 10)
@@ -1047,7 +1053,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
                     assert cur.rowcount == 1
                 try:
                     assert await h.tasks.ensure_framework_message_recovery(transferred_lost.id, native_reader=reader) is None
-                    assert await h.calls.snapshot(h.binding) == transferred and len(requests) == 1
+                    assert await h.calls.snapshot(h.binding) == transferred and len(requests) == (2 if settled_after_recovery else 1)
                     assert await h.outbox.relay_once(queue) == 0
                 finally:
                     with postgres_connect(h.settings) as connection, connection.cursor() as cur:
@@ -1064,7 +1070,8 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
                     assert cur.rowcount == 1
                 try:
                     assert await h.tasks.ensure_framework_message_recovery(transferred_lost.id, native_reader=reader) is None
-                    assert await h.calls.snapshot(h.binding) == transferred and len(requests) == 1
+                    assert await h.calls.snapshot(h.binding) == transferred
+                    assert len(requests) == (2 if settled_after_recovery else 1)
                     assert await h.outbox.relay_once(queue) == 0
                 finally:
                     with postgres_connect(h.settings) as connection, connection.cursor() as cur:
@@ -1082,7 +1089,8 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
                 assert advanced.schema_version == 55 and advanced.recoveries[-1].pending_sha256_version == 5
             if reserve_after_recovery:
                 advanced = h.pending_stages.get(h.owner.id, h.session_id)
-                assert advanced.schema_version == 57 and advanced.recoveries[-1].pending_sha256_version == 5
+                assert advanced.schema_version == (58 if settled_after_recovery else 57)
+                assert advanced.recoveries[-1].pending_sha256_version == (4 if settled_after_recovery else 5)
             assert await h.outbox.relay_once(queue) == 1
         if mode in {"old-reader", "unsaved-old-reader", "before-reserve"} or reserve_after_recovery:
             from pathlib import Path
@@ -1092,12 +1100,12 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
 
             release_store = tmp_path / "previous-release"
             reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], release_store,
-                revision="b3bbf4eab" if reserve_after_recovery else
+                revision="b1cc6d504" if settled_after_recovery else "b3bbf4eab" if reserve_after_recovery else
                 "28bea4076" if unreserved else "58db9db45" if unstored else "4497a4f99")
             source = tmp_path / "previous-source"
             manifest = restore_release(release_store, reference, source)
             assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == (
-                56 if reserve_after_recovery else 55 if unreserved else 54 if unstored else 53)
+                57 if settled_after_recovery else 56 if reserve_after_recovery else 55 if unreserved else 54 if unstored else 53)
             assert manifest.environment["worker_capabilities"]["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
             h.settings.deep_agents.enabled = h.settings.deep_agents.checkpoint_enabled = True
             state_before_old, entries = database_state(h), await h.redis.xrange(queue.stream)
@@ -1110,7 +1118,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             assert json.loads(entries[-1][1]["payload"])["task_id"] == resumed.id
             assert old["reasons"] == ["framework_message_stage_unavailable"] * old["seen"]
             assert database_state(h) == state_before_old and await h.redis.xrange(queue.stream) == entries
-            assert len(requests) == 1
+            assert len(requests) == (2 if settled_after_recovery else 1)
         worker.close()
         worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
             args=(h.settings, h.prefix, h.binding, "none", "settled-model-continue",
@@ -1141,8 +1149,12 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             assert saved.request == ready.request
         if not unreserved:
             assert saved.intent == ready.intent and saved.created_at == ready.created_at
-        expected_transfers = int(reserve_after_recovery) if unreserved else 2 if mode in {"transferred", "unsaved-attached"} else 1
-        assert saved.phase == "completed" and saved.owner_task_id == resumed.id
+        expected_transfers = int(reserve_after_recovery and not settled_after_recovery) if unreserved else 2 if mode in {"transferred", "unsaved-attached"} else 1
+        assert saved.phase == "completed"
+        if settled_after_recovery:
+            assert after == transferred and saved == transferred_call
+        else:
+            assert saved.owner_task_id == resumed.id
         assert len(saved.reservation_transfers) == expected_transfers
         if expected_transfers:
             assert saved.reservation_transfers[0].predecessor.owner_attempt_id == (

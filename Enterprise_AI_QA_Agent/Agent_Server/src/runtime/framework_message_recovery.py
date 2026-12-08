@@ -776,10 +776,12 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            advanced_unreserved = (pending_read is not None and pending_read.ready_model_call is not None
+            advanced_unreserved = (pending_read is not None
+                and (pending_read.ready_model_call is not None or pending_read.completed_model_call is not None)
                 and stage.recoveries and stage.recoveries[-1].pending_sha256_version == 7
                 and pending_read.source.task_id != task_id)
-            required_version = (57 if advanced_unreserved else
+            required_version = (58 if advanced_unreserved and pending_read.completed_model_call is not None else
+                57 if advanced_unreserved else
                 56 if proof.get("pending_sha256_version") == 7 else
                 55 if proof.get("pending_sha256_version") == 6 else
                 54 if proof.get("pending_sha256_version") == 5 else

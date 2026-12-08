@@ -41225,3 +41225,15 @@ TDD红测：`tests/test_framework_message_pending_recovery.py -k 'killed_worker_
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1128 | Stage57 与首次模型预留者的恢复谱系、原第 7 版证明匹配 | 71 项矩阵通过，失败及修正保留，兼容 4 项、漂移 1 项通过 | 已结算未保存节点、summary／子图、自然租约和完整发布门 | 本节与源码同一提交，ID 见 Git 历史 |
+
+## 1129. v4 C §6.2/§10.1：读取 Stage56 后继原结算响应（2026-12-09）
+
+续接 `b1cc6d504`。Stage56 后继在原位置完成模型结算、节点结果尚未写入时强杀。原读者将结算者限定为检查点生产者。复用原准入谱系与账本 claim 校验确认后继身份，以第 7 版证明核对预留前材料，再以第 4 版冻结唯一已结算响应。Stage58 使旧 Stage57 在领取前延后。新 Worker 消费原响应，实际 HTTP 总数仍为 2，账本、usage、完整 messages 和原工具结果按原契约校验。
+
+固定 Agent Python，使用 bigdata-major 的 PostgreSQL、Redis DB12、RustFS，官方图、独立 Worker 和本机 HTTP 替身。`tests/test_framework_message_pending_recovery.py -k before-reserve-settled -q --tb=short` 首次 1 失败、76 筛除（28.37 秒），结算场的夹具计数仍预期只发送 1 次。修正计数后同选择器 1 失败、76 筛除（29.70 秒），精确复现没有后继。pending recovery／pending reader／message stages 定向回归 31 通过、66 筛除（306.58 秒）。加入 Stage58 兼容门后运行 `tests/test_framework_message_pending_recovery.py tests/test_framework_harness_settings.py -k 'before-reserve or test_framework_harness_settings' -q -rs --tb=short --basetemp=C:/qa-1130-stage58`，36 通过、74 筛除（148.31 秒）。覆盖归档 Stage57 零领取、原摘要漂移拒绝及冷 Worker 原响应消费。自然租约、带转移的完成记录过渡与系统发布门仍需独立验收。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1130/`。proof.xml SHA256 `C292870BA05FF712CF03240D50478BB15997A21D42042333445DE7746E4F930E`，final.xml `A88C0B3DFB008E91F83F6AE8DD73391D723B83F0A71956B8C51C4FAF45D5E0DE`，stage58.xml `7A92687A615EEE7AFFECECC50353780EE6B6FFEF56E5280A2940696A2376FB6A`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1129 | Stage58、原准入与结算者谱系、原响应复用 | 红测保留，定向 31 通过，最终版本门 36 通过 | 带转移的完成记录、summary／子图、自然租约与发布门 | 本节与源码同一提交，ID 见 Git 历史 |
