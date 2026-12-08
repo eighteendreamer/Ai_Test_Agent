@@ -408,6 +408,7 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         # wire form while comparing the other frozen recovery facts.
         proof["pending_sha256"] = link.pending_sha256
         proof["pending_sha256_version"] = link.pending_sha256_version
+        proof["model_calls_sha256"] = link.model_calls_sha256
         if link.native_event_references is None:
             proof.pop("native_event_references", None)
     mismatches = [key for key, value in proof.items() if getattr(link, key) != value]

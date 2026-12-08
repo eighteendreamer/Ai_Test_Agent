@@ -893,7 +893,7 @@ def ordinary_followup_tool_provider(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
 @pytest.mark.parametrize("root_budget_provider,mode", [*((transport, "continue") for transport in TRANSPORTS),
-    *(("openai_chat_completions", mode) for mode in ("reclaim", "claim-proof", "invoking", "old-reader")),
+    *(("openai_chat_completions", mode) for mode in ("reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
 ], indirect=["root_budget_provider"])
 async def test_killed_worker_unsent_model_reservation_continues_without_a_second_slot(
     ordinary_pending_message, root_budget_provider, caplog, mode, tmp_path,
@@ -991,6 +991,34 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             resumed = await h.tasks.ensure_framework_message_recovery(failed.id, native_reader=reader)
             assert resumed is not None and await h.tasks.get(failed.id) == failed
         assert await h.outbox.relay_once(queue) == 1
+        if mode == "transferred":
+            worker.close()
+            worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+                args=(h.settings, h.prefix, h.binding, "before_model_send", "settled-model-continue",
+                    "inspect_value", True, transport, url, "unsent-model-transferred"))
+            worker.start()
+            await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
+            transferred = await h.calls.snapshot(h.binding)
+            transferred_call, = [call for call in transferred.calls if call.intent.attempt_id == ready.intent.attempt_id]
+            assert transferred_call.phase == "ready" and len(transferred_call.reservation_transfers) == 1
+            assert len(requests) == 1 and transferred.reserved_calls == before.reserved_calls
+            transfer_owner = await h.tasks.get(resumed.id)
+            worker.terminate()
+            await asyncio.to_thread(worker.join, 10)
+            assert worker.exitcode not in {None, 0}
+            transferred_lost = await expire(h, transfer_owner)
+            slot = await h.resources.get(resource_type="agent", resource_id=transfer_owner.resource_id)
+            if slot is not None:
+                assert slot["attempt_id"] == transfer_owner.attempt_id and slot["worker_id"] == transfer_owner.worker_id
+                material = {field.name: slot.get(field.name) for field in fields(ResourceLease)}
+                material["lease_expire_at"] = datetime.fromtimestamp(slot["lease_expire_at_ms"] / 1000, timezone.utc)
+                assert await h.resources.retire(ResourceLease(**material))
+            resumed = await h.tasks.ensure_framework_message_recovery(transferred_lost.id, native_reader=reader)
+            rejection = next((record for record in reversed(caplog.records)
+                if record.getMessage() == "framework_message_recovery_not_admitted"), None)
+            assert resumed is not None, ("A transferred but unsent reservation needs an exact second successor; "
+                f"reason={getattr(rejection, 'reason', None)!r}")
+            assert await h.outbox.relay_once(queue) == 1
         if mode == "old-reader":
             from pathlib import Path
             from src.runtime.framework_release_archive import archive_release, restore_release
@@ -1020,13 +1048,18 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         await asyncio.to_thread(worker.join, 90)
         assert worker.exitcode == 0
         completed = await h.tasks.get(resumed.id)
-        assert completed.status == "completed" and completed.result_status == "completed", completed.error_code
+        assert completed.status == "completed" and completed.result_status == "completed", (
+            f"status={completed.status}, result={completed.result_status}, error={completed.error_code}, "
+            f"processed={await h.redis.get(f'{h.prefix}:worker-processed:unsent-model-successor')}, "
+            f"pending={await queue.pending()}, entries={len(await h.redis.xrange(queue.stream))}")
         after = await h.calls.snapshot(h.binding)
         assert len(requests) == 2 and after.reserved_calls == before.reserved_calls == 2
         assert after.policy == before.policy and len(after.calls) == len(before.calls) == 2
         saved, = [call for call in after.calls if call.intent.attempt_id == ready.intent.attempt_id]
         assert saved.intent == ready.intent and saved.request == ready.request and saved.created_at == ready.created_at
-        assert saved.phase == "completed" and saved.owner_task_id == resumed.id and len(saved.reservation_transfers) == 1
+        expected_transfers = 2 if mode == "transferred" else 1
+        assert saved.phase == "completed" and saved.owner_task_id == resumed.id
+        assert len(saved.reservation_transfers) == expected_transfers
         assert saved.reservation_transfers[0].predecessor.owner_attempt_id == running.attempt_id
         assert await h.tasks.get(lost.id) == lost and await h.jobs.list_jobs(h.session_id) == jobs
         snapshot = await h.store.get_latest_snapshot(h.session_id)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from dataclasses import dataclass, field, replace
 import logging
 from typing import Literal
@@ -86,10 +87,17 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
         checkpoint_namespace=f"{task.name}:{task.id}",
         task_id=task.id, purpose="agent")
     ready = allow_ready and call.phase == "ready"
+    source_owner = (source.task_id, source.attempt_id, source.owner_epoch)
+    call_owner = (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
+    if ready and call.reservation_transfers:
+        first_predecessor = call.reservation_transfers[0].predecessor
+        owner_matches_source = (first_predecessor.owner_task_id, first_predecessor.owner_attempt_id,
+            first_predecessor.owner_epoch) == source_owner
+    else:
+        owner_matches_source = call_owner == source_owner
     _require(all(item.phase == "completed" for item in prefix_budget.calls)
         and call.binding_id == binding.binding_id and (call.phase == "completed" or ready)
-        and (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
-            == (source.task_id, source.attempt_id, source.owner_epoch)
+        and owner_matches_source
         and intent.position_version == 1 and intent.branch_id == "root" and intent.parent_branch_id is None
         and intent.purpose == "agent" and intent.logical_call_id == logical
         and budget.policy.model_config_fingerprints.get(intent.model_key) == intent.model_config_fingerprint
@@ -379,9 +387,40 @@ def _legacy_stage46_artifact_digest(read):
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
     if link.pending_sha256_version == 5:
-        return (stage_schema_version >= 54 and read.ready_model_call is not None
-            and read.source == link.pending_source
-            and pending_recovery_sha256(read, version=5) == link.pending_sha256)
+        if (stage_schema_version < 54 or read.ready_model_call is None or read.source != link.pending_source):
+            return False
+        call = read.ready_model_call
+        transfers = call.reservation_transfers
+        if transfers and (transfers[0].predecessor.owner_task_id, transfers[0].predecessor.owner_attempt_id,
+            transfers[0].predecessor.owner_epoch) != (read.source.task_id, read.source.attempt_id, read.source.owner_epoch):
+            return False
+        from src.application.models.framework_model_budget_projection import model_call_records_sha256
+        from src.schemas.framework_model_call import FrameworkModelBudgetSnapshot
+
+        budget = read.originals[-1]
+        matches = 0
+        for count in range(len(transfers) + 1):
+            kept_transfers = transfers[:count]
+            target_owner = kept_transfers[-1].successor if kept_transfers else (
+                transfers[0].predecessor if transfers else None)
+            base = call if target_owner is None else call.model_copy(update={"schema_version": 2 if count else 1,
+                "owner_task_id": target_owner.owner_task_id,
+                "owner_attempt_id": target_owner.owner_attempt_id,
+                "owner_epoch": target_owner.owner_epoch,
+                "observer_token_sha256": target_owner.observer_token_sha256,
+                "reservation_transfers": kept_transfers})
+            if count < len(transfers):
+                encoded = json.dumps(base.model_dump(mode="json"), sort_keys=True,
+                    ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                if hashlib.sha256(encoded.encode("utf-8")).hexdigest() != transfers[count].predecessor_record_sha256:
+                    continue
+            base_budget = FrameworkModelBudgetSnapshot(policy=budget.policy, calls=[
+                base if item.intent.attempt_id == base.intent.attempt_id else item for item in budget.calls])
+            frozen = replace(read, ready_model_call=base,
+                model_calls_sha256=model_call_records_sha256(base_budget))
+            if pending_recovery_sha256(frozen, version=5) == link.pending_sha256:
+                matches += 1
+        return matches == 1
     if getattr(read, "ready_model_call", None) is not None:
         return False
     if link.pending_sha256_version == 4:

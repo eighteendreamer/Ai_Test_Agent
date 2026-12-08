@@ -365,6 +365,12 @@ def _run_framework_worker(
             # Revocation fences the old attempt, so its delivery remains pending
             # (TaskDeferred). A later terminal redelivery will ACK without work.
             processed = await worker.run_once()
+            if recovery_mode == "settled-model-continue":
+                # A long-lived consumer polls again after ACKing a stale
+                # predecessor delivery; one run_once may only drain that PEL
+                # entry while the newly queued recovery remains in the stream.
+                for _ in range(3):
+                    processed += await worker.run_once()
             await redis.set(f"{prefix}:worker-processed:{worker_name}", processed)
             if recovery_mode == "duplicate":
                 assert processed == 0, "A duplicate delivery must defer while another Worker owns the task"
