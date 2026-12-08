@@ -510,14 +510,14 @@ async def test_separate_workers_reconcile_native_result_after_hard_kill_and_fini
             return
         await asyncio.to_thread(process.join, 45)
         exitcode = process.exitcode
-        if exitcode is None:
-            # Preserve authoritative task
-            # phases before finally terminates the still-live test Worker.
+        if exitcode != 0:
+            # Capture durable state before fixture cleanup removes the evidence.
             phases = [(item.operation, item.status, item.result_status, item.error_code)
                 for item in await h.tasks.list_session(h.session_id)]
-            pytest.fail(f"Replacement Worker exceeded its 45-second deadline: pid={process.pid}, "
-                f"alive={process.is_alive()}, task_phases={phases}")
-        assert exitcode == 0
+            pending = [(item["message_id"], item["consumer"]) for item in await queue.pending()]
+            processed = await h.redis.get(f"{h.prefix}:worker-processed:separate-framework-worker")
+            pytest.fail(f"Replacement Worker did not finish: pid={process.pid}, exitcode={exitcode}, "
+                f"alive={process.is_alive()}, processed={processed}, task_phases={phases}, pending={pending}")
 
     process = ctx.Process(target=framework_worker_process, args=(h.settings, h.prefix, h.binding, pause_at))
     processes.append(process)

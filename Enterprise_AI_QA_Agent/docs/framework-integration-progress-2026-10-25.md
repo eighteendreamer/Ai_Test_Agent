@@ -40847,3 +40847,15 @@ JUnit 根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-s
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/H12、F §14.1 | §1105 | 复用固定 Saver、原生终态及历史归档 Worker | 46 通过、1 失败，失败节点诊断复验 1 通过 | 替换 Worker 间歇失败原因、自然租约、E3 与跨主机正式发布 | 本节证据独立提交，ID 见 Git 历史 |
+
+## 1106. v4 P0/H07、§10.1 和 §13.3：记录审批替换 Worker 在结算前失租（2026-12-08）
+
+承接 §1105。`test_framework_approval_recovery.py` 在替换 Worker 非零退出时，沿用原超时诊断取得任务阶段，并补队列待处理条目和 Worker 的处理计数。三类状态均在测试夹具清理前读取。用现有 Worker INFO 诊断运行批准／拒绝乘三个对账断点，保留原断言及 3 秒资源租约。
+
+从 `Agent_Server` 使用固定 Agent Python，开启 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`，Redis 使用回环 DB11。执行 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_framework_approval_recovery.py -k separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling -q -rs --tb=short --basetemp=C:/qa-1106`，**5 passed、1 failed、25 deselected／380.36 秒，0 skip**。失败是 `[denied-after_applied-reconcile_before_commit]` 的兄弟审批继续阶段。后继对账已完成，兄弟审批已领取并读到原生终态。日志显示 `resource_lease_renew_lost`、`lease_missing`、PTTL -2，距上次资源续租约 77.17 毫秒，Redis 命令约 1.75 毫秒。续租失败后的所有权围栏停止结算，处理计数为 0，任务仍 running，投递保留在 PEL。此场没有完成严格消息比较。已定位本次直接失败点。与 §1098–1101 的共享时钟跳变相符，本场没有同步独立时钟样本，§1105 的不同参数也缺少这些现场日志。
+
+证据根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1106/`，保留 `matrix.log` 和 `matrix.xml`，后者 SHA256 `3DC1FB9A9699CB1B06788521D639ADD437964B3E3B1D0222156256E83DB27C06`。AST 与限定 diff 检查通过。产品源码、自然失租测试和浏览器矩阵无新验收结果。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/H07 §10.1、§13.3 | §1106 | 审批强杀夹具保存失败现场 | 5 通过、1 失败，定位到结算前提前失租 | 稳定共享计时，复验原参数的审批与浏览器矩阵 | 本节与测试同一提交，ID 见 Git 历史 |
