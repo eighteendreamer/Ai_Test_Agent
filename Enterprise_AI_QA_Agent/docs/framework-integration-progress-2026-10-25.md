@@ -40508,3 +40508,23 @@ P0当前状态是：§54已记录Delta顺序根因及代码修复，历史失败
 | C；§10.1/H11、§15；Stage48对象摘要claim复核 | §1081，承接§1079 | `test_framework_message_pending_recovery.py::test_pending_recovery_claim_rejects_rustfs_byte_drift_after_admission` | 目标1通过；模块9通过、0 skip；compileall与diff check通过 | 大对象/高延迟与事务锁持有压力、其它pending/并发/强杀；P0其它矩阵、A1/A2/A3/B/C/D/E/F完整与发布验收 | 本节与新增测试同一提交，ID见Git历史 |
 
 本步未改变§1080的P0状态或官方conformance缺源状态。全系统goal仍active。
+
+## 1082. v4 P0、§8.3/§13.3 H12/§15：固定官方 Saver 与审批恢复依赖矩阵当前通过（2026-12-08）
+
+承接§1080先前固定官方源码目录缺失的setup error。测试契约指定上游LangGraph `langchain-ai/langgraph` 固定commit `fde3068970679184b68d3d068a92c83c966a4888`；本机不存在§867／§921用过的`.codex-logs/d315/upstream`，故从官方仓库仅取该commit并sparse-checkout `libs/checkpoint-conformance` 到独立临时目录`C:\qa-saver-conformance-20261208`。revision复核准确，测试按17个固定文件SHA256核对；未安装依赖、升级锁文件或修改共享服务。
+
+当前源码依P0顺序联合复验官方Saver基础/支持能力、项目Delta `task_path`顺序、native terminal严格比较及完整审批恢复/Runtime消费者。实际命令（`Agent_Server`、固定Agent Python、现有bigdata-major PG/Redis fixture）：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT='C:\qa-saver-conformance-20261208'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_saver_conformance.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_approval_recovery.py tests/test_framework_approval_runtime.py -q -rs --tb=short
+```
+
+最终为 **137 passed／399.48s，0 pytest skip/failure/error/deselect**。包含此前精确独立Worker参数`denied-after_applied-reconcile_after_commit`及审批强杀矩阵；固定官方conformance的17文件校验与当前支持能力报告也由实际fixture执行。先前§1080记录的缺源setup error保留为历史事实，由本节给出解决后的当前源码结果。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0；§8.3／§13.3 H12／§15；审批恢复Delta依赖 | §1082，保留§1080旧环境错误 | 无产品源码改动；固定官方Saver、Delta/native terminal、approval recovery/Runtime五模块 | 当前完整依赖组137通过、0 skip；官方固定commit及17文件SHA核验 | P0其它部署/备份语义及自然H07、全系统其他阶段/逐模式真实Runner与供应商、跨主机与F发布/回滚仍按方案开放 | 本节文档提交，完整ID见Git历史 |
+
+P0原生`messages`顺序差异的Delta根因、固定版Saver排序修复和当前审批/终态消费门已有可复现通过证据，可作为不依赖H07的后续工作前置。此组不证明H07自然租约、P0整库备份/部署或整个LangGraph/Deep Agents全系统接入完成；整体目标继续active。
