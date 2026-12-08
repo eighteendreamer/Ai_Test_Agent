@@ -146,7 +146,7 @@ def _run_framework_worker(
             h.jobs.finish_output_processing = settled_job_then_pause
 
         if pause_at in {"after_model_settlement", "before_model_send", "before_request_persist",
-                       "after_request_upload_intent"}:
+                       "after_request_upload_intent", "before_model_reserve"}:
             if model_transport is None:
                 raise ValueError("Settled model gate requires an explicit local provider transport")
             from langchain_core.messages import messages_to_dict
@@ -163,6 +163,14 @@ def _run_framework_worker(
                     return await start_model(*args, **kwargs)
 
                 model_calls.start = model_ready_then_pause
+            elif pause_at == "before_model_reserve":
+                prepare_initial = model_calls.prepare_initial
+
+                async def pause_before_reserve(*args, **kwargs):
+                    await pause()
+                    return await prepare_initial(*args, **kwargs)
+
+                model_calls.prepare_initial = pause_before_reserve
             elif pause_at == "before_request_persist":
                 store_request = model_policy._evidence.store_request
 

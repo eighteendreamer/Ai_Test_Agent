@@ -164,7 +164,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             pending_sha256_version=digest_version,
             native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
         proof["native_event_references"] = [item.model_dump(mode="json") for item in pending_read.event_references]
-        if digest_version in {4, 5, 6} or pending_read.source.task_id != stage.task_id:
+        if digest_version in {4, 5, 6, 7} or pending_read.source.task_id != stage.task_id:
             proof["pending_source"] = pending_read.source
     if stage.phase == "submitted":
         if snapshot.calls:
@@ -776,7 +776,8 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            required_version = (55 if proof.get("pending_sha256_version") == 6 else
+            required_version = (56 if proof.get("pending_sha256_version") == 7 else
+                55 if proof.get("pending_sha256_version") == 6 else
                 54 if proof.get("pending_sha256_version") == 5 else
                 53 if proof.get("pending_source") is not None
                 and proof.get("pending_sha256_version") == 3 else

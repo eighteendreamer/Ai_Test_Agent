@@ -41203,3 +41203,13 @@ TDD红测：`tests/test_framework_message_pending_recovery.py -k 'killed_worker_
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1126 | 共用读者核对上传日志和转移前缀，验证第 6 版向第 5 版推进 | 红测保留，81 通过、58 筛除 | 未绑定上传对账、无模型预留的安全边界、summary／子图、自然租约与完整 v4 发布门 | 本节与源码同一提交，ID 见 Git 历史 |
+
+## 1127. v4 C §6.2/§10.1：恢复尚未预留的根模型节点（2026-12-09）
+
+续接 `28bea4076`。Worker 在官方图写入根 model 待办后、`prepare_initial` 前停车并强杀。真实红测 1 失败、74 筛除（18.96 秒），原读者只接受账本比检查点多一条调用。Stage56 的第 7 版摘要要求当前账本与检查点预算全量一致、已存在调用均完成且没有占用待办位置，继续使用原生任务、工具、事件及 owner 验证。冷 Worker 沿正常模型链预留一个新槽并发送一次。归档 Stage55 Worker 在领取前延后。初次接线已完成图和两次预期 HTTP，仍被旧 fixture 的“两槽始终相等”断言拒绝。修正为核对预留前窗口增加且仅增加一槽，旧场景仍要求账本槽数不变。
+
+在 `Agent_Server` 使用固定 Agent Python，真实 PostgreSQL、Redis DB12、RustFS、官方图、独立 Worker 以及本机 HTTP 替身。运行 `tests/test_framework_message_pending_recovery.py tests/test_framework_message_pending_reader.py tests/test_framework_harness_settings.py tests/test_framework_message_stages.py -k 'before-reserve or pending_recovery_hash_versions or test_framework_message_pending_reader or test_framework_harness_settings or test_framework_message_stages' -q -rs --tb=short --basetemp=C:/qa-1128-final`，55 通过、73 筛除（96.50 秒）。保留完整消息、原已结算调用、工具结果和重投断言，跨层过滤之外的图矩阵未运行。私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1128/`，red.xml SHA256 `9A6D780F8511DDCB5EBAF5D80559B74BC172F5D1A54B7B110BADBCC85336FC33`，final.xml `783F8C46893B8824AA4E77351AEC09700B6E8D145202F3C1BFE35CF09147A8F4`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1127 | Stage56、预算原件校验、强杀恢复和旧 Worker 延后 | 红测保留，55 通过、73 筛除 | Stage56 后继写新账本后的再次失租、summary／子图、自然租约及完整发布门 | 与本节同一提交，ID 见 Git 历史 |

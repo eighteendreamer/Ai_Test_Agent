@@ -310,14 +310,14 @@ def validate_message_stage(record):
             manifest = stage.source_manifest or {}
             if (stage.schema_version < 46 or stage.phase not in {"runtime_submitted", "projected"} or not all(assets)
                 or not link.pending_sha256 or link.result_reference is not None or link.result_sha256 is not None
-                or (stage.schema_version >= 48 and link.pending_sha256_version not in {3, 4, 5, 6})
+                or (stage.schema_version >= 48 and link.pending_sha256_version not in {3, 4, 5, 6, 7})
                 or (stage.schema_version == 47 and link.pending_sha256_version != 2)
                 or (stage.schema_version == 46 and link.pending_sha256_version is not None)
                 or link.source_sha256 != approval_value_hash(runtime_result_source(stage))
                 or link.execution_sha256 != stage.execution_sha256
                 or pending_proof.execution_authority is not False or pending_proof.checkpoint_namespace != ""):
                 raise FrameworkMessageStageRecoveryRequired("Native continuation differs from its frozen pending stage")
-            if link.pending_sha256_version in {4, 5, 6}:
+            if link.pending_sha256_version in {4, 5, 6, 7}:
                 source = link.pending_source
                 if (stage.schema_version < 52 or source is None or source.binding.binding_id != stage.binding_id
                     or source.task_id not in identities or pending_proof.next_nodes != ("model",)):
@@ -326,6 +326,8 @@ def validate_message_stage(record):
                     raise FrameworkMessageStageRecoveryRequired("Unsent model continuation requires its ready-proof format")
                 if link.pending_sha256_version == 6 and stage.schema_version < 55:
                     raise FrameworkMessageStageRecoveryRequired("Unstored model request requires its ready-proof format")
+                if link.pending_sha256_version == 7 and stage.schema_version < 56:
+                    raise FrameworkMessageStageRecoveryRequired("Unreserved model continuation requires its checkpoint proof format")
             elif link.pending_source is not None:
                 source = link.pending_source
                 if (stage.schema_version < 53 or link.pending_sha256_version != 3

@@ -57,8 +57,9 @@ class FrameworkSettledModelPendingRead:
     execution_authority: Literal[False] = False
 
 
-def require_settled_pending_model_call(binding, source, native, prefix_budget, budget, *, allow_ready=False):
-    """Identify one exact completed (or explicitly allowed ready) root call.
+def require_settled_pending_model_call(binding, source, native, prefix_budget, budget, *,
+                                       allow_ready=False, allow_unreserved=False):
+    """Identify the exact pending root call, or prove that none was reserved.
 
     No upstream counterpart (checked: native_pending, settled tools reader,
     graph-position-v1, v4 §6.2/§10.1): SDK tasks cannot prove this ledger's
@@ -75,6 +76,14 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
         "Settled model pending task has errors, child state, interrupts or an existing result")
     before = {call.intent.attempt_id: call for call in prefix_budget.calls}
     current = {call.intent.attempt_id: call for call in budget.calls}
+    logical = graph_model_logical_call_id(binding, branch_id="root",
+        checkpoint_namespace=f"{task.name}:{task.id}",
+        task_id=task.id, purpose="agent")
+    if allow_unreserved and prefix_budget == budget:
+        _require(all(item.phase == "completed" and item.intent.position_version == 1
+            and item.intent.logical_call_id != logical for item in budget.calls),
+            "Unreserved model task conflicts with its checkpoint ledger")
+        return None
     _require(prefix_budget.policy == budget.policy and len(before) == len(prefix_budget.calls)
         and len(current) == len(budget.calls) and len(current) == len(before) + 1
         and all(current.get(key) == value for key, value in before.items()),
@@ -83,9 +92,6 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
     intent = call.intent
     # Fixed SDK _algo.py injects a task-scoped namespace into ExecutionInfo;
     # native_interrupts._execution_info validates the same rule for tools.
-    logical = graph_model_logical_call_id(binding, branch_id="root",
-        checkpoint_namespace=f"{task.name}:{task.id}",
-        task_id=task.id, purpose="agent")
     ready = allow_ready and call.phase == "ready"
     source_owner = (source.task_id, source.attempt_id, source.owner_epoch)
     call_owner = (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
@@ -128,9 +134,10 @@ def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, nati
     _require(prefix.schema_version in {2, 3} and prefix.root_model_budget_material is not None,
         "Settled model checkpoint has no original root budget")
     prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
-    call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget, allow_ready=True)
+    call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget,
+        allow_ready=True, allow_unreserved=True)
     request_upload = None
-    if call.phase == "ready":
+    if call is not None and call.phase == "ready":
         from src.runtime.postgres_framework_model_calls import (
             FrameworkModelRecoveryRequired, PostgresFrameworkModelCalls,
         )
@@ -319,8 +326,8 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
         original, source, _, jobs, model_hash, tool_hash = before[:6]
         return FrameworkMessagePendingRead(original, source, native, prefix, events, tuple(prefix.events), tuple(jobs),
             materials, outputs, model_hash, tool_hash, artifacts_hash, objects_hash, before,
-            completed_model_call=call if call.phase == "completed" else None,
-            ready_model_call=call if call.phase == "ready" else None, ready_request_upload=request_upload)
+            completed_model_call=call if call is not None and call.phase == "completed" else None,
+            ready_model_call=call if call is not None and call.phase == "ready" else None, ready_request_upload=request_upload)
     current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor)
     _require(current == before, "Ordinary pending original materials changed during native read")
@@ -385,13 +392,22 @@ CURRENT_PENDING_RECOVERY_DIGEST_VERSION = 3
 def pending_recovery_digest_version(read):
     if read.ready_model_call is not None:
         return 6 if read.ready_model_call.request is None else 5
-    return 4 if read.completed_model_call is not None else CURRENT_PENDING_RECOVERY_DIGEST_VERSION
+    if read.completed_model_call is not None:
+        return 4
+    if read.native_read.proof.next_nodes == ("model",):
+        return 7
+    return CURRENT_PENDING_RECOVERY_DIGEST_VERSION
 
 
 def pending_recovery_sha256(read, *, version):
     """Digest each pending-material contract under its explicit format version."""
-    if type(version) is not int or version not in {1, 2, 3, 4, 5, 6}:
+    if type(version) is not int or version not in {1, 2, 3, 4, 5, 6, 7}:
         raise ValueError("Unsupported ordinary pending digest version")
+    if version == 7:
+        if pending_recovery_digest_version(read) != 7:
+            raise ValueError("Unreserved model digest requires an exact model checkpoint without a reservation")
+        return _pending_recovery_sha256(read, schema_version=7,
+            include_artifact_digest=True, include_external_objects=True)
     if version in {5, 6}:
         if pending_recovery_digest_version(read) != version or read.completed_model_call is not None:
             raise ValueError("Unsent model pending digest requires one exact ready reservation")
@@ -417,6 +433,10 @@ def _legacy_stage46_artifact_digest(read):
 
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
+    if link.pending_sha256_version == 7:
+        return (stage_schema_version >= 56 and read.source == link.pending_source
+            and pending_recovery_digest_version(read) == 7
+            and pending_recovery_sha256(read, version=7) == link.pending_sha256)
     if link.pending_sha256_version in {5, 6}:
         version = link.pending_sha256_version
         if stage_schema_version < 49 + version or read.ready_model_call is None or read.source != link.pending_source:
@@ -474,7 +494,8 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
         return (stage_schema_version >= 52 and read.completed_model_call is not None
             and read.source == link.pending_source
             and pending_recovery_sha256(read, version=4) == link.pending_sha256)
-    if getattr(read, "completed_model_call", None) is not None:
+    if (getattr(read, "completed_model_call", None) is not None
+        or getattr(read.native_read.proof, "next_nodes", None) == ("model",)):
         return False
     selected_source = getattr(link, "pending_source", None)
     if selected_source is not None and (stage_schema_version < 53 or read.source != selected_source):
