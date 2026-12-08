@@ -40566,3 +40566,15 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | C；§10.1/H07/H11、§15；终态重复投递 | §1085，承接§1084 | `test_settled_ordinary_wait_recovers_in_a_fresh_worker`增加同outbox payload迟到重投/第二Worker ACK-only断言；无生产代码变更 | 两独立Worker目标1通过；pending recovery + task-control联合28通过、0 skip；compileall/diff check通过 | 并发同一未终态消息claim、执行中强杀/自然短lease、其它待办与未知效果；完整A2/A3/B/C/D/E/F、真实供应商/Runner/跨主机和F发布验收 | 本节与新增断言提交，完整ID见Git历史 |
 
 本节证明的是已完成message_recover successor的重投ACK-only。它不代表同时并发claim、执行中Worker强杀或整个C/A2完成；goal保持active。
+
+## 1086. v4 C、§10.1/H07/H11、§15：普通待办 successor 的并发 claim 单一执行权（2026-12-08）
+
+承接§1084/§1085。针对“successor已入Redis后，同一恢复命令被重复投递，而首Worker仍持有活跃owner”新增真实跨进程竞态：Worker A领取并在message执行入口暂停；在相同Redis stream/group写入重复payload；Worker B使用不同consumer/worker identity领取副本。此时要求PG task/attempt仍严格等于A开始执行后的记录，B返回deferred（处理/ACK数为0），PEL保留两条delivery，模型请求与工具副作用计数不增加。释放A后由冷Worker C按原reclaim流程回收B留下的PEL，只ACK已完成的原Task。
+
+实际竞争用例 **1 passed／45.31s**。A完成后C回收，PEL从2→1→0；原Task/ToolJob、A/B结果/messages保持，原owner继续已失效，模型累计2次且均结算，无第二次领域工具调用。为暴露真实竞争，测试Worker helper增加可选worker身份、message入口gate与duplicate结果计数；生产Worker/Dispatcher/claim算法没有修改。首次运行前没有这条并发样本，因此没有产品红测或生产代码变更；完整消费者回归验证helper默认路径及新竞争路径。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H07/H11、§15；同一恢复任务并发投递/claim | §1086，承接§1084/§1085 | `framework_worker_process`测试入口支持不同worker identity/gate；新增`test_concurrent_duplicate_ordinary_recovery_claim_is_deferred_then_acked` | 目标1通过；pending recovery + task-control模块29 passed、0 skip；P0精确审批Worker另1通过；compileall及限定diff check通过 | 不同pending形态、失败/未知效果及执行中强杀/自然短租约、重复admission和跨主机；A2/A3/B/C/D/E/F其余真实Runner/供应商/发布验收 | 本节与测试夹具提交，完整ID见Git历史 |
+
+该场证明一个普通root-tools successor在单机共享PG/Redis中的并发claim拒绝与后续ACK-only；不外推为跨主机/所有恢复操作并发验收，整体目标继续active。

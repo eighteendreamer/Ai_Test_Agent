@@ -206,6 +206,99 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_concurrent_duplicate_ordinary_recovery_claim_is_deferred_then_acked(ordinary_pending_message, root_budget_provider):
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_task_control import wait_gate
+
+    h = ordinary_pending_message
+    transport, (url, requests) = root_budget_provider
+    original_task = await h.tasks.get(h.owner.id)
+    original_jobs = deepcopy(h.pending_original_jobs)
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:ordinary-recovery-race:v2"
+    queue = RedisTaskQueue(
+        h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream,
+        group="control-v2",
+        client=h.redis,
+    )
+    await queue.connect()
+    processes = []
+
+    def start_worker(worker_id, *, pause_at="none", recovery_mode=None):
+        worker = multiprocessing.get_context("spawn").Process(
+            target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, pause_at, recovery_mode,
+                "inspect_value", True, transport, url, worker_id),
+        )
+        processes.append(worker)
+        worker.start()
+        return worker
+
+    async def join_worker(worker, timeout=90):
+        await asyncio.to_thread(worker.join, timeout)
+        if worker.exitcode is None:
+            pytest.fail(f"Competing recovery Worker exceeded {timeout} seconds: pid={worker.pid}, alive={worker.is_alive()}")
+        assert worker.exitcode == 0
+
+    first = None
+    try:
+        successor = await h.tasks.ensure_framework_message_recovery(
+            h.owner.id,
+            native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader,
+        )
+        assert successor is not None and successor.operation == "message_recover"
+        assert await h.outbox.relay_once(queue) == 1
+
+        first = start_worker("ordinary-recovery-owner", pause_at="before_message_execution")
+        await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=first)
+        first_claim = await h.tasks.get(successor.id)
+        assert first_claim.status == "running" and first_claim.attempt_no == 1
+        assert len(requests) == 1
+
+        # Duplicate delivery arrives while the first Worker owns the live attempt.
+        await queue.enqueue(outbox(h, successor.id)["payload"])
+        contender = start_worker("ordinary-recovery-contender", recovery_mode="duplicate")
+        await join_worker(contender)
+        assert await h.redis.get(f"{h.prefix}:worker-processed:ordinary-recovery-contender") == "0"
+        assert await h.tasks.get(successor.id) == first_claim
+        assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 2
+        assert len(requests) == 1
+        assert await h.redis.get(f"{h.prefix}:framework-effects") is None
+
+        await h.redis.rpush(f"{h.prefix}:control:release", "continue")
+        await join_worker(first)
+        completed = await h.tasks.get(successor.id)
+        assert completed.status == "completed" and completed.result_status == "completed"
+        assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 1
+
+        # A cold third Worker reclaims and ACKs the contender's deferred delivery.
+        cleanup = start_worker("ordinary-recovery-duplicate-ack", recovery_mode="drain")
+        await join_worker(cleanup)
+        assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 0
+        assert await h.tasks.get(successor.id) == completed
+        assert await h.tasks.get(h.owner.id) == original_task
+        assert [job.model_dump(mode="json") for job in await h.jobs.list_jobs(h.session_id)] == original_jobs
+        assert h.effects == h.pending_original_effects
+        assert await h.redis.get(f"{h.prefix}:framework-effects") is None
+        assert len(requests) == 2
+        budget = await h.calls.snapshot(h.binding)
+        assert len(budget.calls) == 2 and all(call.phase == "completed" for call in budget.calls)
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        assert snapshot.stage == "completed"
+        assert {record["input"]["value"] for record in snapshot.graph_state["tool_results"]} == {"A", "B"}
+        assert len(snapshot.graph_state["tool_messages"]) == 2
+    finally:
+        await h.redis.rpush(f"{h.prefix}:control:release", "continue")
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+            await asyncio.to_thread(process.join, 10)
+        await queue.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 @pytest.mark.parametrize("ordinary_pending_message", ["inline_artifact"], indirect=True)
 async def test_pending_recovery_claim_rejects_artifact_content_drift_after_admission(ordinary_pending_message):
     h = ordinary_pending_message

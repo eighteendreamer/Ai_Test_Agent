@@ -50,6 +50,7 @@ def _run_framework_worker(
     safe_tool=False,
     model_transport=None,
     model_url=None,
+    worker_id=None,
 ):
     request_pause_inflight = pause_at.startswith("pause_")
     if request_pause_inflight:
@@ -111,6 +112,7 @@ def _run_framework_worker(
             h.runtime._deep_agent_bound_runtime_adapter._model_resolver = model_runtime.resolve_langchain_chat_model
         sessions._runtime_service = h.runtime
         dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True))
+        worker_name = worker_id or "separate-framework-worker"
         prepare = h.runtime._framework_approval_continuation.prepare
         settle = h.runtime._framework_approval_continuation.settle
         reconcile = h.runtime.reconcile_framework_task
@@ -122,7 +124,8 @@ def _run_framework_worker(
             # A killed child may retain a multiprocessing.Event semaphore. Redis
             # gates survive termination without a parent touching that semaphore.
             await redis.rpush(f"{prefix}:control:entered", pause_at)
-            await wait_gate(redis, f"{prefix}:control:release", 25)
+            await wait_gate(redis, f"{prefix}:control:release",
+                60 if pause_at == "before_message_execution" else 25)
 
         async def prepare_with_pause(*args):
             if pause_at == "before_prepare":
@@ -223,6 +226,14 @@ def _run_framework_worker(
                 return await actual_resume(*args, **kwargs)
 
             sessions.execute_claimed_resume = resume_and_pause
+        elif pause_at == "before_message_execution":
+            actual_message_execution = sessions.execute_claimed_message
+
+            async def message_execution_and_pause(*args, **kwargs):
+                await pause()
+                return await actual_message_execution(*args, **kwargs)
+
+            sessions.execute_claimed_message = message_execution_and_pause
         elif pause_at == "settlement_after_claim":
             claim = tasks.claim
             async def claim_and_pause(*args, **kwargs):
@@ -277,14 +288,17 @@ def _run_framework_worker(
             group="control-v2", client=redis)
         await queue.connect()
         try:
-            worker = RedisTaskWorker(queue, consumer="separate-framework-worker",
-                handler=lambda delivery: dispatcher.handle_v2(delivery, worker_id="separate-framework-worker"), block_ms=1,
+            worker = RedisTaskWorker(queue, consumer=worker_name,
+                handler=lambda delivery: dispatcher.handle_v2(delivery, worker_id=worker_name), block_ms=1,
                 batch_size=100 if recovery_mode in {"drain", "settle-drain"} else 1,
                 reclaim_idle_ms=1 if recovery_mode in {"drain", "settle-drain"} else 120000)
             # Revocation fences the old attempt, so its delivery remains pending
             # (TaskDeferred). A later terminal redelivery will ACK without work.
             processed = await worker.run_once()
-            if recovery_mode in {"drain", "settle-drain"}:
+            if recovery_mode == "duplicate":
+                await redis.set(f"{prefix}:worker-processed:{worker_name}", processed)
+                assert processed == 0, "A duplicate delivery must defer while another Worker owns the task"
+            elif recovery_mode in {"drain", "settle-drain"}:
                 assert processed >= 1
             else:
                 assert processed == (0 if pause_at == "before_prepare" else 1)
