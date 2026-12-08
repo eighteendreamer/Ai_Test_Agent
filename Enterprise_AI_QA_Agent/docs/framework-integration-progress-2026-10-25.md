@@ -40427,3 +40427,30 @@ P0差异根因仍以§54及§1030记录为准：固定Postgres saver按task path
 | C；§10.1/H11、§15公共故障恢复与兼容读者 | §1077 | pending读者核对原附件descriptor；pending摘要v2/Stage47；Stage46双旧wire兼容；Worker capability max 47；漂移与claim前延后测试 | 红2/失败、1通过；修复后目标8通过、跨层605通过、恢复/stage42通过；compileall与限定diff check通过 | RustFS外部对象字节；更多pending形态、强杀/并发/重复claim及自然短租约H07；P0独立Worker精确messages场仍受`lease_missing`阻断；A1/A2/A3/B/C/D/E/F、身份产品链、供应商质量门及F发布/回滚出口 | 本节与本步代码、测试同一提交，完整ID见交付 |
 
 全局goal仍active。本节只完成一个C子步；§994所记旧4–8周粗估已撤回，本轮没有足够依据把它当作当前交付承诺。其余阶段仍按v4依赖逐步验证，不把章节或测试数量当成完成比例。
+
+## 1078. v4 D、§6.2/§17.3 与 E1/E3：追加四场网关协议诊断（2026-12-08）
+
+承接§1066的网关协议失败，使用用户本轮新授权的追加四次调用复核更换Key后的当前配置。只发送公开数字枚举提示，不发送历史源码；不把供应商观察当质量通过或生产发布许可。
+
+依据位置→问题→采用：①原`OfficialChatModelFactory`、`ModelRequestProfile`与`request_mapping`可显式选择`max_completion_tokens`或`max_tokens`，无需改共享配置；②`http_observation`与`OpenAIChatClient.stream`捕获真实请求body及SSE usage；③固定脚本`configured_gateway_probe_step1066.py`采用正式客户端、SDK重试0、60秒SDK timeout、90秒总时限，并在第5个物理请求前拒绝。先运行离线self-test，再只读重取grok-4.7配置并冻结指纹；执行前计划与执行后readback一致。脚本SHA256=`4E1EE90791F3BCE7F10189785D22931BA745E53C802C8F5B05177FC2748B03F7`；本轮配置指纹=`ea63f80fd89f77061e7d8b2582f34ed3e9047c1f63d8f29f216a682fba8bc5b6`。
+
+离线self-test通过：4个mock请求、外部请求0，验证字段互斥、重复usage识别、64以上usage标记和SDK流解析。真实执行恰好4个物理请求、每场一次、HTTP 200，无重试；配置写入0。固定提示词只要求打印1至10000的整数。脚本退出码1代表协议检查检出问题，不是装配失败。
+
+| 字段／模式 | HTTP／attempt | wire完成usage | SDK归一usage | 诊断 |
+| --- | --- | --- | --- | --- |
+| `max_completion_tokens`／非流式 | 200／1 | completion=237，total=1476 | output=237，total=1476 | 报告usage超过64请求值 |
+| `max_completion_tokens`／流式 | 200／1 | 两条重复累计事件，各169／1408 | output=338，total=2816 | 重复累计、SDK双倍、超过64、SDK与最后wire事件不一致 |
+| `max_tokens`／非流式 | 200／1 | completion=148，total=1387 | output=148，total=1387 | 报告usage超过64请求值 |
+| `max_tokens`／流式 | 200／1 | 两条重复累计事件，各167／1406 | output=334，total=2812 | 同上 |
+
+这是端点报告的usage与SDK聚合事实，不能独立证明真实生成token数、内部原因或账单。两个流式响应见`[DONE]`但未确认HTTP EOF；该事实保留，不把DONE当传输EOF。没有用除二、usage去重或切字段制造通过结果。
+
+私有证据保存在`C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261208-step1078\`和`C:\qa-1078-protocol-live\`。四场原始请求/响应正文均逐文件检查未包含API Key，hash及配置readback记录在`gateway-protocol-verified-step1078.json`。计划和readback SHA256均为`CC4DD63D0E5E444DAD22E33C3444A38AB1D0976BBC3C3B9889D89F1722D6BBFE`；验证manifest SHA256=`1111CE6A7B0E11EF519AEE4B541635975DDAD4A694F5C2050AFDC9E8A626716C`。
+
+本步无生产代码/依赖改动，不运行全量pytest；没有改共享配置/服务、拉镜像、发历史源码或开放生产路由。供应商质量门仍失败，D最终结构化结果和独立评分未完成；端点需提供可验证的输出限额与唯一终态usage契约。当前四次追加授权已用尽。其余P0独立Worker、A1/A2/A3/B/C/D/E及F发布/回滚出口继续开放。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D；§6.2/§17.3；E1/E3协议观察 | §1078 | 无产品代码改动；复用正式SDK/client hook；私有计划、报告与真实请求原件 | self-test 4 mock/外网0；真实4请求、每场1次HTTP 200；配置指纹一致；Key未写入证据 | 独立token/账单证明、供应商兼容修复、结构化结果与独立评分、完整D/E/F及全项目出口 | 本节文档提交，ID见交付 |
+
+整体goal继续active。§994撤回的旧4–8周估计仍不适用于当前剩余范围；P0、A1/A2/A3/B/C/D/E/F仍有开放验收，当前没有足够证据给出可信完成日期，也不能称项目接近整体完成。
