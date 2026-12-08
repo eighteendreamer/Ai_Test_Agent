@@ -40781,3 +40781,17 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E3 §13.3、H07 | §1099 | 临时内核函数跟踪与墙钟采样，沿用 §1098 真实业务失败 | 三次倒退均关联 `initd` 显式调时。首次跟踪导出失败保留 | 确认宿主同步路径及稳定化措施，复验原 TTL 下的矩阵。未重跑产品测试，D/E 供应商与 F 跨主机/正式发布门仍开放 | 本节证据独立提交，ID 见 Git 历史 |
+
+## 1100. v4 C/E3、§13.3/H07：核对 WSL 调时前后与 Windows 宿主时间的偏差（2026-12-08）
+
+承接 §1098–1099。使用 `E:/MiniConda3/envs/Agent/python.exe -B -` 运行只读配对探针，沿用 §682 的 `get_settings`、`postgres_connect` 和配对观测原则。PG 连接执行 `SET TRANSACTION READ ONLY`，随后查询 `SELECT (extract(epoch FROM clock_timestamp()) * 1000000000)::bigint AS epoch_ns`，同时采集 Redis DB12 的 `TIME`、Windows `time_ns()` 和 `perf_counter_ns()`。间隔 50 毫秒，执行 69 秒，退出 0，共 1309 条原样本。连接沿用现有 bigdata-major，采样不写测试数据，不触发 Runner 或模型。
+
+两次 PostgreSQL 倒退的墙钟增量分别为 -10.836 和 -10.288 秒，宿主分别经过约 0.053 秒；倒退前 PG 比 Windows 快 10.885 和 10.335 秒，倒退后落到 -0.003 和 -0.007 秒。随后 PG 与 Redis 均转为领先 Windows 约 11.43 秒。第二次倒退落在顺序查询 PG 与 Redis 的不同观察区间，保留原样本，不强行归为同一次读取。Windows 墙钟与单调时钟相邻增量差绝对最大值 0.000499 秒，未观察到与客体相同幅度的 Windows 跳变。与 §1099 的内核跟踪合看，客体倒退与 `initd` 显式时间写入关联，倒退把客体拉回 Windows 附近。采样没有确认 `initd` 的输入，亦未定位随后前跳的写入调用。
+
+只读核对：Docker Desktop `4.67.0.222858`，Windows `w32tm /query /status` 当时显示 Free-running System Clock，`/query /source` 因拒绝访问失败。Ubuntu `systemd-timesyncd` active，显示 `ntp.ubuntu.com`、32 秒轮询，`ptp0` 报告 `hyperv`。`.wslconfig` 没匹配到显式时钟项；未找到已验证的可热切换 Docker 时间设置。不能仅凭 NTP 状态或轮询间隔把前跳归因于某服务。未修改宿主或 WSL 时钟，未重启共享容器，未执行产品测试；原 §1098 的 4 通过、4 失败仍有效。
+
+原件 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1100/host-service-offsets.jsonl` SHA256 `48782AEF8B2FD0A5F1148250DE3A9BABC57ACA658337960EFD9490B0CD18890F`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E3 §13.3、H07 | §1100 | 原只读服务取时路径与宿主双时钟对照 | 明确倒退后的客体贴近宿主，随后领先约 11 秒 | 确认前跳写入者并获得稳定计时环境，原租约及浏览器矩阵复验，D/E 与 F 其余发布门开放 | 本节证据独立提交，ID 见 Git 历史 |
