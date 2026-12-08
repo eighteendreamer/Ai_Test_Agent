@@ -40879,3 +40879,15 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.3/H12 | §1108 | 原四存储集成测试 | 1 通过，恢复后结算原审批 | 跨主机环境、正式切换与回滚 | 本节独立提交，ID 见 Git 历史 |
+
+## 1109. v4 F §14.3/H12：发布预检与保留审计绑定同一次清单读取（2026-12-08）
+
+承接 §1108。旧入口验证清单后重新读取路径计算摘要，发布预检与严格恢复的保留审计也分别再次读取。测试在验证闭包文件时替换夹具清单，旧预检在第二次读取时抛出校验错误，红测 1 failed／51.96 秒。现由清单验证器返回解析对象和同一原始字节的摘要，预检和恢复复用该对象做保留审计。CLI 参数和报告格式沿用原契约；归档文件在后续恢复阶段由各存储原验证器处理。
+
+在 `Agent_Server` 用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest`。红测节点 `tests/test_framework_deployment_preflight.py::test_deployment_preflight_accepts_complete_retention_when_explicit[True]`。修复后运行 `tests/test_framework_deployment_preflight.py tests/test_framework_backup_manifest.py tests/test_framework_database_manifest.py tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=C:/qa-1109-green`，**82 passed／273.42 秒**，其中四存储恢复走现有 bigdata-major 与测试自有资源，开关同 §1108。恢复接口的测试替身同步后，`tests/test_framework_backup_restore.py -q -rs --tb=short --basetemp=C:/qa-1109-restore-unit` **14 passed／3.46 秒**。两组无 skip 和 deselect。
+
+JUnit 位于 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1109/`，`red.xml` SHA256 `1B448361F25EB3FB25D2AFC37A06669859545A666EE94244EBB41B7EBA75FB5F`，`green.xml` SHA256 `E1526D4DC942EAB718C9D97C4F9D6C8348A32C7F88A19B48857197C5D558E476`，`restore-unit.xml` SHA256 `74DECDE84773DC507D2D904DEF7A5761B4B256BA5496E2B2CFD0603FB4008CF1`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.3/H12 | §1109 | 清单验证、摘要、保留审计和恢复消费共用原件 | 1 红，修复后 82＋14 通过 | 跨主机恢复与正式切换回滚 | 本节与源码同一提交，ID 见 Git 历史 |

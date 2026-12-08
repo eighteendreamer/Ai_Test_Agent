@@ -596,6 +596,7 @@ Worker 在 claim 前核对 runtime kind/version、operation、binding/command/st
 - Delta 恢复依赖祖先写入链；维护／归档／清理必须保留所有存活 checkpoint 的依赖闭包。活动绑定、待审批和未知效果需要的资产不能被保留策略提前回收。[官方 Delta 清理约束](https://docs.langchain.com/oss/python/langgraph/checkpointers#pruning-with-delta-channels)
 - 保留期限、备份位置与恢复目标按部署环境冻结，不在方案中编造数值。发布前实际恢复旧审批、原结果资产和新旧制品，验证恢复点一致。
 - 私有资产、凭据引用和维护权限分离；运行时 owner 不开放任意删 thread／管理表权限。
+- 发布预检与恢复入口使用同一次验证所得的清单。预检报告的 SHA-256 对应这次验证读取的原始字节，保留审计使用从这些字节解析的清单。验收见实施记录 §1109。
 
 依据：[Worker 能力](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/Agent_Server/src/runtime/framework_worker_capabilities.py)。
 

@@ -80,7 +80,10 @@ def test_deployment_preflight_requires_complete_retention_when_explicit(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_deployment_preflight_accepts_complete_retention_when_explicit(tmp_path):
+@pytest.mark.parametrize("replace_after_read", [False, True])
+async def test_deployment_preflight_accepts_complete_retention_when_explicit(
+    tmp_path, monkeypatch, replace_after_read,
+):
     from datetime import datetime, timezone
     from tests.test_framework_database_manifest import manifest_files
     from src.runtime.framework_backup_manifest import (
@@ -124,9 +127,24 @@ async def test_deployment_preflight_accepts_complete_retention_when_explicit(tmp
     project = tmp_path / "installed"
     restore_release(store, reference, project)
 
+    original_bytes = complete_manifest_path.read_bytes()
+    if replace_after_read:
+        read_bytes = Path.read_bytes
+        closure_path = manifest_dir / original.closure_file
+
+        def replace_during_archive_check(path):
+            if path == closure_path:
+                complete_manifest_path.write_bytes(b"{}")
+            return read_bytes(path)
+
+        monkeypatch.setattr(Path, "read_bytes", replace_during_archive_check)
+
     report = run_deployment_preflight(project, store, reference, complete_manifest_path, require_retention_complete=True)
 
     assert report.quiescence_status == "attested"
+    assert report.backup_manifest_sha256 == hashlib.sha256(original_bytes).hexdigest()
+    if replace_after_read:
+        assert complete_manifest_path.read_bytes() == b"{}"
 
 
 def test_deployment_preflight_cli_is_read_only_and_explicit(tmp_path):

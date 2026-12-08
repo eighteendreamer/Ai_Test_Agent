@@ -267,8 +267,15 @@ def write_backup_manifest(destination: Path, manifest: FrameworkBackupManifest) 
 def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
     """Verify manifest JSON and every declared local archive byte sequence."""
 
+    manifest, _ = verify_backup_manifest_with_digest(path)
+    return manifest
+
+
+def verify_backup_manifest_with_digest(path: Path) -> tuple[FrameworkBackupManifest, str]:
+    """Return the verified manifest and the digest of the bytes parsed."""
     path = Path(path)
-    manifest = FrameworkBackupManifest.model_validate_json(path.read_text(encoding="utf-8-sig"))
+    raw = path.read_bytes()
+    manifest = FrameworkBackupManifest.model_validate_json(raw.decode("utf-8-sig"))
     root = path.parent.resolve()
 
     def local_file(name: str, label: str) -> Path:
@@ -343,7 +350,7 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
                 match_local_file_archive_references(local_manifest, manifest.database_inventory.local_file_references)
             except ValueError as exc:
                 raise BackupManifestError(str(exc)) from exc
-    return manifest
+    return manifest, hashlib.sha256(raw).hexdigest()
 
 
 def audit_backup_manifest(path: Path, *, require_quiescence: bool = False) -> FrameworkBackupManifestAudit:
@@ -355,15 +362,20 @@ def audit_backup_manifest(path: Path, *, require_quiescence: bool = False) -> Fr
     service; ``require_quiescence`` is an explicit operator gate.
     """
 
-    path = Path(path)
-    manifest = verify_backup_manifest(path)
+    manifest, digest = verify_backup_manifest_with_digest(path)
+    return summarize_backup_manifest(manifest, digest, require_quiescence=require_quiescence)
+
+
+def summarize_backup_manifest(
+    manifest: FrameworkBackupManifest, digest: str, *, require_quiescence: bool = False,
+) -> FrameworkBackupManifestAudit:
     status = "attested" if manifest.schema_version == 3 else "unverified"
     issues = () if status == "attested" else ("producer_quiescence_unverified",)
     if require_quiescence and status != "attested":
         raise BackupManifestError("Manifest lacks schema v3 producer quiescence evidence")
     return FrameworkBackupManifestAudit(
         manifest_id=manifest.manifest_id,
-        manifest_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        manifest_sha256=digest,
         quiescence_status=status,
         issues=issues,
     )

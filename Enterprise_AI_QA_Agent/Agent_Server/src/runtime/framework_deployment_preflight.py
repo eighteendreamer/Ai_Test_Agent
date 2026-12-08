@@ -7,8 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.runtime.framework_backup_manifest import audit_backup_manifest
-from src.runtime.framework_backup_retention_audit import audit_backup_retention
+from src.runtime.framework_backup_manifest import summarize_backup_manifest, verify_backup_manifest_with_digest
+from src.runtime.framework_backup_retention_audit import summarize_backup_retention
 from src.runtime.framework_release_archive import require_installed_release
 from src.schemas.framework_release import FrameworkReleaseReference
 
@@ -46,9 +46,10 @@ def run_deployment_preflight(
     try:
         reference = FrameworkReleaseReference.model_validate(release_reference)
         release = require_installed_release(Path(project), Path(release_store), reference)
-        backup = audit_backup_manifest(Path(backup_manifest), require_quiescence=True)
+        manifest, digest = verify_backup_manifest_with_digest(backup_manifest)
+        backup = summarize_backup_manifest(manifest, digest, require_quiescence=True)
         if require_retention_complete:
-            retention = audit_backup_retention(Path(backup_manifest))
+            retention = summarize_backup_retention(manifest, digest)
             if retention.status != "complete":
                 issues = ",".join(retention.issues) or "unknown_issue"
                 raise ValueError(f"Backup retention audit is incomplete: {issues}")

@@ -378,7 +378,7 @@ async def test_restore_manifest_passes_runner_artifact_destinations_to_preflight
         runner_archive=runner_reference, postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
         database_inventory=SimpleNamespace(runner_artifact_references=(reference,), local_file_references=()),
     )
-    monkeypatch.setattr(restore, "verify_backup_manifest", lambda _path: manifest)
+    monkeypatch.setattr(restore, "verify_backup_manifest_with_digest", lambda _path: (manifest, "c" * 64))
     for name in ("validate_postgres_restore_target", "validate_mysql_restore_target"):
         monkeypatch.setattr(restore, name, lambda *args, **kwargs: None)
     async def validate_redis(*args, **kwargs):

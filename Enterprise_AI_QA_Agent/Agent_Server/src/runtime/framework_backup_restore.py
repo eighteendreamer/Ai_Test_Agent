@@ -11,8 +11,8 @@ import logging
 from pathlib import Path
 from typing import Any, Sequence
 
-from src.runtime.framework_backup_manifest import verify_backup_manifest
-from src.runtime.framework_backup_retention_audit import audit_backup_retention
+from src.runtime.framework_backup_manifest import verify_backup_manifest_with_digest
+from src.runtime.framework_backup_retention_audit import summarize_backup_retention
 from src.runtime.framework_mysql_backup import restore_mysql_tables, validate_mysql_restore_target
 from src.runtime.framework_object_backup import restore_framework_objects, validate_framework_object_restore_target
 from src.runtime.framework_runner_backup import restore_runner_files, validate_runner_restore_target
@@ -69,11 +69,11 @@ async def restore_backup_manifest(
         raise ValueError("MySQL private option file is required for manifest restore")
 
     path = Path(manifest_path)
-    manifest = verify_backup_manifest(path)
+    manifest, digest = verify_backup_manifest_with_digest(path)
     if require_quiescence and manifest.schema_version != 3:
         raise ValueError("Manifest lacks schema v3 producer quiescence evidence")
     if require_retention_complete:
-        retention = audit_backup_retention(path)
+        retention = summarize_backup_retention(manifest, digest)
         if retention.status != "complete":
             issues = ",".join(retention.issues) or "unknown_issue"
             raise ValueError(f"Backup retention audit is incomplete: {issues}")

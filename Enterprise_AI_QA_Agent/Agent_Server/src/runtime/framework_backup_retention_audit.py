@@ -1,13 +1,12 @@
 """Read-only retention dependency audit for verified backup manifests."""
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.runtime.framework_backup_manifest import verify_backup_manifest
+from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest_with_digest
 from src.runtime.framework_database_backup_inventory import FrameworkModelCallRetentionReference
 
 
@@ -72,8 +71,12 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
     prunes an archive, rewrites a manifest or contacts a backing service.
     """
 
-    path = Path(path)
-    manifest = verify_backup_manifest(path)
+    manifest, digest = verify_backup_manifest_with_digest(path)
+    return summarize_backup_retention(manifest, digest)
+
+
+def summarize_backup_retention(manifest: FrameworkBackupManifest, digest: str) -> FrameworkBackupRetentionAudit:
+    """Evaluate retention against the caller's verified manifest."""
     inventory = manifest.database_inventory
     if inventory is None:
         unresolved = ()
@@ -196,7 +199,7 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
             issues=(*issues,"approval_application_unavailable")
     return FrameworkBackupRetentionAudit(**model_fields,
         manifest_id=manifest.manifest_id,
-        manifest_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        manifest_sha256=digest,
         scope=scope,
         status="incomplete" if issues else "complete",
         checkpoint_scope_count=scope_count,
