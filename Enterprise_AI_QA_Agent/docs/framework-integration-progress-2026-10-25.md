@@ -41002,3 +41002,22 @@ AST、限定diff和引用核对通过。全部服务复用bigdata-major，无拉
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1116 | 真实model结算强杀、原件只读证明、图作用域预算初始化与共用codec/位置 | 目标经历真实失败后通过；最终161通过、1时间一致性失败、2自然场筛除 | 当前全回归未绿，模型节点消费/恢复准入及整体环境门仍开放 | 本节与源码/测试同一提交，ID见Git历史 |
+
+## 1117. v4 C §6.2/§10.1：显式消费已结算模型响应且保持默认拒绝重入（2026-12-08）
+
+承接 §1116。本步补现有调用策略及 middleware 的显式原响应消费端口，不自动扩大恢复准入。参考位置→问题→采用：`restore_completed_graph`、`_graph_intent` 和现有 middleware→节点重入不能重发已结算调用→显式传入 selected completed record，复用原件读取、完整请求/位置校验与唯一 response codec；捕获检查点预算后再次验证 owner 和结算原件，避免异步捕获间失去所有权仍返回。没有选取记录的调用仍按原规则报 `position_already_started`；不新增上下文全局变量、调度层或自动 fallback。
+
+TDD 历史保留：`red.xml` **1 failed、58 deselected／24.41秒**，目标缺口为 `invoke` 不支持 `completed_response`；初步实现 `selection.xml` **4 passed、55 deselected／16.54秒**。随后强测试 `middleware.xml` **1 failed／26.03秒**：诊断用 `tasks.get()` 不携带 runtime_owner，父进程不能用该视图冒充 Worker 权限。删除该错误测试辅助函数，改为原 Worker 在合法 owner 作用域内先消费并比较原 ModelResponse/账本、禁止 handler，写独立证明后停车强杀；强杀后沿 §1116 端口只读核验，未伪造 owner。后继 Worker 消费仍待正式准入接线。
+
+新增四协议 middleware 消费、请求漂移拒绝、默认重入拒绝和预算捕获后 owner 失效负例。固定 Python `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest`，在 `Agent_Server` 开启真实 PG/Redis/RustFS，Redis 使用回环 DB12，全部服务复用 bigdata-major：
+
+- `tests/test_framework_model_result_import.py -k 'explicit_completed_graph_selection or rechecks_owner_after_checkpoint_budget_capture or model_middleware_explicit_selection' -q -rs --tb=short --basetemp=C:/qa-1118-selection-final`：**9 passed、55 deselected／25.31秒，0 skip**。
+- `tests/test_framework_message_pending_recovery.py::test_killed_worker_settled_model_has_exact_pending_originals tests/test_framework_model_result_import.py tests/test_framework_model_policy.py tests/test_framework_live_event_persistence.py -q -rs --tb=short --basetemp=C:/qa-1118-regression`：**126 passed、1 failed／143.45秒，0 skip/deselect**。真实对象存储与独立 Worker 强杀目标通过，用例16.901秒；原请求数、完整 messages、账本和漂移拒绝断言保留。新端口四协议采用本机HTTP供应商和对象替身，强杀场采用真实RustFS；不等同真实供应商验收。
+
+回归唯一失败是原 `test_completed_graph_response_valid_hash_does_not_replace_semantic_proof[identity]`，构造初次模型结算时即出现 `Settled model response time precedes its original observation`，未进入该负例的恢复读取。§1116 相同时间一致性失败与 §1115 共享墙钟实测仍有效，本场未同步采样，不指认某次跳变；不改时间校验、不重跑取绿。当前全回归未通过。共享时钟写入授权尚未补齐，本步没有更改时钟、重启PG、拉镜像、真实付费调用或开启生产路由。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1118/`：red.xml SHA256 `75A0921B69EA8E877B5974080AF9D34F48679B509882F49ECC986A8BE91905B9`；middleware.xml `CF7703BBE80FA62850AADC68F392380B50455E7C1FEA303493878A6A0A1C82CD`；selection-final.xml `87BB5DB8203B2414A1AD8C707C29A5891361867CFB95E9A0D97A75E8FE67E121`；regression.xml `77F3000049CD73E564335EAFA7F53F372159B91B6A277D8AA5968A36A64E6F73`。v4 §6.2 同步；P0 messages Delta 顺序根因仍沿 §1092 的严格原消息验证结果，不用局部通过代替短租约矩阵。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1117 | 原响应显式策略/middleware消费，原Worker合法owner消费与强杀原件核验 | 新9项通过；回归126通过、1结算时间一致性失败 | 后继模型待办准入/选取/零重发续图；稳定计时、供应商质量、跨主机及正式切换回滚 | 本节与源码/测试同一提交，ID见Git历史 |

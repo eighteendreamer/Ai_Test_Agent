@@ -9,8 +9,9 @@ from src.application.models.framework_model_observation import observe_framework
 
 
 class FrameworkModelCallMiddleware(AgentMiddleware):
-    def __init__(self, *, policy, owner, model_key, branch_name=None):
+    def __init__(self, *, policy, owner, model_key, branch_name=None, completed_response=None):
         self._policy, self._owner, self._model_key, self._branch_name = policy, owner, model_key, branch_name
+        self._completed_response = completed_response
 
     async def awrap_model_call(self, request, handler):
         messages = ([request.system_message] if request.system_message is not None else []) + list(request.messages)
@@ -36,4 +37,5 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                 execution_info=execution_info, branch_name=self._branch_name,
                 purpose="subagent" if self._branch_name is not None else "agent", messages=messages,
                 tools=[convert_to_openai_tool(tool) for tool in request.tools], options=options,
-                send=lambda: handler(request))
+                send=lambda: handler(request),
+                **({"completed_response": self._completed_response} if self._completed_response is not None else {}))

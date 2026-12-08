@@ -252,13 +252,20 @@ class FrameworkModelCallPolicy:
 
     async def invoke(self, *, owner, model, model_key: str, execution_info, branch_name: str | None,
                      purpose: str, messages: list, tools: list, options: dict,
-                     send: Callable[[], Awaitable[Any]]) -> Any:
+                     send: Callable[[], Awaitable[Any]], completed_response=None) -> Any:
         """Reserve, commit intent, send once, then settle or retain uncertainty.
 
         No upstream counterpart (checked: LangChain model wrap hooks,
         ModelCallLimitMiddleware 1.4.6, PostgresDocumentImpactCalls): graph
         middleware does not own this application's root budget or lease.
         """
+        if completed_response is not None:
+            result = await self.restore_completed_graph(owner=owner, expected=completed_response,
+                model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
+                purpose=purpose, messages=messages, tools=tools, options=options)
+            await self._capture_checkpoint_budget(owner)
+            await self._calls.verify_completed(owner, expected=completed_response)
+            return result
         intent, envelope, model_visible_input_tokens = self._graph_intent(owner=owner,
             model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
             purpose=purpose, messages=messages, tools=tools, options=options)

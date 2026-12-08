@@ -143,6 +143,20 @@ def _run_framework_worker(
                 import json
 
                 result = await invoke_model(**kwargs)
+                settled = await model_calls.snapshot(binding)
+                candidates = [call for call in settled.calls
+                    if (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
+                    == (kwargs["owner"].task_id, kwargs["owner"].attempt_id, kwargs["owner"].owner_epoch)]
+                call, = candidates
+
+                async def forbidden_send():
+                    raise AssertionError("Completed graph selection cannot call its provider handler")
+
+                restored = await invoke_model(
+                    **{key: value for key, value in kwargs.items() if key != "send"},
+                    completed_response=call, send=forbidden_send)
+                assert restored == result and await model_calls.snapshot(binding) == settled
+                await redis.set(f"{prefix}:settled-model-consumed", "original-response")
                 await redis.set(f"{prefix}:settled-model-oracle", json.dumps(messages_to_dict(result.result)))
                 await pause()
                 return result

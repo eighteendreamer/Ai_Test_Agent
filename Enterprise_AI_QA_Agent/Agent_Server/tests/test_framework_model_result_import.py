@@ -94,6 +94,65 @@ async def test_completed_graph_response_reads_original_messages_without_another_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_explicit_completed_graph_selection_consumes_original_without_send(harness, monkeypatch, transport):
+    async with completed_graph(harness, monkeypatch, transport) as (h, arguments, original, before, call, requests):
+        async def forbidden_send():
+            pytest.fail("Selected completed graph response must never call its model handler")
+
+        restored = await h.policy.invoke(**arguments, completed_response=call, send=forbidden_send)
+        assert restored == original
+        changed = {**arguments, "options": {**arguments["options"], "temperature": 0.97}}
+        with pytest.raises(ValueError, match="frozen request"):
+            await h.policy.invoke(**changed, completed_response=call, send=forbidden_send)
+        from src.runtime.postgres_framework_model_calls import FrameworkModelRecoveryRequired
+
+        with pytest.raises(FrameworkModelRecoveryRequired, match="position_already_started"):
+            await h.policy.invoke(**arguments, send=forbidden_send)
+        assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_completed_selection_rechecks_owner_after_checkpoint_budget_capture(harness, monkeypatch):
+    from src.runtime.store import ContinuationLeaseLostError
+
+    async with completed_graph(harness, monkeypatch) as (h, arguments, _, before, call, requests):
+        async def expire_after_budget_capture(_owner):
+            assert await h.store.renew_turn_execution(h.session_id, h.owner.lease_token, 0)
+
+        async def forbidden_send():
+            pytest.fail("Completed selection cannot fall back to its provider handler")
+
+        monkeypatch.setattr(h.policy, "_capture_checkpoint_budget", expire_after_budget_capture)
+        with pytest.raises(ContinuationLeaseLostError):
+            await h.policy.invoke(**arguments, completed_response=call, send=forbidden_send)
+        assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_model_middleware_explicit_selection_never_calls_handler(harness, monkeypatch, transport):
+    from types import SimpleNamespace
+    from langchain.agents.middleware.types import ModelRequest
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+
+    async with completed_graph(harness, monkeypatch, transport) as (h, arguments, original, before, call, requests):
+        request = ModelRequest(model=arguments["model"], messages=arguments["messages"],
+            tools=arguments["tools"], tool_choice=arguments["options"].get("tool_choice"),
+            model_settings={key: value for key, value in arguments["options"].items() if key != "tool_choice"},
+            runtime=SimpleNamespace(execution_info=arguments["execution_info"]))
+
+        async def forbidden_handler(_request):
+            pytest.fail("Middleware completed selection cannot authenticate or send through handler")
+
+        middleware = FrameworkModelCallMiddleware(policy=h.policy, owner=h.owner.runtime_owner,
+            model_key=h.request.model_key, completed_response=call)
+        restored = await middleware.awrap_model_call(request, forbidden_handler)
+        assert restored == original
+        assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_completed_graph_response_preserves_structured_output_as_original_json(harness, monkeypatch):
     from langchain.agents import create_agent
     from langchain.agents.structured_output import ProviderStrategy

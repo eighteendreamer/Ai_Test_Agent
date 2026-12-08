@@ -815,6 +815,7 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
                     "WHERE binding_id=%s AND attempt_id=%s",
                     (json.dumps(saved_record), h.binding.binding_id, call.intent.attempt_id))
                 assert cur.rowcount == 1
+        assert await h.redis.get(f"{h.prefix}:settled-model-consumed") == "original-response"
         assert await h.calls.snapshot(h.binding) == before
         assert h.pending_stages.get(h.owner.id, h.session_id) == stage
         assert await h.jobs.list_jobs(h.session_id) == jobs
