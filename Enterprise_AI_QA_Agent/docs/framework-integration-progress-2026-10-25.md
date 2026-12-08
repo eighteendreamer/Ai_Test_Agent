@@ -40931,3 +40931,7 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | §11、F §14.3/H12 | §1113 | 原审批暂停续跑夹具接入只读清单 | 2 通过、66 筛除 | 暂停任务从恢复目标库继续及跨主机验收 | 本节与测试同一提交，ID 见 Git 历史 |
+
+### §1113 后续强杀与重复暂停回归
+
+同一环境和固定 Python 执行 `tests/test_framework_approval_pause_lifecycle.py -k 'test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph and not (False or True)' -q -rs --tb=short --basetemp=C:/qa-1114`，**4 passed、64 deselected／220.80 秒，0 skip**。覆盖原四个 kill／asset gap／repeat pause 参数。与 §1113 共同验证该测试全部六参数。未外推其它模块或备份目标恢复。JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1114/pause.xml` SHA256 `11B3C5F19EBA126F5DF48D751C70CE9A9527E3AFC4CB8633E82E9EF163A7A0FF`。
