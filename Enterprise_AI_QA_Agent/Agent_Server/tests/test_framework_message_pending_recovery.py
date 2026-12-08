@@ -16,7 +16,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from tests.framework_pending_message_fixture import (
     harness, checkpoint_harness, projection_harness, root_budget_provider, ordinary_pending_message,
 )
-from tests.test_framework_approval_recovery import run_delivery
+from tests.test_framework_approval_recovery import outbox, run_delivery
 
 
 LIVE_RUSTFS = pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
@@ -145,7 +145,7 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
         client=h.redis,
     )
     await queue.connect()
-    process = None
+    processes = []
     try:
         successor = await h.tasks.ensure_framework_message_recovery(
             h.owner.id,
@@ -155,18 +155,30 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
         assert await h.outbox.relay_once(queue) == 1
 
         ctx = multiprocessing.get_context("spawn")
-        process = ctx.Process(
-            target=framework_worker_process,
-            args=(h.settings, h.prefix, h.binding, "none", None, "inspect_value", True, transport, url),
-        )
-        process.start()
-        await asyncio.to_thread(process.join, 90)
-        if process.exitcode is None:
-            pytest.fail(f"Fresh ordinary recovery Worker exceeded 90 seconds: pid={process.pid}, alive={process.is_alive()}")
-        assert process.exitcode == 0
+        def start_worker():
+            worker = ctx.Process(
+                target=framework_worker_process,
+                args=(h.settings, h.prefix, h.binding, "none", None, "inspect_value", True, transport, url),
+            )
+            processes.append(worker)
+            worker.start()
+            return worker
 
+        async def join_worker(worker):
+            await asyncio.to_thread(worker.join, 90)
+            if worker.exitcode is None:
+                pytest.fail(f"Fresh ordinary recovery Worker exceeded 90 seconds: pid={worker.pid}, alive={worker.is_alive()}")
+            assert worker.exitcode == 0
+
+        await join_worker(start_worker())
         completed = await h.tasks.get(successor.id)
         assert completed.status == "completed" and completed.result_status == "completed"
+
+        # A duplicate stream delivery must only ACK the durable terminal task.
+        await queue.enqueue(outbox(h, successor.id)["payload"])
+        await join_worker(start_worker())
+        assert await h.tasks.get(successor.id) == completed
+
         assert await h.tasks.get(h.owner.id) == original_task
         assert [job.model_dump(mode="json") for job in await h.jobs.list_jobs(h.session_id)] == original_jobs
         assert h.effects == h.pending_original_effects
@@ -185,8 +197,9 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
         assert len([event for event in events if event.type == "runtime.turn_completed"
             and event.payload.get("turn_id") == h.binding.turn_id]) == 1
     finally:
-        if process is not None and process.is_alive():
-            process.terminate()
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
             await asyncio.to_thread(process.join, 10)
         await queue.close()
 

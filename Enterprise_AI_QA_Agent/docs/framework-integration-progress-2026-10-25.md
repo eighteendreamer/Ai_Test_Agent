@@ -40554,3 +40554,15 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | A2-2/A2-3/C；§10.1/H07/H11、§15 | §1084，承接§1075/§1079/§1081 | `framework_worker_diagnostics.framework_worker_process`和task-control fixture可重建原本地受控模型调用策略；`test_settled_ordinary_wait_recovers_in_a_fresh_worker`覆盖新message_recover的outbox/Redis/spawn Worker/唯一投影 | 新场1通过；目标旧Worker消费者3通过；pending recovery + task-control整组28通过、0 skip；P0精确审批Worker 1通过；Python compileall与限定diff check通过 | 普通待办其它等待/失败/并发claim，强杀和自然短lease窗口，预算/物理attempt与未知效果矩阵；其余A2/A3/B/C/D/E/F真实Runner/供应商/跨主机及发布门 | 本节与测试fixture提交，完整ID见Git历史 |
 
 整体goal保持active；该独立Worker正例不代表A2-2/A2-3、C或全系统完成。
+
+## 1085. v4 C、§10.1/H07/H11、§15：普通恢复 successor 的跨进程迟到重复投递 ACK-only（2026-12-08）
+
+承接§1084已验证的`message_recover`冷Worker闭环。本步沿同一普通待办样本，在第一独立Worker已完成恢复并ACK后，再将相同outbox payload作为迟到重复delivery投递到同一fixture stream，由第二个全新Worker进程领取；检查Task已终态时只ACK，不再次调用图/model/tool或重新写投影。
+
+测试实际执行两个独立spawn进程：第一个完成A/B原图恢复，第二个只消费终态Task的重复消息。精确目标 **1 passed／32.09s**；pending recovery与task-control两模块当前联合回归 **28 passed／75.69s，0 skip/failure/error/deselect**（真实PG/Redis、已配置RustFS、loopback受控模型）。严格断言在两个进程后successor仍等于第一次完成记录，原Task/所有ToolJob与A/B snapshot/messages未变化，模型总调用仍恰好2且全部结算，Redis侧工具副作用计数未创建，Turn完成事件仍仅1条。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；§10.1/H07/H11、§15；终态重复投递 | §1085，承接§1084 | `test_settled_ordinary_wait_recovers_in_a_fresh_worker`增加同outbox payload迟到重投/第二Worker ACK-only断言；无生产代码变更 | 两独立Worker目标1通过；pending recovery + task-control联合28通过、0 skip；compileall/diff check通过 | 并发同一未终态消息claim、执行中强杀/自然短lease、其它待办与未知效果；完整A2/A3/B/C/D/E/F、真实供应商/Runner/跨主机和F发布验收 | 本节与新增断言提交，完整ID见Git历史 |
+
+本节证明的是已完成message_recover successor的重投ACK-only。它不代表同时并发claim、执行中Worker强杀或整个C/A2完成；goal保持active。
