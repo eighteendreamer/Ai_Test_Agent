@@ -40673,3 +40673,13 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2/C §10.1/H11、§15 | §1091 | Runtime 绑定冻结事件规则，独立 Worker 强杀及仅收尾回归，v4 §10.1 同步 | 独立收尾 1 通过，跨层 121 通过，P0 指定样本 1 通过 | 未完成终态的图推进、未知效果、跨主机及完整发布门仍开放 | 本节与代码和测试同一提交，完整 ID 见 Git 历史 |
+
+## 1092. v4 P0／F、§8.3/H12/§14.1：当前终态修复制品及审批依赖复验（2026-12-08）
+
+复用 §1063 双环境独立安装入口。`Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_independent_install.py -x -q -rs --tb=short --basetemp=C:/qa-1092-install`，设置 `RUN_OFFLINE_RELEASE_INSTALL=1` 与 §1063 相同的 `QA_RELEASE_WHEELHOUSE`。**1 passed／502.43s**。两套全新环境各自对原锁离线验哈希安装，`pip check` 均通过。从 Git 归档并恢复两个真实源码版本，校验应用与 Worker 导入、能力及官方图合成回复。旧制品 `790f0e1422efe4ab44d1feff1264a765a93bfddb` SHA256 `cccea30311b469a404b317691696a02a351f73ccccb0ae31bf1852b0550a93df`。含 §1091 修复的 `790611304a0f0af7a2846c8461289f0fd55cdd7c` SHA256 `11e5977bff988a0749058150af6ad0791b5e9f17da0184d668d6257c542df65a`。两份 ZIP 哈希与清单一致，requirements.lock 仍为 `c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`。
+
+按 §1082 原命令与固定 Saver conformance 源目录复验同五模块，复用 bigdata-major PG/Redis。**137 passed／475.12s**，包括严格原生 messages、Delta 顺序及审批恢复矩阵。两组均无失败、skip 或 deselect。证据 `C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261208-step1092\` 下 `install.xml` SHA256 `460B74C5176472D93DBE45E7703362128F0599D1852443D5F0BEF2B01BEAF9A0`，`p0.xml` SHA256 `5F42FB847E47138119C57726512E300C3826B4B7352F350AB285D9F992CAD4E1`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3/H12，F §14.1 | §1092 | 复用固定 Saver 契约及双环境独立安装入口 | P0 137 通过，离线制品 1 通过 | 双制品实际领取与交接、备份恢复、F 切换回滚和 D/E 验收 | 本节独立提交，ID 见 Git 历史 |
