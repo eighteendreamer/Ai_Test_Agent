@@ -9,6 +9,7 @@ Neither material admits a successor or authorizes graph/tool execution.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from contextlib import nullcontext
 from datetime import datetime
 import logging
 from typing import Any, Literal
@@ -21,6 +22,7 @@ from src.runtime.framework_application_projection import _event_row_hash, _requi
 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.session import ExecutionEvent
+from src.schemas.runtime_binding import RuntimeCheckpointSource
 
 logger = logging.getLogger(__name__)
 
@@ -75,11 +77,21 @@ class RuntimeEventCompletion(BaseModel):
         return self
 
 
+class RuntimeInheritedPrefixReference(BaseModel):
+    """An immutable ancestor reference, never execution or replay authority."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source: RuntimeCheckpointSource
+    checkpoint_id: str = Field(min_length=1)
+    checkpoint_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    prefix_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class RuntimeCheckpointEventPrefix(BaseModel):
     """An atomic ACK-prefix binding, never a graph/application completion grant."""
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2]
+    schema_version: Literal[1, 2, 3]
     scope: Literal["checkpoint_graph_event_prefix_only"] = "checkpoint_graph_event_prefix_only"
     binding_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     graph_input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -94,12 +106,15 @@ class RuntimeCheckpointEventPrefix(BaseModel):
     events: list[RuntimeEventReference] = Field(min_length=1)
     prefix_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     root_model_budget_material: dict[str, Any] | None = None
+    inherited_prefix: RuntimeInheritedPrefixReference | None = None
 
     @model_serializer(mode="wrap")
     def preserve_legacy_prefix(self, handler):
         value = handler(self)
         if self.schema_version == 1:
             value.pop("root_model_budget_material", None)
+        if self.schema_version < 3:
+            value.pop("inherited_prefix", None)
         return value
 
     @model_validator(mode="before")
@@ -112,7 +127,9 @@ class RuntimeCheckpointEventPrefix(BaseModel):
     @model_validator(mode="after")
     def verify(self):
         if ((self.schema_version == 1 and self.root_model_budget_material is not None)
-            or (self.schema_version == 2 and self.root_model_budget_material is None)
+            or (self.schema_version in {2, 3} and self.root_model_budget_material is None)
+            or (self.schema_version < 3 and self.inherited_prefix is not None)
+            or (self.schema_version == 3 and self.inherited_prefix is None)
             or self.prefix_sha256 != approval_value_hash(self.model_dump(mode="json", exclude={"prefix_sha256"}))
             or self.returned_event_offset >= len(self.events)
             or len({item.event_id for item in self.events}) != len(self.events)
@@ -169,10 +186,10 @@ def _event_rows(cur, settings, session_id, ids, *, schema=""):
     return {row["id"]: dict(row) for row in cur.fetchall()}
 
 
-def _require_producer(cur, settings, binding, material, *, schema=""):
+def _producer_claim_sequence(cur, settings, binding, material, *, schema=""):
     # Use the already-persisted claim/attempt journal, not a hash as authority.
     # Current owner state may have moved on; original attempts remain facts.
-    cur.execute(f"SELECT event.id FROM {schema}{settings.database.postgres_agent_task_table} task "
+    cur.execute(f"SELECT event.event_sequence FROM {schema}{settings.database.postgres_agent_task_table} task "
         f"JOIN {schema}{settings.database.postgres_agent_attempt_table} attempt ON attempt.task_id=task.id "
         f"JOIN {schema}{settings.database.postgres_event_table} event ON event.session_id=task.session_id "
         "AND event.type='agent_task.claimed' AND event.payload->>'task_id'=task.id "
@@ -180,10 +197,112 @@ def _require_producer(cur, settings, binding, material, *, schema=""):
         "AND event.payload->'_harness_context'->>'attempt_id'=attempt.id "
         "AND event.payload->'_harness_context'->>'worker_id'=attempt.worker_id "
         "WHERE task.id=%s AND task.session_id=%s AND task.turn_id=%s AND task.runtime_binding=%s::jsonb "
-        "AND attempt.id=%s AND attempt.worker_id=%s AND event.event_sequence<%s",
+        "AND attempt.id=%s AND attempt.worker_id=%s",
         (binding.binding_id, str(material.owner_epoch), material.task_id, binding.session_id, binding.turn_id,
-            binding.model_dump_json(), material.attempt_id, material.worker_id, material.events[-1].event_sequence))
-    _require(len(cur.fetchall()) == 1, "Runtime event completion has no original bound producer claim")
+            binding.model_dump_json(), material.attempt_id, material.worker_id))
+    rows = cur.fetchall()
+    _require(len(rows) == 1, "Runtime event completion has no original bound producer claim")
+    return rows[0]["event_sequence"]
+
+
+def _require_producer(cur, settings, binding, material, *, schema="", inherited_checkpoints=()):
+    sequence = _producer_claim_sequence(cur, settings, binding, material, schema=schema)
+    if isinstance(material, RuntimeCheckpointEventPrefix) and material.schema_version == 3:
+        reference = _inherited_prefix_reference(cur, settings, binding, material, schema=schema,
+            inherited_checkpoints=inherited_checkpoints)
+        _require(material.inherited_prefix == reference,
+            "Inherited checkpoint prefix differs from its admitted ancestor")
+        _require(sequence > material.events[-1].event_sequence,
+            "Inherited checkpoint prefix is not a pre-claim event boundary")
+    else:
+        _require(sequence < material.events[-1].event_sequence,
+            "Runtime event completion has no original bound producer claim")
+
+
+def _read_ancestor_checkpoint(cur, settings, source, checkpoint_id):
+    """Use the same official source-only reader on the caller's transaction."""
+    from psycopg import sql
+    from psycopg.rows import dict_row
+    from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
+    from src.application.deep_agents.fenced_postgres_saver import BoundPostgresReader
+    from src.infrastructure.sqlalchemy_runtime import SQLAlchemyCursor
+
+    scope = cur.postgres_driver_connection() if isinstance(cur, SQLAlchemyCursor) else nullcontext(cur.connection)
+    with scope as connection, connection.cursor(row_factory=dict_row) as native_cur:
+        native_cur.execute("SELECT current_setting('search_path') AS path")
+        path = native_cur.fetchone()["path"]
+        native_cur.execute("SELECT set_config('search_path', %s, true)",
+            (sql.Identifier(settings.deep_agents.checkpoint_schema).as_string(connection),))
+        try:
+            reader = BoundPostgresReader(connection, source=source, serde=checkpoint_serializer())
+            return reader.get_tuple({"configurable": {
+                "thread_id": source.binding.thread_id, "checkpoint_id": checkpoint_id}}), reader.serde
+        finally:
+            native_cur.execute("SELECT set_config('search_path', %s, true)", (path,))
+
+
+def _inherited_prefix_reference(cur, settings, binding, material, *, schema="", inherited_checkpoints=()):
+    """Prove inherited ACKs through an admitted native recovery and its ancestor.
+
+    No upstream counterpart (checked: stage recovery links, native_pending,
+    checkpoint ACK prefixes, v4 §10.1): a successor may checkpoint before any
+    new callback. An earlier graph event is not evidence of its own claim;
+    retain that temporal rule for ordinary producers and prove this ancestry.
+    """
+    from src.application.deep_agents.native_pending import NativePendingProof
+    from src.application.deep_agents.native_terminal import _native_hash
+    from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
+
+    table = schema + message_stage_table(settings)
+    cur.execute("SELECT to_regclass(%s) AS relation", (table,))
+    _require(cur.fetchone()["relation"] is not None, "Inherited prefix has no recovery stage store")
+    cur.execute(f"SELECT record FROM {table} WHERE binding_id=%s FOR SHARE", (binding.binding_id,))
+    row = cur.fetchone()
+    _require(row is not None, "Inherited prefix has no original recovery stage")
+    stage = validate_message_stage(row["record"])
+    ancestors = {stage.task_id}
+    link = None
+    for candidate in stage.recoveries:
+        if candidate.task_id == material.task_id:
+            link = candidate
+            break
+        ancestors.add(candidate.task_id)
+    _require(stage.schema_version >= 51 and link is not None and link.resume_phase == "native_continuing"
+        and material.graph_input_sha256 == (stage.source_manifest or {}).get("graph_input_asset", {}).get("asset_sha256"),
+        "Inherited prefix has no compatible admitted native continuation")
+    references = [RuntimeEventReference.model_validate(item) for item in (link.native_event_references or [])]
+    _require(references == material.events,
+        "Inherited prefix differs from its admitted complete event references")
+    cur.execute(f"SELECT payload FROM {schema}{settings.database.postgres_event_table} "
+        "WHERE session_id=%s AND type='framework.message_recover_queued' "
+        "AND payload->>'task_id'=%s AND payload->>'predecessor_task_id'=%s AND payload->>'binding_id'=%s",
+        (binding.session_id, material.task_id, link.predecessor_task_id, binding.binding_id))
+    admissions = cur.fetchall()
+    _require(len(admissions) == 1 and admissions[0]["payload"].get("native_event_references_sha256")
+        == approval_value_hash(link.native_event_references),
+        "Inherited prefix has no matching original recovery admission audit")
+    proof = NativePendingProof.model_validate(link.native_pending_proof)
+    _require(proof.binding_fingerprint == binding.fingerprint and proof.thread_id == binding.thread_id
+        and proof.checkpoint_id != material.checkpoint_id and proof.checkpoint_id not in inherited_checkpoints,
+        "Inherited prefix ancestor identity is foreign or cyclic")
+    source = RuntimeCheckpointSource(binding=binding, task_id=material.task_id, attempt_id=material.attempt_id,
+        owner_epoch=material.owner_epoch, worker_id=material.worker_id)
+    checkpoint, serde = _read_ancestor_checkpoint(cur, settings, source, proof.checkpoint_id)
+    _require(checkpoint is not None and _native_hash(serde, checkpoint.checkpoint) == proof.checkpoint_sha256,
+        "Inherited prefix original checkpoint changed or is missing")
+    prefix = RuntimeCheckpointEventPrefix.model_validate(checkpoint.metadata.get(CHECKPOINT_PREFIX_KEY))
+    _require(prefix.task_id in ancestors and prefix.binding_fingerprint == binding.fingerprint
+        and prefix.checkpoint_id == proof.checkpoint_id and prefix.checkpoint_sha256 == proof.checkpoint_sha256
+        and prefix.checkpoint_timestamp == checkpoint.checkpoint["ts"]
+        and prefix.graph_input_sha256 == material.graph_input_sha256
+        and prefix.events == material.events[:len(prefix.events)]
+        and prefix.returned_event_offset == material.returned_event_offset,
+        "Inherited prefix does not preserve its exact original ACK boundary")
+    _require_producer(cur, settings, binding, prefix, schema=schema,
+        inherited_checkpoints=(*inherited_checkpoints, material.checkpoint_id))
+    return RuntimeInheritedPrefixReference(source=RuntimeCheckpointSource(binding=binding,
+        task_id=prefix.task_id, attempt_id=prefix.attempt_id, owner_epoch=prefix.owner_epoch, worker_id=prefix.worker_id),
+        checkpoint_id=prefix.checkpoint_id, checkpoint_sha256=prefix.checkpoint_sha256, prefix_sha256=prefix.prefix_sha256)
 
 
 def _event_references(cur, settings, binding, event_log, *, schema=""):
@@ -239,6 +358,14 @@ def checkpoint_event_prefix(cur, settings, owner, preparation, acknowledged, mod
     if model_budget_material is not None:
         value["root_model_budget_material"] = model_budget_material
     material = RuntimeCheckpointEventPrefix(**value, prefix_sha256=approval_value_hash(value))
+    sequence = _producer_claim_sequence(cur, settings, binding, material, schema="public.")
+    if sequence > material.events[-1].event_sequence:
+        reference = _inherited_prefix_reference(cur, settings, binding, material, schema="public.")
+        value.update(schema_version=3, inherited_prefix=reference.model_dump(mode="json"))
+        material = RuntimeCheckpointEventPrefix(**value, prefix_sha256=approval_value_hash(value))
+        logger.info("framework_checkpoint_prefix_inherited", extra={"binding_id": binding.binding_id,
+            "task_id": owner.task_id, "source_task_id": reference.source.task_id,
+            "checkpoint_id": material.checkpoint_id, "source_checkpoint_id": reference.checkpoint_id})
     _require_producer(cur, settings, binding, material, schema="public.")
     return material
 

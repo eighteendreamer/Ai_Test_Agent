@@ -317,6 +317,14 @@ def validate_message_stage(record):
                 or link.execution_sha256 != stage.execution_sha256
                 or pending_proof.execution_authority is not False or pending_proof.checkpoint_namespace != ""):
                 raise FrameworkMessageStageRecoveryRequired("Native continuation differs from its frozen pending stage")
+            if link.native_event_references is not None:
+                from src.runtime.framework_event_completion import RuntimeEventReference
+
+                references = [RuntimeEventReference.model_validate(item) for item in link.native_event_references]
+                if (stage.schema_version < 51 or not references
+                    or len({item.event_id for item in references}) != len(references)
+                    or any(a.event_sequence >= b.event_sequence for a, b in zip(references, references[1:]))):
+                    raise FrameworkMessageStageRecoveryRequired("Native continuation event inheritance is unsupported")
             raw_result = manifest.get(RESULT_KEY)
             if raw_result is not None:
                 try:
@@ -329,7 +337,7 @@ def validate_message_stage(record):
                     or result.source_sha256 != link.source_sha256
                     or result.execution_sha256 != link.execution_sha256):
                     raise FrameworkMessageStageRecoveryRequired("Native continuation result differs from its admitted predecessor")
-        elif (link.pending_sha256 is not None or link.pending_sha256_version is not None
+        elif (link.native_event_references is not None or link.pending_sha256 is not None or link.pending_sha256_version is not None
             or link.native_pending_proof is not None):
             raise FrameworkMessageStageRecoveryRequired("Non-native recovery cannot carry native pending authority")
         predecessor = link.task_id

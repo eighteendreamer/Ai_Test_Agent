@@ -111,7 +111,7 @@ def _verify_settled_model_originals(tasks, binding, task_id, before, native):
             "Settled model native head or pending writes changed")
         events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
         prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
-        _require(prefix.schema_version == 2 and prefix.root_model_budget_material is not None,
+        _require(prefix.schema_version in {2, 3} and prefix.root_model_budget_material is not None,
             "Settled model checkpoint has no original root budget")
         prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
         call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget)
@@ -287,7 +287,7 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
         "Ordinary pending model attempts are unresolved or already completed as a graph")
     prefix_events = read_checkpoint_event_prefix(cur, tasks._settings, source, original, native)
     prefix = RuntimeCheckpointEventPrefix.model_validate(native.checkpoint_event_prefix)
-    _require(prefix.schema_version == 2
+    _require(prefix.schema_version in {2, 3}
         and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
         "Ordinary pending checkpoint model settlement differs from its original ledger")
     outputs, artifacts_hash, external_objects_hash = read_projected_job_outputs(cur, tasks._settings, jobs,

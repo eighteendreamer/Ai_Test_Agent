@@ -162,6 +162,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             pending_sha256=pending_recovery_sha256(pending_read, version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION),
             pending_sha256_version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION,
             native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
+        proof["native_event_references"] = [item.model_dump(mode="json") for item in pending_read.event_references]
     if stage.phase == "submitted":
         if snapshot.calls:
             _reject("Submitted message has model execution facts")
@@ -402,6 +403,8 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         # wire form while comparing the other frozen recovery facts.
         proof["pending_sha256"] = link.pending_sha256
         proof["pending_sha256_version"] = link.pending_sha256_version
+        if link.native_event_references is None:
+            proof.pop("native_event_references", None)
     mismatches = [key for key, value in proof.items() if getattr(link, key) != value]
     if mismatches:
         logger.warning("framework_message_recovery_proof_drift", extra={
@@ -765,7 +768,7 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            required_version = (50 if proof["resume_phase"] == "native_continuing" else
+            required_version = (51 if proof["resume_phase"] == "native_continuing" else
                 34 if proof["resume_phase"] == "settlement_only" else
                 22 if proof["resume_phase"] == "settling" else
                 11 if proof["resume_phase"] == "finalizing" else
@@ -783,5 +786,7 @@ class FrameworkMessageRecovery:
             tasks._event(cur, created, "framework.message_recover_queued", {"origin_task_id": origin["id"],
                 "predecessor_task_id": task_id, "predecessor_attempt_id": predecessor["attempt_id"],
                 "binding_id": binding.binding_id, "resume_phase": proof["resume_phase"],
+                **({"native_event_references_sha256": approval_value_hash(proof["native_event_references"])}
+                    if "native_event_references" in proof else {}),
                 "result_reference": proof.get("result_reference")})
             return tasks._record(created)

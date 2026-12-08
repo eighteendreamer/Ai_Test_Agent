@@ -75,6 +75,17 @@ def test_pending_recovery_hash_versions_preserve_stage46_stage47_and_require_sta
     assert not pending_recovery_sha256_matches(read, link, stage_schema_version=47)
 
 
+def test_legacy_recovery_link_does_not_acquire_a_null_event_inheritance_field():
+    from datetime import datetime, timezone
+    from src.schemas.framework_message_stage import FrameworkMessageRecoveryLink
+
+    link = FrameworkMessageRecoveryLink(task_id="successor", predecessor_task_id="original",
+        predecessor_attempt_id="attempt", predecessor_owner_epoch=1, budget_sha256="a" * 64,
+        admitted_at=datetime(2026, 12, 9, tzinfo=timezone.utc))
+    assert "native_event_references" not in link.model_dump(mode="json")
+    assert FrameworkMessageRecoveryLink.model_validate_json(link.model_dump_json()) == link
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 async def test_settled_ordinary_wait_recovers_original_graph_and_all_application_material(ordinary_pending_message, caplog):
@@ -125,7 +136,10 @@ async def test_settled_ordinary_wait_recovers_original_graph_and_all_application
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 @pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
-async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending_message, root_budget_provider, tmp_path):
+@pytest.mark.parametrize("old_revision,old_stage", [("7cb233c994ed869fef0adfe23447fd2d79455e51", 49), ("24435b225", 50)])
+async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(
+    ordinary_pending_message, root_budget_provider, tmp_path, old_revision, old_stage,
+):
     from pathlib import Path
 
     from src.infrastructure.redis_task_queue import RedisTaskQueue
@@ -163,27 +177,27 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
         assert successor is not None and successor.operation == "message_recover"
         assert await h.outbox.relay_once(queue) == 1
         stage = h.pending_stages.get(h.owner.id, h.session_id)
-        assert stage.schema_version == 50
+        assert stage.schema_version == 51
         checkout = Path(__file__).resolve().parents[2]
-        release_store = tmp_path / "stage49-release"
+        release_store = tmp_path / f"stage{old_stage}-release"
         reference = await asyncio.to_thread(archive_release, checkout, release_store,
-            revision="7cb233c994ed869fef0adfe23447fd2d79455e51")
-        source = tmp_path / "stage49-source"
+            revision=old_revision)
+        source = tmp_path / f"stage{old_stage}-source"
         manifest = restore_release(release_store, reference, source)
         capabilities = manifest.environment["worker_capabilities"]
-        assert capabilities["message_stage_max_version"] == 49
+        assert capabilities["message_stage_max_version"] == old_stage
         assert capabilities["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
         before = database_state(h)
         entries = await h.redis.xrange(queue.stream)
         h.settings.deep_agents.enabled = True
         h.settings.deep_agents.checkpoint_enabled = True
         old = await run_worker(h, (release_store, {"old": (source, reference, manifest)}), "old",
-            consumer="stage49-reader", group=queue.group)
+            consumer=f"stage{old_stage}-reader", group=queue.group)
         assert old["processed"] == old["executions"] == 0 and old["seen"] == 1
         assert old["reasons"] == ["framework_message_stage_unavailable"]
         assert old["retry_count"] == 0 and old["message_id"] == entries[0][0]
         pending, = await queue.pending()
-        assert pending["message_id"] == old["message_id"] and pending["consumer"] == "stage49-reader"
+        assert pending["message_id"] == old["message_id"] and pending["consumer"] == f"stage{old_stage}-reader"
         assert database_state(h) == before
         assert await h.redis.xrange(queue.stream) == entries
         assert len(requests) == 1 and h.effects == h.pending_original_effects
@@ -351,7 +365,7 @@ async def test_native_pending_successor_lost_before_adoption_keeps_original_chec
     replacement = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
     assert replacement is not None and replacement.parent_task_id == lost.id
     stage = h.pending_stages.get(h.owner.id, h.session_id)
-    assert stage.schema_version == 50 and len(stage.recoveries) == 2
+    assert stage.schema_version == 51 and len(stage.recoveries) == 2
     assert stage.recoveries[0].native_pending_proof == stage.recoveries[1].native_pending_proof
     assert stage.recoveries[0].pending_sha256 == stage.recoveries[1].pending_sha256
     await run_delivery(h, replacement.id)
@@ -405,6 +419,120 @@ async def test_reclaimed_lost_delivery_and_new_native_successor_share_one_worker
                 process.terminate()
             await asyncio.to_thread(process.join, 10)
         await queue.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("changed", [None, "reference", "source", "admission", "claim", "ancestor", "proof", "stage", "boundary"])
+async def test_adopted_successor_checkpoints_the_exact_inherited_prefix_before_new_graph_events(ordinary_pending_message, changed):
+    from dataclasses import replace
+    import json
+    from langgraph.checkpoint.base import empty_checkpoint
+    from src.application.deep_agents.native_pending import collect_native_pending
+    from src.runtime.execution_context import framework_owner_scope, graph_event_scope
+    from src.runtime.framework_event_completion import CHECKPOINT_PREFIX_KEY, read_checkpoint_event_prefix
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired, message_stage_table
+    from src.runtime.session_event_sink import SessionEventSink
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+    from src.schemas.session import ExecutionEvent
+
+    h = ordinary_pending_message
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    original = await read_pending_message(h.tasks, h.binding, h.owner.id, native_reader=reader)
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+    claimed = await h.tasks.claim(successor.id, worker_id="prefix-adopter", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="prefix-adopter", fencing_token=4)
+    await h.pending_stages.resume_native_continuing(claimed.runtime_owner, modes=h.sessions._mode_registry.list())
+    sink = SessionEventSink(h.store, h.session_id, capacity=1, fence={}, runtime_owner=claimed.runtime_owner)
+    for event in original.event_log:
+        await sink.persist(ExecutionEvent(session_id=h.session_id, **event))
+    sink.bind_checkpoint_preparation(original.graph_input_asset, model_budget_source="ledger")
+    sink.bind_root_model_budget_material(original.checkpoint_event_prefix.root_model_budget_material)
+    before_events = await h.store.list_events(h.session_id)
+    before_budget = await h.calls.snapshot(h.binding)
+    with framework_owner_scope(claimed.runtime_owner), graph_event_scope(sink):
+        async with h.provider.open(owner=claimed.runtime_owner) as saver:
+            previous = await saver.aget_tuple(original.native_read.snapshot.config)
+            next_checkpoint = deepcopy(previous.checkpoint)
+            fresh = empty_checkpoint()
+            next_checkpoint.update(id=fresh["id"], ts=fresh["ts"])
+            saved = await saver.aput(previous.config, next_checkpoint, previous.metadata, {})
+            checked = await saver.aget_tuple(saved)
+            prefix = checked.metadata[CHECKPOINT_PREFIX_KEY]
+            assert prefix["schema_version"] == 3
+            assert prefix["task_id"] == claimed.id
+            assert prefix["events"] == [item.model_dump(mode="json") for item in original.event_references]
+            assert prefix["inherited_prefix"]["prefix_sha256"] == original.checkpoint_event_prefix.prefix_sha256
+            assert await saver.aget_tuple(previous.config) == previous
+    assert await h.store.list_events(h.session_id) == before_events
+    assert await h.calls.snapshot(h.binding) == before_budget
+    assert len(h.pending_requests) == 1 and h.effects == h.pending_original_effects
+    stage = h.pending_stages.get(h.owner.id, h.session_id)
+    assert stage.schema_version == 51
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True,
+            message_stage_max_version=50).require_message_stage_format(stage.model_dump(mode="json"))
+    source = RuntimeCheckpointSource.model_validate(claimed.runtime_owner.model_dump(exclude={"owner_token"}))
+    async with h.runtime._deep_agent_bound_runtime_adapter.open_native_reader(
+        original.graph_input_asset, source=source) as (graph, saver):
+        native = await collect_native_pending(graph, saver, saved)
+    def read(selected):
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            return read_checkpoint_event_prefix(cur, h.settings, source, original.graph_input_asset, selected)
+    assert read(native) == original.event_log
+    receipt = deepcopy(native.checkpoint_event_prefix)
+    if changed in {"reference", "source", "boundary"}:
+        if changed == "reference":
+            receipt["inherited_prefix"]["prefix_sha256"] = "f" * 64
+        elif changed == "source":
+            receipt["inherited_prefix"]["source"]["attempt_id"] = "foreign-original"
+        else:
+            receipt["events"][-1]["row_sha256"] = "f" * 64
+        receipt["prefix_sha256"] = approval_value_hash({key: value for key, value in receipt.items() if key != "prefix_sha256"})
+        native = replace(native, checkpoint_event_prefix=receipt)
+    elif changed is not None:
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            if changed == "admission":
+                cur.execute(f"UPDATE {h.settings.database.postgres_event_table} SET payload=jsonb_set("
+                    "payload,'{native_event_references_sha256}',%s::jsonb) WHERE session_id=%s "
+                    "AND type='framework.message_recover_queued' AND payload->>'task_id'=%s",
+                    (json.dumps("f" * 64), h.session_id, claimed.id))
+            elif changed == "claim":
+                cur.execute(f"DELETE FROM {h.settings.database.postgres_event_table} WHERE session_id=%s "
+                    "AND type='agent_task.claimed' AND payload->>'task_id'=%s", (h.session_id, h.owner.id))
+            elif changed == "ancestor":
+                cur.execute(f"DELETE FROM {h.settings.deep_agents.checkpoint_schema}.checkpoints "
+                    "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s",
+                    (h.binding.thread_id, h.binding.checkpoint_namespace, previous.checkpoint["id"]))
+            else:
+                raw = stage.model_dump(mode="json")
+                if changed == "proof":
+                    raw["recoveries"][-1]["native_pending_proof"]["checkpoint_sha256"] = "f" * 64
+                else:
+                    raw["schema_version"] = 50
+                cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=%s::jsonb WHERE binding_id=%s",
+                    (json.dumps(raw), h.binding.binding_id))
+            assert cur.rowcount == 1
+    if changed is not None:
+        after_mutation = await h.store.list_events(h.session_id)
+        with pytest.raises((FrameworkMessageStageRecoveryRequired, ValueError)):
+            read(native)
+        assert await h.store.list_events(h.session_id) == after_mutation
+    if changed == "claim":
+        from src.runtime.postgres_framework_model_calls import FrameworkModelRecoveryRequired
+
+        with pytest.raises(FrameworkModelRecoveryRequired, match="owner_claim_missing"):
+            await h.calls.snapshot(h.binding)
+    else:
+        assert await h.calls.snapshot(h.binding) == before_budget
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        cur.execute(f"SELECT record FROM {h.calls.calls_table} WHERE binding_id=%s", (h.binding.binding_id,))
+        assert {row["record"]["intent"]["attempt_id"]: row["record"] for row in cur.fetchall()} == {
+            call.intent.attempt_id: call.model_dump(mode="json") for call in before_budget.calls}
+    async with h.provider.open(source=source) as saver:
+        assert await saver.aget_tuple(saved) == checked
 
 
 @pytest.mark.asyncio
@@ -465,6 +593,8 @@ async def test_adopted_native_pending_drift_never_reuses_old_checkpoint(ordinary
                 raw["owner_attempt_id"] = "foreign-attempt"
             else:
                 raw["schema_version"] = 49
+                for link in raw["recoveries"]:
+                    link.pop("native_event_references", None)
             cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=%s::jsonb WHERE task_id=%s",
                 (json.dumps(raw), h.owner.id))
         else:

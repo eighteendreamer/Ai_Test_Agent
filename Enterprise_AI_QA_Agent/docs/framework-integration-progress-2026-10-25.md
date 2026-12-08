@@ -41037,3 +41037,25 @@ TDD 历史保留：`red.xml` **1 failed、58 deselected／24.41秒**，目标缺
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1 | §1118 | 在§1117基础试验后继model恢复；试验源码已撤回 | 4次真实失败分别保留，未宣称续跑完成 | 持久谱系验证继承ACK prefix后接齐后继准入；其余v4门保持开放 | 本节独立证据提交，ID见Git历史 |
+
+## 1119. v4 C §9.2/§10.1：后继尚无新图事件时保留原生产者的继承前缀（2026-12-09）
+
+承接§1118的原失败，先单独修复正常续跑与恢复共用的事件证明契约。参考位置→问题→采用：`_require_producer`的原claim/attempt journal与事件sequence规则→后继尚无新callback就需要写checkpoint，继承事件均早于新claim→保留普通生产者的原先claim后事件规则，新增明确版本化的继承证明；`FrameworkMessageRecoveryLink`、原pending完整事件引用与既有outbox/queued审计→不能凭checkpoint metadata自选原生产者→在原准入事务冻结完整已确认引用，queued审计保存摘要；`BoundPostgresReader`与原事务内SDK读取→不复制checkpoint格式或自行重放Delta→在同一事务借用原source-only reader读取祖先检查点、核对原哈希和原claim。
+
+根因不是缺少新事件，而是把图事件顺序当作所有后继生产者唯一的证明。新prefix v3显式引用原source/checkpoint/prefix digest；写入及只读重验共用一条规则，要求精确恢复link、完整引用与queued审计摘要、祖先checkpoint/原claim、原GraphInput及当前生产者原claim均可核实。工具尾部ACK纳入完整签发引用，原checkpoint事件仍必须是其未变前缀。递归祖先引用拒绝循环。新签发使用Stage51，max50 Worker在claim前延后；历史prefix v1/v2和没有新字段的link序列化保持原样，不回填历史材料。普通pending reader同步识别prefix v3，模型待办准入仍未开启。本步未改完整messages或租约/时间断言，不新增调度层、外部调用或依赖。
+
+真实TDD过程与失败保留，固定Python，真实PG/Redis、官方图与Saver、自有fixture数据、本机HTTP供应商替身：
+
+- `tests/test_framework_message_pending_recovery.py -k adopted_successor_checkpoints -q -rs --tb=short --basetemp=C:/qa-1120-red`：**1 failed、29 deselected／13.12秒**，命中原 `Runtime event completion has no original bound producer claim`。
+- `inherited.xml`：**1 failed、29 deselected／11.73秒**。初版仅比较祖先checkpoint引用，遗漏已结算工具尾部ACK；改为上述准入时冻结完整引用，不删尾部、不补造callback。
+- `admission.xml`：**1 passed、29 deselected／11.77秒**，无新事件/模型调用下官方checkpoint写入通过。
+- `contracts.xml`：**8 passed、1 failed、29 deselected／30.74秒**。负例删除原claim后，测试仍要求模型账本可用，原账本正确报`owner_claim_missing`；修正测试为预期拒绝，再用原始行逐字段比较不变，未修改账本校验。
+- `tests/test_framework_event_completion.py tests/test_framework_message_pending_recovery.py tests/test_framework_message_pending_reader.py tests/test_framework_harness_settings.py tests/test_framework_model_reader_admission.py tests/test_framework_live_event_persistence.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry' -q -rs --tb=short --basetemp=C:/qa-1120-regression`：**200 passed、1 failed、2 deselected／285.69秒，0 skip**。失败为原old_format夹具降至Stage49时仍保留新Stage51引用字段，提前格式拒绝；修正夹具只移除该历史格式本来没有的字段，保留其后“已接管旧格式不得借旧checkpoint续跑”的全部断言。两项自然租约仍因共享时钟故障明确保留未验，不能算通过。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1120/`。red.xml SHA256 `7BED37239A8DBD0326E1279F58B88DB705F6F66890F307DA6709D2335A1E9F06`；inherited.xml `6391B47B83BA6B0DE4C872A0CAB76D977463C381ABC02E63522ADB901C322EEF`；admission.xml `3DB822564F14CBE1AA33D478F90C5D2BC1E4EA2BD9B1BCACA30F9178ECE315FD`；contracts.xml `765D1D44FD8E7500C42E8A44FB1B4CF5A6B65073C49004F9E85AFC326DC9943D`；regression.xml `BC457912439518B8A9BC1151C4B33372A75965988DA70C267EED0B8B060A0023`。
+
+最后运行 `tests/test_framework_message_pending_recovery.py tests/test_framework_message_stages.py -k 'adopted_successor_checkpoints or (adopted_native_pending_drift and old_format) or legacy_recovery_link or (settled_ordinary_wait_recovers_in_a_fresh_worker and 24435b225) or test_framework_message_stages' -q -rs --tb=short --basetemp=C:/qa-1120-final`，**27 passed、28 deselected／96.33秒，0 skip**。包括9项继承写入/只读/漂移验证、修正历史格式的拒绝负例、原阶段模块，以及真实归档Stage50制品在独立Worker中对Stage51零领取、零执行，原数据库/队列不变后交给当前冷Worker完成。旧Stage49制品及其独立Worker已在前述回归通过；新增测试没有覆盖或代替原证据。final.xml SHA256 `EE450166E7C62B87C1B15904A9CE5CE94F6FDE667B8B0761665EE178C20A62FC`。源码AST、跨层引用与限定diff检查通过；未配置额外lint，不宣称全项目测试通过。全部服务复用bigdata-major，未拉镜像、改共享时钟或重启共享PG，未真实供应商调用或开启生产路由。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §9.2/§10.1 | §1119 | prefix v3继承证明、Stage51签发/兼容拒绝、统一写读生产者验证 | 红测复现；跨模块200通过/1旧fixture失败/2自然场筛除；修正fixture及新增兼容/阶段27通过 | 模型待办后继准入与零重发续图仍待接齐；稳定计时、供应商、跨主机和正式切换回滚开放 | 本节与源码/测试同一提交，ID见Git历史 |
