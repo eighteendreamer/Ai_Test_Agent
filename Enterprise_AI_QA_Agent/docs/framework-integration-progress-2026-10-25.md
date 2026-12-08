@@ -40869,3 +40869,13 @@ JUnit 根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-s
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1–14.3 | §1107 | 原独立制品安装与清单模块 | 51 通过，原锁校验，当前制品哈希已取得 | 跨主机与正式切换回滚 | 本节独立提交，ID 见 Git 历史 |
+
+## 1108. v4 F §14.3/H12：修复版四存储恢复和原审批结算（2026-12-08）
+
+基于 §1107 已核验的运行时源码 `bb2644b1a`，复用 §1093 的真实四存储备份恢复入口。现有 bigdata-major 提供 PostgreSQL、MySQL、Redis 和 RustFS，夹具使用自有测试资源，Redis 使用回环 DB11。服务开关及容器内备份客户端按 §1031 设置。从 `Agent_Server` 运行 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_backup_restore_live.py -x -q -rs --tb=short --basetemp=C:/qa-1108-restore`，**1 passed／50.04 秒，0 skip 或 deselect**。验证独立恢复 CLI、冲突拒绝、原检查点和未确认投递恢复、原待审批任务结算与重复投递。恢复后的模型和工具使用受控夹具。
+
+JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1108/restore.xml` SHA256 `C353DCCD9BCA886076B9A992650C15E643195BA3001954C14AF906EA3FCFFEA9`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.3/H12 | §1108 | 原四存储集成测试 | 1 通过，恢复后结算原审批 | 跨主机环境、正式切换与回滚 | 本节独立提交，ID 见 Git 历史 |
