@@ -40741,3 +40741,23 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.2／§15 | §1097 | 复用现有回滚矩阵，源码与夹具均未改 | 新增七参数通过，§1096 另有一参数证据 | 跨主机恢复、正式切换回滚和 D/E 发布门待验 | 本节证据独立提交，ID 见 Git 历史 |
+
+## 1098. v4 C/E3、§12–13、H07：复跑双引擎矩阵并复现两种共享时钟故障（2026-12-08）
+
+承接 §1056、§1097，基线 `c9be408ed`。复用原正式矩阵和已缓存 Chromium／Firefox，保留 2 秒租约、真实 PG19／Redis／RustFS、合成本机模型和 `/reviewed` 回环页面。使用测试夹具独有的表、桶和键前缀。Redis DB12 执行前为空。宿主 Redis 报告 8.12.0，已加载 `search` 21020。bigdata-major 的 `QA_Agent` 只读查询实装 pgvector 为 0.8.7，本轮浏览器矩阵不验收 0.8.6。
+
+在 `Agent_Server` 将 `RUN_LIVE_BROWSER_TESTS`、`RUN_LIVE_PLAN_RUN_CREATION`、`RUN_LIVE_POSTGRES_TESTS`、`RUN_LIVE_REDIS_TESTS`、`RUN_LIVE_MYSQL_TESTS`、`RUN_LIVE_RUSTFS_TESTS` 设为 `1`。PG 用宿主 `127.0.0.1:5432/QA_Agent`，`DATABASE__REDIS_URL` 与 `QA_ISOLATED_RUNTIME_REDIS_URL` 用 `redis://127.0.0.1:6379/12`。
+
+```powershell
+& E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_compatibility_browser_controlled_case.py::test_reviewed_cross_engine_matrix_keeps_all_cells_in_the_formal_result -v -rs --tb=short --basetemp=C:/qa-1098-browser --junitxml="$evidence/browser-matrix.xml"
+```
+
+真实结果 **4 passed、4 failed／447.79 秒，0 skip、0 deselect，1 条既有 Starlette 警告**。Anthropic Messages 两场均通过，Chat Completions 和 Responses 的异常页面场通过。Responses 正常场、Gemini 正常场各少一个页面请求，同时记录 `resource_lease_renew_lost`。Chat Completions 正常场、Gemini 异常场在原审批停车时拒绝 Worker 原始活动时间倒序。审批 reader 已按持久 `event_sequence` 读取，时间正序仍用于验证计费区间。保留该校验和原失败，不对原始时间排序或钳制。
+
+并行 125 秒 Redis `TIME` 共 1532 条样本，最大差异为宿主经过 0.081772 秒而 Redis 前进 11.582568 秒。矩阵结束后另用同一 PG 连接只读执行 `SELECT extract(epoch FROM clock_timestamp())::double precision AS epoch`，每次与 Redis `TIME` 和宿主 `perf_counter`／`time` 共同取样，37 秒共 509 条。两服务同步后跳约 10.186 和 10.447 秒、前跳约 11.534 和 11.492 秒，对应宿主均经过约 0.072–0.073 秒。前跳足以令 2 秒租约提前过期，后跳足以让按序写入的活动时间倒序。该独立样本未定位调时进程，也未逐一关联矩阵四条失败的确切跳变时点。继续使用现有服务，本轮未改源码、阈值、时钟、共享服务配置或容器镜像，无外部模型调用。
+
+证据根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1098/`。`browser-matrix.xml` SHA256 `76EDE9A5E5BAB7421DE92E5C65B71FEBF306D31D1471BC9E1BDD79E830D6CB3C`，`redis-time.jsonl` SHA256 `5C3D278AD4EC712BB05D97DB75802BD624EA23A82EF10D1551359D36088E8C45`，`pg-redis-time.jsonl` SHA256 `7CA1D36D68FE4EB4B27148F68A3B3EB43377B9554CAEF53F018767340D0B0B75`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E3 §12–13、H07 | §1098 | 复用原八项正式矩阵及只读时钟采样 | 4 通过、4 失败。PG 和 Redis 同步跳变 | 宿主／WSL 调时来源及稳定计时条件，原矩阵重验，真实供应商质量门、跨主机恢复及正式切换 | 本节证据独立提交，ID 见 Git 历史 |
