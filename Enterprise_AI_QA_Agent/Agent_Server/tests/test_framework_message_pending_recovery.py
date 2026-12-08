@@ -895,7 +895,7 @@ def ordinary_followup_tool_provider(monkeypatch):
 @pytest.mark.parametrize("root_budget_provider,mode", [*((transport, "continue") for transport in TRANSPORTS),
     *((transport, "unsaved") for transport in TRANSPORTS),
     *(("openai_chat_completions", mode) for mode in (
-        "unsaved-old-reader", "unattached-upload", "reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
+        "unsaved-old-reader", "unsaved-attached", "unattached-upload", "reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
 ], indirect=["root_budget_provider"])
 async def test_killed_worker_unsent_model_reservation_continues_without_a_second_slot(
     ordinary_pending_message, root_budget_provider, caplog, mode, tmp_path,
@@ -1004,7 +1004,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             resumed = await h.tasks.ensure_framework_message_recovery(failed.id, native_reader=reader)
             assert resumed is not None and await h.tasks.get(failed.id) == failed
         assert await h.outbox.relay_once(queue) == 1
-        if mode == "transferred":
+        if mode in {"transferred", "unsaved-attached"}:
             worker.close()
             worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
                 args=(h.settings, h.prefix, h.binding, "before_model_send", "settled-model-continue",
@@ -1014,6 +1014,8 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             transferred = await h.calls.snapshot(h.binding)
             transferred_call, = [call for call in transferred.calls if call.intent.attempt_id == ready.intent.attempt_id]
             assert transferred_call.phase == "ready" and len(transferred_call.reservation_transfers) == 1
+            assert transferred_call.request is not None
+            assert transferred_call.request.sha256 == ready.intent.request_sha256
             assert len(requests) == 1 and transferred.reserved_calls == before.reserved_calls
             transfer_owner = await h.tasks.get(resumed.id)
             worker.terminate()
@@ -1026,11 +1028,32 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
                 material = {field.name: slot.get(field.name) for field in fields(ResourceLease)}
                 material["lease_expire_at"] = datetime.fromtimestamp(slot["lease_expire_at_ms"] / 1000, timezone.utc)
                 assert await h.resources.retire(ResourceLease(**material))
+            if mode == "unsaved-attached":
+                upload, = await h.calls.evidence_uploads(h.binding, attempt_id=ready.intent.attempt_id)
+                assert upload.target == transferred_call.request
+                assert upload.origin == transferred_call.reservation_transfers[0].successor
+                with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                    cur.execute(f"DELETE FROM {h.calls.uploads_table} WHERE binding_id=%s AND upload_id=%s",
+                        (h.binding.binding_id, upload.upload_id))
+                    assert cur.rowcount == 1
+                try:
+                    assert await h.tasks.ensure_framework_message_recovery(transferred_lost.id, native_reader=reader) is None
+                    assert await h.calls.snapshot(h.binding) == transferred and len(requests) == 1
+                    assert await h.outbox.relay_once(queue) == 0
+                finally:
+                    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                        cur.execute(f"INSERT INTO {h.calls.uploads_table}(binding_id,attempt_id,upload_id,record) "
+                            "VALUES (%s,%s,%s,%s::jsonb)", (h.binding.binding_id, ready.intent.attempt_id,
+                                upload.upload_id, upload.model_dump_json()))
             resumed = await h.tasks.ensure_framework_message_recovery(transferred_lost.id, native_reader=reader)
             rejection = next((record for record in reversed(caplog.records)
                 if record.getMessage() == "framework_message_recovery_not_admitted"), None)
             assert resumed is not None, ("A transferred but unsent reservation needs an exact second successor; "
                 f"reason={getattr(rejection, 'reason', None)!r}")
+            assert await h.tasks.get(transferred_lost.id) == transferred_lost
+            if mode == "unsaved-attached":
+                advanced = h.pending_stages.get(h.owner.id, h.session_id)
+                assert advanced.schema_version == 55 and advanced.recoveries[-1].pending_sha256_version == 5
             assert await h.outbox.relay_once(queue) == 1
         if mode in {"old-reader", "unsaved-old-reader"}:
             from pathlib import Path
@@ -1075,7 +1098,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             assert saved.request.sha256 == ready.intent.request_sha256
         else:
             assert saved.request == ready.request
-        expected_transfers = 2 if mode == "transferred" else 1
+        expected_transfers = 2 if mode in {"transferred", "unsaved-attached"} else 1
         assert saved.phase == "completed" and saved.owner_task_id == resumed.id
         assert len(saved.reservation_transfers) == expected_transfers
         assert saved.reservation_transfers[0].predecessor.owner_attempt_id == running.attempt_id

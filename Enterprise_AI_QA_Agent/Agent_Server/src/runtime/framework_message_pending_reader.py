@@ -35,7 +35,7 @@ from src.runtime.postgres_runtime_owner import configure_runtime_owner_transacti
 from src.schemas.framework_approval import framework_tool_call_id, approval_value_hash
 from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
 from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
-from src.schemas.framework_model_call import FrameworkModelCallRecord
+from src.schemas.framework_model_call import FrameworkModelCallRecord, FrameworkModelEvidenceUpload
 from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 from src.schemas.tool_job import ToolJobRecord
@@ -129,16 +129,28 @@ def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, nati
         "Settled model checkpoint has no original root budget")
     prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
     call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget, allow_ready=True)
-    if call.request is None:
+    request_upload = None
+    if call.phase == "ready":
         from src.runtime.postgres_framework_model_calls import (
             FrameworkModelRecoveryRequired, PostgresFrameworkModelCalls,
         )
 
+        ledger = PostgresFrameworkModelCalls(tasks._settings)
         try:
-            PostgresFrameworkModelCalls(tasks._settings)._require_request_upload_binding(cur, call)
+            ledger._require_request_upload_binding(cur, call)
         except FrameworkModelRecoveryRequired as exc:
             raise FrameworkMessageStageRecoveryRequired(
                 "Unattached model request upload requires reconciliation") from exc
+        if call.request is not None and call.reservation_transfers:
+            cur.execute(f"SELECT upload_id, record FROM {ledger.uploads_table} WHERE binding_id=%s "
+                "AND attempt_id=%s AND record->>'stage'='request'", (call.binding_id, call.intent.attempt_id))
+            rows = cur.fetchall()
+            if len(rows) == 1:
+                row = rows[0]
+                upload = ledger._decode_evidence_upload(row["record"], binding=binding, call=call,
+                    attempt_id=call.intent.attempt_id, upload_id=row["upload_id"])
+                if upload.target == call.request:
+                    request_upload = upload
     _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
         "Settled model checkpoint still has an unsettled tool effect")
     outputs, artifacts_hash, objects_hash = read_projected_job_outputs(cur, tasks._settings, jobs,
@@ -154,7 +166,7 @@ def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, nati
         "Settled model checkpoint has an uncheckpointed graph event tail")
     materials = read_unapproved_tool_materials(original, binding, native.snapshot.values.get("messages", []),
         jobs, event_log=events, projected_outputs=outputs)
-    return call, prefix, events, tuple(materials), outputs, artifacts_hash, objects_hash
+    return call, prefix, events, tuple(materials), outputs, artifacts_hash, objects_hash, request_upload
 
 
 async def read_settled_model_pending(tasks, binding, task_id, *, native_reader):
@@ -217,6 +229,7 @@ class FrameworkMessagePendingRead:
     originals: tuple = field(repr=False)
     completed_model_call: FrameworkModelCallRecord | None = None
     ready_model_call: FrameworkModelCallRecord | None = None
+    ready_request_upload: FrameworkModelEvidenceUpload | None = None
     completed_model_response: ModelResponse | None = field(default=None, repr=False)
     execution_authority: Literal[False] = False
 
@@ -300,14 +313,14 @@ def _pending_originals(tasks, binding, task_id, *, allow_recovery_predecessor=Fa
 def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_recovery_predecessor=False,
                         verify_external_objects=False):
     if native.snapshot.next == ("model",):
-        call, prefix, events, materials, outputs, artifacts_hash, objects_hash = _assemble_settled_model_originals(
+        call, prefix, events, materials, outputs, artifacts_hash, objects_hash, request_upload = _assemble_settled_model_originals(
             cur, tasks, binding, task_id, before, native,
             allow_recovery_predecessor=allow_recovery_predecessor)
         original, source, _, jobs, model_hash, tool_hash = before[:6]
         return FrameworkMessagePendingRead(original, source, native, prefix, events, tuple(prefix.events), tuple(jobs),
             materials, outputs, model_hash, tool_hash, artifacts_hash, objects_hash, before,
             completed_model_call=call if call.phase == "completed" else None,
-            ready_model_call=call if call.phase == "ready" else None)
+            ready_model_call=call if call.phase == "ready" else None, ready_request_upload=request_upload)
     current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor)
     _require(current == before, "Ordinary pending original materials changed during native read")
@@ -406,11 +419,21 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
     if link.pending_sha256_version in {5, 6}:
         version = link.pending_sha256_version
-        if (stage_schema_version < 49 + version or pending_recovery_digest_version(read) != version
-            or read.source != link.pending_source):
+        if stage_schema_version < 49 + version or read.ready_model_call is None or read.source != link.pending_source:
             return False
         call = read.ready_model_call
         transfers = call.reservation_transfers
+        attachment_transfer = None
+        if pending_recovery_digest_version(read) != version:
+            # The upload journal identifies which transfer owner bound the
+            # request. Only prefixes before that attachment can match v6.
+            upload = read.ready_request_upload
+            if version != 6 or call.request is None or upload is None:
+                return False
+            attachment_transfer = next((index for index, transfer in enumerate(transfers)
+                if transfer.successor == upload.origin), None)
+            if attachment_transfer is None:
+                return False
         if transfers and (transfers[0].predecessor.owner_task_id, transfers[0].predecessor.owner_attempt_id,
             transfers[0].predecessor.owner_epoch) != (read.source.task_id, read.source.attempt_id, read.source.owner_epoch):
             return False
@@ -420,6 +443,8 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
         budget = read.originals[-1]
         matches = 0
         for count in range(len(transfers) + 1):
+            if attachment_transfer is not None and count > attachment_transfer:
+                break
             kept_transfers = transfers[:count]
             target_owner = kept_transfers[-1].successor if kept_transfers else (
                 transfers[0].predecessor if transfers else None)
@@ -429,6 +454,8 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
                 "owner_epoch": target_owner.owner_epoch,
                 "observer_token_sha256": target_owner.observer_token_sha256,
                 "reservation_transfers": kept_transfers})
+            if attachment_transfer is not None:
+                base = base.model_copy(update={"request": None})
             if count < len(transfers):
                 encoded = json.dumps(base.model_dump(mode="json"), sort_keys=True,
                     ensure_ascii=False, separators=(",", ":"), allow_nan=False)

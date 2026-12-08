@@ -41189,3 +41189,17 @@ TDD红测：`tests/test_framework_message_pending_recovery.py -k 'killed_worker_
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1125 | Stage55 请求 SHA、上传日志门、共用模型发送链和旧 Worker 兼容 | 红测保留，最终 174 通过、58 筛除 | Stage55 写入新材料后的再次失租、无预留的模型边界、summary／子图、自然租约及原完整发布门 | 本节与源码同一提交，ID 见 Git 历史 |
+
+## 1126. v4 C §6.2/§10.1：Stage55 请求绑定后再次强杀并续接（2026-12-09）
+
+续接 `cfd1ec4a3`。真实 Worker 接管 Stage55 预留，保存并绑定原请求，在 `start` 前停车强杀。旧第 6 版证明冻结的是未绑定账本，当前已绑定账本不能直接与之匹配。共用 pending 读者沿原模型上传日志的解码规则核对唯一请求对象和上传者，再用原预算转移链中的 predecessor 摘要验证绑定前的记录。只有得到原第 6 版摘要的唯一匹配才签发后继。后继使用第 5 版摘要冻结已绑定的对象，阶段保持 Stage55，沿原 `transfer_ready` 和 `start` 发送一次。上传日志缺失时拒绝准入，已有未绑定上传日志仍需对账。
+
+在 `Agent_Server` 使用固定 Agent Python 及原 bigdata-major 服务，真实 PostgreSQL、Redis DB12、RustFS、固定官方图 SDK、独立 spawn Worker 和本机 HTTP 供应商替身。`tests/test_framework_message_pending_recovery.py -k unsaved-attached -q --tb=short` 红测 1 失败、73 筛除，30.22 秒，拒绝原因是原 pending 证明漂移。同选择器修复后 1 通过、73 筛除，41.65 秒。扩展隔离 fixture，暂时移除并在 finally 恢复该次上传的一条日志，验证缺证据时账本、请求计数和 outbox 不变。最终执行 `tests/test_framework_message_pending_recovery.py tests/test_framework_model_uploads.py tests/test_framework_model_reservation_transfer.py -k 'killed_worker_unsent_model_reservation or test_framework_model_uploads or test_framework_model_reservation_transfer' -q -rs --tb=short --basetemp=C:/qa-1127-final`，81 通过、58 筛除，450.53 秒。保留原调用意图、请求 SHA、两预算槽、完整原生消息、工具任务、失败任务终态及终态重投断言。未运行自然租约与全系统矩阵。
+
+补正 §1124 失败用例身份，原 `regression.xml` 中唯一失败为 `test_recovery_worker_new_settled_tools_checkpoint_gets_an_exact_successor[openai_chat_completions-reclaim-archived_reader]`，属于已执行的 reclaim 场。原 `settled_at` 早于 `observed_at` 的错误和证据保留，本步未运行该用例。
+
+证据目录 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1127/`。SHA256：red.xml `36AB2D72DDB24080E36394C5D3BB425835402328D87A072D73F2EAD9211FD9A5`，target.xml `2BCC0B42CE8B81AD161A68F83FF307F91FED91FB6B9ACC6227E8D025C38868EF`，final.xml `BDF8923940ECF45830F64CCD2945FA98265FF30EF401DF60ED3835A4ED0A3FB9`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1126 | 共用读者核对上传日志和转移前缀，验证第 6 版向第 5 版推进 | 红测保留，81 通过、58 筛除 | 未绑定上传对账、无模型预留的安全边界、summary／子图、自然租约与完整 v4 发布门 | 本节与源码同一提交，ID 见 Git 历史 |
