@@ -40819,3 +40819,7 @@ JUnit 根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-s
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/H11 | §1102 | `test_framework_message_pending_recovery.py` 原调用在途强杀回归 | 目标 1 通过，选定恢复回归 8 通过、19 筛除 | 其它图内推进位置、自然短租约与浏览器矩阵、供应商和跨主机发布门 | 本节与测试同一提交，ID 见 Git 历史 |
+
+### §1102 后续跨层复验
+
+基线 `c6cf44f36`。沿用 §1102 固定 Python、Redis DB11 和三项真实服务开关，实际命令为 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_framework_message_pending_recovery.py tests/test_framework_task_control.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry' -q -rs --tb=short --basetemp=C:/qa-1103-recovery`，**43 passed、2 deselected／215.43 秒，0 skip**。两个筛除项是自然失租原参数场，浏览器矩阵未运行。本次为普通恢复及任务控制回归，无产品源码变更或真实供应商调用。证据 JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1103/recovery.xml` SHA256 `B27F2D616715FC8EB09DE21540736490ED231A9EE0CEAE9506DD76F8A8F85473`。
