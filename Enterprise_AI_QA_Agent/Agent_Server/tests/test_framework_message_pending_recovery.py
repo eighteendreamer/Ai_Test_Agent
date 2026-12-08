@@ -961,6 +961,38 @@ async def test_pending_recovery_admission_rejects_artifact_drift_before_successo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_pending_recovery_rejects_external_object_proof_drift_during_admission(
+    ordinary_pending_message, monkeypatch, caplog,
+):
+    from dataclasses import replace
+
+    from src.runtime import framework_message_pending_reader
+
+    h = ordinary_pending_message
+    read_original = framework_message_pending_reader.read_pending_message
+    caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
+
+    async def read_with_different_object_proof(*args, **kwargs):
+        original = await read_original(*args, **kwargs)
+        # Isolate the admission comparison from the separate byte verifier.
+        assert original.tool_external_objects_sha256 != "0" * 64
+        return replace(original, tool_external_objects_sha256="0" * 64)
+
+    monkeypatch.setattr(framework_message_pending_reader, "read_pending_message",
+        read_with_different_object_proof)
+    stage = h.pending_stages.get(h.owner.id, h.session_id)
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    assert await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader) is None
+    assert any(getattr(record, "reason", None) == "Ordinary pending source changed before recovery admission"
+        for record in caplog.records)
+    assert await h.tasks.get(h.owner.id) == h.expired
+    assert h.pending_stages.get(h.owner.id, h.session_id) == stage
+    assert not [task for task in await h.tasks.list_session(h.session_id) if task.operation == "message_recover"]
+    assert len(h.pending_requests) == 1 and h.effects == h.pending_original_effects
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 @pytest.mark.parametrize("ordinary_pending_message", ["rustfs_artifact"], indirect=True)
 async def test_pending_recovery_admission_rejects_rustfs_artifact_byte_drift(ordinary_pending_message, monkeypatch):
     h = ordinary_pending_message

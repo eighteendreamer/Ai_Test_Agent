@@ -196,7 +196,10 @@ def _pending_recovery_sha256(read, *, schema_version, include_artifact_digest, i
     return approval_value_hash(value)
 
 
-def pending_recovery_sha256(read, *, version=2):
+CURRENT_PENDING_RECOVERY_DIGEST_VERSION = 3
+
+
+def pending_recovery_sha256(read, *, version):
     """Digest each pending-material contract under its explicit format version."""
     if type(version) is not int or version not in {1, 2, 3}:
         raise ValueError("Unsupported ordinary pending digest version")
@@ -212,8 +215,8 @@ def _legacy_stage46_artifact_digest(read):
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
     if stage_schema_version >= 48:
-        return (link.pending_sha256_version == 3
-            and pending_recovery_sha256(read, version=3) == link.pending_sha256)
+        return (link.pending_sha256_version == CURRENT_PENDING_RECOVERY_DIGEST_VERSION
+            and pending_recovery_sha256(read, version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION) == link.pending_sha256)
     if stage_schema_version == 47:
         return (link.pending_sha256_version == 2
             and pending_recovery_sha256(read, version=2) == link.pending_sha256)

@@ -138,7 +138,9 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
     if native_pending:
         from src.runtime.framework_application_projection import COMMIT_KEY
         from src.runtime.framework_runtime_results import RESULT_KEY
-        from src.runtime.framework_message_pending_reader import pending_recovery_sha256
+        from src.runtime.framework_message_pending_reader import (
+            CURRENT_PENDING_RECOVERY_DIGEST_VERSION, pending_recovery_sha256,
+        )
 
         manifest = stage.source_manifest or {}
         if (stage.phase != "runtime_submitted" or origin["operation"] != "message"
@@ -157,7 +159,8 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             _reject("Ordinary native continuation has unresolved model attempts")
         proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
             execution_sha256=stage.execution_sha256, model_calls_sha256=pending_read.model_calls_sha256,
-            pending_sha256=pending_recovery_sha256(pending_read, version=3), pending_sha256_version=3,
+            pending_sha256=pending_recovery_sha256(pending_read, version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION),
+            pending_sha256_version=CURRENT_PENDING_RECOVERY_DIGEST_VERSION,
             native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
     if stage.phase == "submitted":
         if snapshot.calls:
@@ -703,12 +706,14 @@ class FrameworkMessageRecovery:
 
                 if isinstance(original, FrameworkMessagePendingRead):
                     from src.runtime.framework_message_pending_reader import (
-                        pending_recovery_sha256, read_pending_message_in_transaction,
+                        CURRENT_PENDING_RECOVERY_DIGEST_VERSION, pending_recovery_sha256,
+                        read_pending_message_in_transaction,
                     )
 
                     pending_read = read_pending_message_in_transaction(cur, tasks, binding, original.source.task_id,
                         original.native_read.proof, allow_recovery_predecessor=original.source.task_id != task_id)
-                    if pending_recovery_sha256(pending_read) != pending_recovery_sha256(original):
+                    version = CURRENT_PENDING_RECOVERY_DIGEST_VERSION
+                    if pending_recovery_sha256(pending_read, version=version) != pending_recovery_sha256(original, version=version):
                         _reject("Ordinary pending source changed before recovery admission")
                     if predecessor["operation"] == "message_recover":
                         from src.runtime.framework_message_pending_reader import pending_recovery_sha256_matches

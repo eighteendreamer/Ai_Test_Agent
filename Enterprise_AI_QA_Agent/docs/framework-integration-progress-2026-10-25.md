@@ -40823,3 +40823,15 @@ JUnit 根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-s
 ### §1102 后续跨层复验
 
 基线 `c6cf44f36`。沿用 §1102 固定 Python、Redis DB11 和三项真实服务开关，实际命令为 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest tests/test_framework_message_pending_recovery.py tests/test_framework_task_control.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry' -q -rs --tb=short --basetemp=C:/qa-1103-recovery`，**43 passed、2 deselected／215.43 秒，0 skip**。两个筛除项是自然失租原参数场，浏览器矩阵未运行。本次为普通恢复及任务控制回归，无产品源码变更或真实供应商调用。证据 JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1103/recovery.xml` SHA256 `B27F2D616715FC8EB09DE21540736490ED231A9EE0CEAE9506DD76F8A8F85473`。
+
+## 1104. v4 C §10.1/H11：按签发版本复核普通续跑外部对象证明（2026-12-08）
+
+承接 §1102。沿 Stage48–50 原件读者查明，准入事务前后使用默认第 2 版摘要比较，但后继保存第 3 版，导致比较漏掉外部对象证明字段。新增回归用真实 PG、Redis 和原图读取，仅在测试端替换首次读取的该摘要字段，隔离摘要比较和字节校验。修复前实际签发了 `message_recover`，测试 **1 failed／14.03 秒**。现要求调用方显式指定版本，并让新签发及事务内复核共享第 3 版。Stage46–47 与已有第 3 版链接的读法及序列化不变。v4 §10.1 同步。
+
+从 `Agent_Server` 用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest`，开启 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，用 `redis://127.0.0.1:6379/11` 和现有 bigdata-major。红测为 `tests/test_framework_message_pending_recovery.py::test_pending_recovery_rejects_external_object_proof_drift_during_admission -q --tb=short --basetemp=C:/qa-1104-red`。修复后另开 `QA_RUN_LIVE_RUSTFS_TESTS=1`，执行 `tests/test_framework_message_pending_recovery.py tests/test_framework_task_control.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry' -q -rs --tb=short --basetemp=C:/qa-1104-green`，**44 passed、2 deselected／305.32 秒，0 skip**。包括新回归、真 RustFS 对象字节变化、历史摘要格式与任务控制。AST 与限定 diff 检查通过。筛除两项自然失租，浏览器和供应商未运行。
+
+JUnit 根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1104/`。`red.xml` SHA256 `18543177607B1FB6A0748B8C755B4AA508EA5DB9E85864E4186F35022AE3FB7F`，`green.xml` SHA256 `106182935B52188478246AF6592190B76FD7015B94E95B91180DF67EC6159CC3`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1/H11 | §1104 | pending reader 与准入复核，新增证明漂移回归 | 1 红→44 绿、2 筛除 | 其他可证明的非终态头、自然短租约、E3 模式和供应商、F 跨主机与正式切换 | 本节与源码同一提交，ID 见 Git 历史 |
