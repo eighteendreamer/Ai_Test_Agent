@@ -40683,3 +40683,13 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0 §8.3/H12，F §14.1 | §1092 | 复用固定 Saver 契约及双环境独立安装入口 | P0 137 通过，离线制品 1 通过 | 双制品实际领取与交接、备份恢复、F 切换回滚和 D/E 验收 | 本节独立提交，ID 见 Git 历史 |
+
+## 1093. v4 F／H12、§14.3：当前源码四存储恢复及原任务继续结算（2026-12-08）
+
+在源码 `790611304` 与证据提交 `258eba60c` 上复用 §1031 的四存储验收入口。既有 `bigdata-major` 提供 PostgreSQL、MySQL、Redis 与 RustFS，夹具使用自有数据库、键与对象。实际覆盖备份清单及独立恢复 CLI、冲突拒绝、原检查点和 Redis 待确认投递的恢复，以及原待审批任务结算与重复投递。恢复后的业务消费在测试进程运行，使用受控模型和工具。
+
+从 `Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest tests/test_framework_backup_restore_live.py -x -q -rs --tb=short --basetemp=C:/qa-1093-restore`。服务开关、端口与容器参数沿用 §1031。实际 **1 passed／51.63s**，无失败或跳过。JUnit 在 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1093/restore.xml`，SHA256 `44632ED887A1FBB86BEBB0D4B107ABEDA1229292D283FDA88F424BD38FEBDF77`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.3/H12、§15 | §1093 | 复用原四存储恢复测试，产品源码与夹具未改动 | 当前源码 1 通过 | 双制品服务交接、跨主机恢复及正式切换与回滚 | 本节证据独立提交，ID 见 Git 历史 |
