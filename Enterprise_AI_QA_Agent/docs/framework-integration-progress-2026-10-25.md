@@ -40703,3 +40703,15 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1–14.2／§15 | §1094 | 复用双制品独立安装、API、Worker 和 PostgreSQL/Redis 交接测试 | 实际 1 通过，含旧绑定消费、退役、待命、兼容 ACK | 该测试覆盖本机受控审批绑定。Stage49 至 Stage50 专项交接、跨主机及正式发布窗口待验收 | 本节证据独立提交，ID 见 Git 历史 |
+
+## 1095. v4 F §14.1、C §10.1/H11：归档 max49 Worker 向当前 Stage50 Worker 交接
+
+承接 §1094。本场使用普通 `inspect_value` 待办及本机合成模型。复用 `test_framework_release_workers` 的归档与子进程验证，以 Git 提交 `7cb233c994ed869fef0adfe23447fd2d79455e51` 的实际制品启动旧 Worker，归档清单确认其上限为 49 且依赖锁与绑定一致。首次运行在夹具的 Deep Agents 能力检查提前延后，`handoff.xml` 为 1 failed／40.74s。打开夹具的框架与检查点能力后，旧 Worker 因 `framework_message_stage_unavailable` 延后同一 Stage50 投递，业务 PostgreSQL 原件摘要与 Redis stream 均一致，原投递留在 PEL。
+
+现行源码独立 Worker 通过既有 reclaim 流程消费同一投递，一次 claim，PEL 清零。断言保留 A/B 工具结果、原请求事件身份、模型总调用两次、零工具重执及迟到重投只做 ACK。两个进程共享现有固定 Agent 依赖环境，本场复用 `bigdata-major` 的夹具自有资源。§1094 两套独立安装与本场 Stage49 格式专项是不同的验收证据。
+
+从 `Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe -m pytest -q --tb=short` 并启用 `RUN_LIVE_POSTGRES_TESTS=1` 和 `RUN_LIVE_REDIS_TESTS=1`。目标 `tests/test_framework_message_pending_recovery.py::test_settled_ordinary_wait_recovers_in_a_fresh_worker` **1 passed／58.17s**。消费者 `tests/test_framework_message_pending_recovery.py tests/test_framework_release_workers.py -k 'not test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry'` 另启用 `QA_RUN_LIVE_RUSTFS_TESTS=1`，**29 passed、2 deselected／265.50s，0 skip**。筛除的是 §1088 的两个自然失租场。三文件编译和限定 diff check 通过。JUnit 保存在 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1095/`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1，C §10.1/H11 | §1095 | 现有普通待办与归档 Worker 夹具 | 专项 1 通过，消费者 29 通过、2 筛除 | 跨主机与正式切换回滚、D/E 发布门 | 本节与测试同一提交，ID 见 Git 历史 |

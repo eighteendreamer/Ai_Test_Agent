@@ -124,9 +124,15 @@ async def test_settled_ordinary_wait_recovers_original_graph_and_all_application
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
-async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending_message, root_budget_provider):
+@pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
+async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending_message, root_budget_provider, tmp_path):
+    from pathlib import Path
+
     from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.framework_release_archive import archive_release, restore_release
     from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_model_reader_admission import database_state
+    from tests.test_framework_release_workers import run_worker
 
     h = ordinary_pending_message
     transport, (url, requests) = root_budget_provider
@@ -156,12 +162,37 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
         )
         assert successor is not None and successor.operation == "message_recover"
         assert await h.outbox.relay_once(queue) == 1
+        stage = h.pending_stages.get(h.owner.id, h.session_id)
+        assert stage.schema_version == 50
+        checkout = Path(__file__).resolve().parents[2]
+        release_store = tmp_path / "stage49-release"
+        reference = await asyncio.to_thread(archive_release, checkout, release_store,
+            revision="7cb233c994ed869fef0adfe23447fd2d79455e51")
+        source = tmp_path / "stage49-source"
+        manifest = restore_release(release_store, reference, source)
+        capabilities = manifest.environment["worker_capabilities"]
+        assert capabilities["message_stage_max_version"] == 49
+        assert capabilities["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
+        before = database_state(h)
+        entries = await h.redis.xrange(queue.stream)
+        h.settings.deep_agents.enabled = True
+        h.settings.deep_agents.checkpoint_enabled = True
+        old = await run_worker(h, (release_store, {"old": (source, reference, manifest)}), "old",
+            consumer="stage49-reader", group=queue.group)
+        assert old["processed"] == old["executions"] == 0 and old["seen"] == 1
+        assert old["reasons"] == ["framework_message_stage_unavailable"]
+        assert old["retry_count"] == 0 and old["message_id"] == entries[0][0]
+        pending, = await queue.pending()
+        assert pending["message_id"] == old["message_id"] and pending["consumer"] == "stage49-reader"
+        assert database_state(h) == before
+        assert await h.redis.xrange(queue.stream) == entries
+        assert len(requests) == 1 and h.effects == h.pending_original_effects
 
         ctx = multiprocessing.get_context("spawn")
-        def start_worker():
+        def start_worker(recovery_mode=None):
             worker = ctx.Process(
                 target=framework_worker_process,
-                args=(h.settings, h.prefix, h.binding, "none", None, "inspect_value", True, transport, url),
+                args=(h.settings, h.prefix, h.binding, "none", recovery_mode, "inspect_value", True, transport, url),
             )
             processes.append(worker)
             worker.start()
@@ -173,9 +204,13 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(ordinary_pending
                 pytest.fail(f"Fresh ordinary recovery Worker exceeded 90 seconds: pid={worker.pid}, alive={worker.is_alive()}")
             assert worker.exitcode == 0
 
-        await join_worker(start_worker())
+        await join_worker(start_worker("execution-drain"))
         completed = await h.tasks.get(successor.id)
         assert completed.status == "completed" and completed.result_status == "completed"
+        assert completed.attempt_no == 1
+        assert not await queue.pending()
+        assert await h.redis.xrange(queue.stream) == entries
+        assert await h.redis.xlen(queue.stream + ":dead_letter") == 0
 
         # A duplicate stream delivery must only ACK the durable terminal task.
         await queue.enqueue(outbox(h, successor.id)["payload"])

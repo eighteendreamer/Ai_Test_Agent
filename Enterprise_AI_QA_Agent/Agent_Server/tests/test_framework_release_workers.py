@@ -40,7 +40,7 @@ def releases(tmp_path_factory):
 
 
 WORKER = r'''
-import asyncio, json, pathlib, sys
+import asyncio, json, pathlib, re, sys
 root = pathlib.Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / "Agent_Server"))
 
@@ -57,7 +57,8 @@ async def work():
 
     data = json.loads(sys.stdin.buffer.read())
     settings = Settings.model_validate(data["settings"])
-    assert settings.deep_agents.checkpoint_schema == data["prefix"] + "_checkpoints"
+    assert (settings.deep_agents.checkpoint_schema == data["prefix"] + "_checkpoints"
+        or re.fullmatch(r"fence_test_[0-9a-f]{32}", settings.deep_agents.checkpoint_schema))
     assert settings.database.postgres_agent_task_table.startswith("agent_test_")
     assert settings.orchestration.agent_task_v2_stream.startswith(data["prefix"] + ":")
     available = settings.deep_agents.enabled and settings.deep_agents.checkpoint_enabled

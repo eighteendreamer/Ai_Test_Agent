@@ -38,7 +38,13 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
     session = await h.store.get_session(h.session_id)
     session.status = SessionStatus.idle
     await h.store.save_session(session)
-    h.binding = make_binding(h.session_id, 'ordinary-wait-' + uuid4().hex, model_config_fingerprint=fingerprint)
+    binding_options = {'model_config_fingerprint': fingerprint}
+    if artifact_mode == 'archived_reader':
+        from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+
+        binding_options['dependency_lock_sha256'] = FrameworkWorkerCapabilities.from_artifact(
+            deepagents_available=True).dependency_lock_sha256
+    h.binding = make_binding(h.session_id, 'ordinary-wait-' + uuid4().hex, **binding_options)
     calls = PostgresFrameworkModelCalls(h.settings)
     await calls.initialize()
     h.tables.extend([calls.budgets_table, calls.calls_table, calls.uploads_table])
