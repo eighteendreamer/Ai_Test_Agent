@@ -6,10 +6,12 @@ import hashlib
 import json
 import logging
 from contextlib import asynccontextmanager, nullcontext
+from importlib.metadata import version
 from typing import Any, Awaitable, Callable
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, messages_to_dict
+from langchain_core.messages import AIMessage, messages_from_dict, messages_to_dict
+from pydantic import TypeAdapter
 
 from src.application.model_clients.http_observation import (
     current_provider_call_observation, observe_provider_call,
@@ -226,6 +228,15 @@ class FrameworkModelCallPolicy:
         ModelCallLimitMiddleware 1.4.6, PostgresDocumentImpactCalls): graph
         middleware does not own this application's root budget or lease.
         """
+        intent, envelope, model_visible_input_tokens = self._graph_intent(owner=owner,
+            model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
+            purpose=purpose, messages=messages, tools=tools, options=options)
+        return await self._invoke_intent(owner=owner, intent=intent, send=send, usage_reader=model_usage,
+            envelope=envelope, response_kind="langchain_messages", model_visible_input_tokens=model_visible_input_tokens)
+
+    def _graph_intent(self, *, owner, model, model_key, execution_info, branch_name,
+                      purpose, messages, tools, options):
+        """Use one request/position contract for initial sends and original reads."""
         config = self._model_config_resolver(model_key)
         if config is None:
             raise ValueError("Governed model configuration is unavailable")
@@ -258,8 +269,68 @@ class FrameworkModelCallPolicy:
             # Keep the legacy estimate available; the ledger chooses the
             # frozen root's estimator before comparing or reserving intent.
             reserved_input_tokens=len(envelope) + 1024, reserved_output_tokens=output_tokens)
-        return await self._invoke_intent(owner=owner, intent=intent, send=send, usage_reader=model_usage,
-            envelope=envelope, response_kind="langchain_messages", model_visible_input_tokens=model_visible_input_tokens)
+        return intent, envelope, model_visible_input_tokens
+
+    async def restore_completed_graph(self, *, owner, expected, model, model_key: str,
+                                      execution_info, branch_name: str | None, purpose: str,
+                                      messages: list, tools: list, options: dict):
+        """Read a settled graph response without granting graph execution authority.
+
+        No upstream counterpart (checked: restore_completed_dto, FrameworkModelEvidence,
+        pinned LangChain ModelResponse): SDK checkpoints do not verify this
+        application's selected response object or current physical owner.
+        Returns a canonical ModelResponse: structured_response keeps the stored
+        JSON form, without reconstructing an application-specific Python type.
+        """
+        try:
+            return await self._restore_completed_graph(owner=owner, expected=expected, model=model,
+                model_key=model_key, execution_info=execution_info, branch_name=branch_name,
+                purpose=purpose, messages=messages, tools=tools, options=options)
+        except Exception as exc:
+            logger.warning("framework_model_completed_graph_rejected", extra={
+                "binding_id": owner.binding.binding_id, "model_attempt_id": expected.intent.attempt_id,
+                "error_type": type(exc).__name__})
+            raise
+
+    async def _restore_completed_graph(self, *, owner, expected, **arguments):
+        from langchain.agents.middleware.types import ModelResponse
+
+        if self._evidence is None:
+            raise ValueError("Completed graph import requires its original evidence store")
+        expected = await self._calls.verify_completed(owner, expected=expected)
+        intent, envelope, model_visible_input_tokens = self._graph_intent(owner=owner, **arguments)
+        budget = await self._calls.snapshot(owner.binding)
+        if budget.policy.graph_input_reservation_version == 2:
+            intent = intent.model_copy(update={"reserved_input_tokens": model_visible_input_tokens})
+        if (intent.model_dump(exclude={"attempt_id"}) != expected.intent.model_dump(exclude={"attempt_id"})
+            or expected.request is None or expected.request.sha256 != intent.request_sha256):
+            raise ValueError("Completed graph import differs from its frozen request")
+        if canonical_model_input(await self._evidence.read(expected.request)) != envelope:
+            raise ValueError("Completed graph request asset differs from its frozen input")
+        selected = next(item for item in expected.response_observations
+            if item.observation_id == expected.settled_response_id)
+        if selected.response_kind != "langchain_messages":
+            raise ValueError("Completed response is not a graph model response")
+        payload = await self._evidence.read_response(owner.binding, expected.intent, selected.response)
+        if (payload.get("kind") != "langchain_messages"
+            or payload.get("serializer") != {
+                "name": "langchain.messages_to_dict", "version": version("langchain-core")}):
+            raise ValueError("Completed graph response serializer is unsupported")
+        data = payload.get("data")
+        if (not isinstance(data, dict) or set(data) != {"messages", "structured_response"}
+            or not isinstance(data["messages"], list)):
+            raise ValueError("Completed graph response data is unsupported")
+        restored_messages = messages_from_dict(data["messages"])
+        if TypeAdapter(list).dump_python(messages_to_dict(restored_messages), mode="json") != data["messages"]:
+            raise ValueError("Completed graph response contains unsupported message data")
+        result = ModelResponse(result=restored_messages, structured_response=data["structured_response"])
+        if model_usage(result) != expected.usage:
+            raise ValueError("Completed graph response usage differs from its settled ledger")
+        await self._calls.verify_completed(owner, expected=expected)
+        logger.info("framework_model_completed_graph_read", extra={
+            "binding_id": owner.binding.binding_id, "model_attempt_id": expected.intent.attempt_id,
+            "purpose": expected.intent.purpose, "settled_response_id": expected.settled_response_id})
+        return result
 
     async def invoke_dto(self, *, owner, config: ModelConfigRecord, request: ModelInvocationRequest,
                          options: dict, send: Callable[[], Awaitable[Any]], purpose: str = "agent",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 
 import pytest
 
@@ -44,6 +45,214 @@ def invocation_options(h):
     transport = h.models.governed_transport_options()
     return {"transport_options": transport.model_dump(mode="json"), "streaming": False,
         "langchain_adapter": h.models.get_invocation_runtime_parameters(h.request.model_key)["langchain_model_adapter_enabled"]}
+
+
+@asynccontextmanager
+async def completed_graph(harness, monkeypatch, transport="openai_chat_completions", *, mutate_evidence=None):
+    from tests.test_framework_model_policy import execute
+
+    with _provider(transport) as (url, requests):
+        async with governed(harness, _config(transport, url)) as h:
+            wire_evidence(h, monkeypatch)
+            if mutate_evidence is not None:
+                store = h.evidence.store_response
+
+                async def altered_response(owner, intent, result, *, response_kind):
+                    from src.application.models.framework_model_call_policy import canonical_model_input
+
+                    reference = await store(owner, intent, result, response_kind=response_kind)
+                    payload = await h.evidence.read(reference)
+                    mutate_evidence(payload)
+                    return await h.evidence._store(owner, intent, canonical_model_input(payload), "response")
+
+                monkeypatch.setattr(h.evidence, "store_response", altered_response)
+            invoke = h.policy.invoke
+            captured = []
+
+            async def capture(**kwargs):
+                result = await invoke(**kwargs)
+                captured.append((kwargs, result))
+                return result
+
+            monkeypatch.setattr(h.policy, "invoke", capture)
+            await execute(h)
+            (arguments, original), = captured
+            before = await h.calls.snapshot(h.binding)
+            call, = before.calls
+            arguments = {key: value for key, value in arguments.items() if key != "send"}
+            yield h, arguments, original, before, call, requests
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_completed_graph_response_reads_original_messages_without_another_send(harness, monkeypatch, transport):
+    async with completed_graph(harness, monkeypatch, transport) as (h, arguments, original, before, call, requests):
+        for _ in range(2):
+            restored = await h.policy.restore_completed_graph(expected=call, **arguments)
+            assert restored == original
+        assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_completed_graph_response_preserves_structured_output_as_original_json(harness, monkeypatch):
+    from langchain.agents import create_agent
+    from langchain.agents.structured_output import ProviderStrategy
+    from pydantic import BaseModel
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+    from tests.test_framework_chat_models import _tool_reply
+
+    class Review(BaseModel):
+        summary: str
+
+    reply = _tool_reply("openai_chat_completions")
+    reply["choices"][0].update(finish_reason="stop", message={"role": "assistant",
+        "content": '{"summary":"fixture"}'})
+    with _provider("openai_chat_completions", first_reply=reply) as (url, requests):
+        async with governed(harness, _config("openai_chat_completions", url)) as h:
+            wire_evidence(h, monkeypatch)
+            captured = []
+            invoke = h.policy.invoke
+
+            async def capture(**kwargs):
+                result = await invoke(**kwargs)
+                captured.append((kwargs, result))
+                return result
+
+            monkeypatch.setattr(h.policy, "invoke", capture)
+            model = await h.models.resolve_langchain_chat_model(h.request.model_key)
+            async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+                agent = create_agent(model=model, response_format=ProviderStrategy(Review), checkpointer=saver,
+                    middleware=[FrameworkModelCallMiddleware(policy=h.policy, owner=h.owner.runtime_owner,
+                        model_key=h.request.model_key)])
+                await agent.ainvoke({"messages": h.request.messages},
+                    {"configurable": {"thread_id": h.binding.thread_id}}, durability="sync")
+            (arguments, original), = captured
+            arguments = {key: value for key, value in arguments.items() if key != "send"}
+            before = await h.calls.snapshot(h.binding)
+            restored = await h.policy.restore_completed_graph(expected=before.calls[0], **arguments)
+            assert restored.result == original.result
+            assert restored.structured_response == original.structured_response.model_dump(mode="json")
+            assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget_version", [1, 3])
+async def test_completed_graph_response_uses_frozen_budget_estimator_with_tool_artifacts(
+    harness, monkeypatch, budget_version,
+):
+    from types import SimpleNamespace
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+    with _provider("openai_chat_completions") as (url, requests):
+        async with governed(harness, _config("openai_chat_completions", url), budget_version=budget_version) as h:
+            wire_evidence(h, monkeypatch)
+            model = await h.models.resolve_langchain_chat_model(h.request.model_key)
+            messages = [HumanMessage(content="Inspect original evidence"),
+                AIMessage(content="", tool_calls=[{"id": "fixture-call", "name": "fixture_tool",
+                    "args": {}, "type": "tool_call"}]),
+                ToolMessage(content="Visible tool result", tool_call_id="fixture-call",
+                    artifact={"private_attachment": "x" * 12000})]
+            arguments = dict(owner=h.owner.runtime_owner, model=model, model_key=h.request.model_key,
+                execution_info=SimpleNamespace(thread_id=h.binding.thread_id,
+                    task_id="artifact-model-position", checkpoint_ns=""),
+                branch_name=None, purpose="agent", messages=messages, tools=[], options={})
+            original = await h.policy.invoke(**arguments, send=lambda: model.ainvoke(messages))
+            before = await h.calls.snapshot(h.binding)
+            call, = before.calls
+            restored = await h.policy.restore_completed_graph(expected=call, **arguments)
+            assert restored.result == [original] and restored.structured_response is None
+            assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+            changed = {**arguments, "messages": [*messages[:-1],
+                messages[-1].model_copy(update={"artifact": {"private_attachment": "changed"}})]}
+            with pytest.raises(ValueError, match="frozen request"):
+                await h.policy.restore_completed_graph(expected=call, **changed)
+            assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", ["input", "tools", "options", "position", "namespace", "branch", "purpose", "model"])
+async def test_completed_graph_response_requires_exact_frozen_request(harness, monkeypatch, changed):
+    from langchain_core.messages import HumanMessage
+    from types import SimpleNamespace
+
+    async with completed_graph(harness, monkeypatch) as (h, arguments, _, before, call, requests):
+        if changed == "input":
+            arguments["messages"] = [*arguments["messages"], HumanMessage(content="different original")]
+        elif changed == "tools":
+            arguments["tools"] = [*arguments["tools"], {"name": "different_tool"}]
+        elif changed == "options":
+            arguments["options"] = {**arguments["options"], "temperature": 0.97}
+        elif changed in {"position", "namespace"}:
+            info = arguments["execution_info"]
+            arguments["execution_info"] = SimpleNamespace(thread_id=info.thread_id,
+                task_id="another-task" if changed == "position" else info.task_id,
+                checkpoint_ns="another-namespace" if changed == "namespace" else info.checkpoint_ns)
+        elif changed == "branch":
+            arguments["branch_name"] = "another-cognitive-agent"
+        elif changed == "purpose":
+            arguments["purpose"] = "summary"
+        else:
+            h.registry.current = h.registry.current.model_copy(update={"temperature": 0.9})
+        with pytest.raises(ValueError, match="frozen request|configuration changed"):
+            await h.policy.restore_completed_graph(expected=call, **arguments)
+        assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", ["serializer", "kind", "identity", "usage", "data", "message"])
+async def test_completed_graph_response_valid_hash_does_not_replace_semantic_proof(harness, monkeypatch, changed):
+    def mutate(payload):
+        if changed == "serializer":
+            payload["serializer"]["version"] = "future-version"
+        elif changed == "kind":
+            payload["kind"] = "model_invocation_result"
+        elif changed == "identity":
+            payload["logical_call_id"] = "foreign-position"
+        elif changed == "usage":
+            payload["data"]["messages"][0]["data"]["usage_metadata"]["total_tokens"] += 1
+        elif changed == "data":
+            payload["data"]["future_field"] = True
+        else:
+            payload["data"]["messages"][0]["type"] = "unknown-message-type"
+
+    async with completed_graph(harness, monkeypatch, mutate_evidence=mutate) as (
+        h, arguments, _, before, call, requests,
+    ):
+        with pytest.raises(ValueError):
+            await h.policy.restore_completed_graph(expected=call, **arguments)
+        assert await h.calls.snapshot(h.binding) == before and len(requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", ["owner", "proof"])
+async def test_completed_graph_response_rechecks_owner_and_proof_after_read(harness, monkeypatch, changed):
+    from dataclasses import replace
+    from src.runtime.store import ContinuationLeaseLostError
+    from src.runtime.postgres_framework_model_calls import FrameworkModelRecoveryRequired
+
+    async with completed_graph(harness, monkeypatch) as (h, arguments, original, before, call, requests):
+        read = h.evidence.read_response
+
+        async def mutate_after_read(*args):
+            payload = await read(*args)
+            if changed == "owner":
+                assert await h.store.renew_turn_execution(h.session_id, h.owner.lease_token, 0)
+            else:
+                later = replace(original, result=[
+                    original.result[0].model_copy(update={"content": "different later observation"}),
+                    *original.result[1:]])
+                other = await h.evidence.store_response(h.owner.runtime_owner, call.intent, later,
+                    response_kind="langchain_messages")
+                await h.calls.append_response_observation(h.owner.runtime_owner, call.intent.attempt_id,
+                    response=other, response_kind="langchain_messages")
+            return payload
+
+        monkeypatch.setattr(h.evidence, "read_response", mutate_after_read)
+        with pytest.raises(ContinuationLeaseLostError if changed == "owner" else FrameworkModelRecoveryRequired):
+            await h.policy.restore_completed_graph(expected=call, **arguments)
+        after = await h.calls.snapshot(h.binding)
+        assert after.charged_tokens == before.charged_tokens and after.reserved_calls == before.reserved_calls
+        assert after.calls[0].settled_response_id == call.settled_response_id and len(requests) == 1
 
 
 @pytest.mark.asyncio

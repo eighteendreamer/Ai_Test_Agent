@@ -40951,3 +40951,26 @@ P0 原消息差异按 §1092 的 Delta 顺序修复结果续接；§1105–1106 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | §11、F §14.3/H12 | §1114 | 两种实际暂停从目标库经公开继续入口及冷 Worker 续跑，原备份消费者回归 | 首测1通过；最终9通过，无跳过/筛除 | 稳定时钟后的原参数矩阵、供应商质量、跨主机及正式切换回滚；完整 v4 继续开放 | 本节与测试同一提交，ID见Git历史 |
+
+## 1115. v4 C §6.2/§10.1：图模型已结算响应的原件只读端口（2026-12-08）
+
+续接 §1114，核实普通非审批恢复目前仅支持已结算 root tools 批次或已完成图的只收尾路径；`invoking/unknown` 仍不可重发。图模型原响应已有不可变对象和唯一结算记录，但调用策略仅暴露 completed DTO 读取，缺少图消息对应的原件读取端口。此缺口不能通过让节点重发或放宽 pending 准入解决。
+
+参考位置→问题→采用：① `FrameworkModelCallPolicy.restore_completed_dto` 与 `PostgresFrameworkModelCalls.verify_completed`→请求、结算和当前 owner 的双次验证→图端口复用同一账本读取协议；②原 `invoke` 的图请求、分支及任务位置计算→防止读取和发送漂移→提取 `_graph_intent` 供正常发送与读取共用，发送顺序及意图内容保持原规则；③ `FrameworkModelEvidence.store_response/read_response`、本机固定 SDK `langchain.agents.middleware.types.ModelResponse`（实际检查签名和源码）→完整消息 codec 和结构化原数据→按原记录的 `langchain-core` 版本读取、完整 round-trip 验证消息和 usage。无新依赖、无新调度或恢复分支。
+
+新增 `restore_completed_graph`：核对原请求摘要/对象、模型配置、完整输入（包括不发给供应商的工具附件）、root/子代理分支、原生 task/namespace、purpose、预算冻结的估算规则、唯一 settled response 和 codec。对象读取后重验当前 owner 与完整原结算记录；不新增调用、预算结算、观察或 checkpoint。返回 canonical `ModelResponse`，结构化字段保持资产中的原 JSON，不臆造原业务 Python 类型。成功与拒绝均沿原日志设施记录绑定和调用身份。该端口尚未接入模型节点自动消费或普通模型待办的恢复准入，不签发续图权；这仍是下一实施出口。
+
+TDD：先增加真实本机 HTTP 供应商替身/官方图执行后的原件读取测试，`-k 'completed_graph_response and openai_chat_completions'` 实际 **1 failed、35 deselected／21.38 秒**，原因是端口不存在。实现后四协议 **4 passed、32 deselected／17.77 秒**。负例组首次 **19 passed、1 failed、32 deselected／45.21 秒**：proof 样本追加完全相同响应，被账本正确去重，未发生预期漂移。修正样本为不同内容的后续观察，保留该失败，不改去重行为或降低断言。
+
+最终在 `Agent_Server` 设置 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，两个 Redis URL 均使用回环 DB12，用固定 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -m pytest`：
+
+- `tests/test_framework_model_result_import.py tests/test_framework_model_policy.py tests/test_framework_model_evidence.py tests/test_framework_model_dto.py -q -rs --tb=short --basetemp=C:/qa-1116-regression`：**144 passed／184.93 秒，0 skip、deselect**。包括23项新图端口用例、原 DTO、正常模型/摘要/认知子代理、结构化输出、未知效果与证据回归。
+- `tests/test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget -q -rs --tb=short --basetemp=C:/qa-1116-consumer`：**8 passed／42.10 秒，0 skip、deselect**，覆盖四协议×批准/拒绝的审批消费、原生结果与根预算。
+
+证据使用真实 PG/Redis、固定官方 SDK/图、本机 HTTP 供应商替身及对象存储替身。未运行新端口的独立 Worker 或真实 RustFS 读取，未将现有账本新 owner 验证等同为该端口完整跨进程接管验收。AST、调用方搜索及限定 diff 检查通过，v4 §6.2 同步。私有证据目录 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1116/`：`red.xml` SHA256 `34D41669A7E835AA8F45E0A9672433B575854958A80F0D8B49D4D6D874867433`；`contracts.xml` 为 `9CC9D8E178A621CB0C809D3D05A2D586649C7DF326D02E9FFA29246654B509EC`；`regression.xml` 为 `A897C661555389FE428F3C336A3BBDCAF341B8D9F36750578E2ABE1C56DEDC3D`；`consumer.xml` 为 `1F276EDE993CF0E1CAD1BB2945DB74A0F4E7C462128A09C8080F9194FE692FD1`。
+
+本轮先用现有只读 CLI 重新核实环境：`-m src.cli.runtime_clock_observations --output <证据目录>/clocks.jsonl --duration-seconds 38 --interval-seconds 0.05 --tolerance-ms 100`，707条样本。PG/Redis 均在宿主约0.05秒区间倒退约11.65秒，随后前进约11.97秒；`systemd-timesyncd` 仍 active。样本 SHA256 `43546D2FF7654397AA2AF8D09357280DA9AF055299082B9DE61181C0B0183D3D`。未改服务/时钟，不重跑已知受其影响的原短租约矩阵。沿用 bigdata-major、自有测试资源；没有镜像下载、共享 PG 重启、真实供应商调用或生产开关变更。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1115 | 共用图调用契约、completed 图消息原件读取、23项定向契约与既有消费方 | 目标缺口红测1失败；测试样本错误1失败保留；最终144＋8通过 | 图模型节点消费、精确 pending 恢复准入、独立 Worker/真实对象读取；时钟、供应商质量与F环境门仍开放 | 本节与源码/测试同一提交，ID见Git历史 |
