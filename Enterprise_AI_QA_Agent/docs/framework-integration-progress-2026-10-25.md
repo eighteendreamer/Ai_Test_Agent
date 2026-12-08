@@ -41213,3 +41213,15 @@ TDD红测：`tests/test_framework_message_pending_recovery.py -k 'killed_worker_
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1127 | Stage56、预算原件校验、强杀恢复和旧 Worker 延后 | 红测保留，55 通过、73 筛除 | Stage56 后继写新账本后的再次失租、summary／子图、自然租约及完整发布门 | 与本节同一提交，ID 见 Git 历史 |
+
+## 1128. v4 C §6.2/§10.1：验证 Stage56 后继首次预留后的二次强杀（2026-12-09）
+
+续接 `b3bbf4eab`。独立 Worker 在 Stage56 恢复后第一次预留、绑定请求并等候发送许可时被强杀。原读者要求预留者就是检查点生产者，拒绝签发。复用原 stage 恢复谱系和账本 claim 认证，校验首次预留者是原第 7 版证明的合法后继。继续按原无预留摘要核对其余材料，使用第 5 版证明冻结 ready 调用。Stage57 阻止 Stage56 制品领取后继。检测到原第 7 版摘要漂移时保持原账本与 outbox，不产生发送。该步骤尚未覆盖后继已经结算模型但节点尚未提交的窗口。
+
+使用固定 Agent Python、bigdata-major 的 PG／Redis DB12／RustFS、实际官方图与独立 Worker，模型请求发往本机 HTTP 替身。`tests/test_framework_message_pending_recovery.py -k before-reserve-repeated -q --tb=short` 红测 1 失败、75 筛除（28.84 秒），初次接线 1 通过、75 筛除（40.59 秒）。加入 Stage57 后运行 pending recovery／pending reader／harness settings／message stages 定向矩阵，71 通过、1 失败、57 筛除（518.43 秒）。失败来自测试把已确认的历史消息算成旧 Worker 本次必见投递。改为核对实际投递 ID 等于本次后继、全部可见投递均被版本门延后、零领取零执行及数据库／stream不变。`-k 'before-reserve or unsaved-old-reader or (unsent_model_reservation and old-reader)'` 4 通过、72 筛除（164.72 秒）。加入原准入摘要漂移负例后，`-k before-reserve-repeated` 1 通过、75 筛除（53.75 秒）。自然租约与整体验收未执行。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1129/`。SHA256：red.xml `7F1A2D027B307666AC8F5DC1D1F8DD4A64FF9B8F88B5CCAE906ED783127DBC91`，final.xml `82A9E26E105F49678D3809DFF222F6D543E8D8915119079498773249D21406FF`，compat.xml `3618DFF549073C90F99B9C670FC7CC42E99686E649BECC0884AD5BDE85835A98`，drift.xml `C474482B605BF763742161500C4C775E838C5A32F246F41C4C7AC9B0693D4B2C`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1128 | Stage57 与首次模型预留者的恢复谱系、原第 7 版证明匹配 | 71 项矩阵通过，失败及修正保留，兼容 4 项、漂移 1 项通过 | 已结算未保存节点、summary／子图、自然租约和完整发布门 | 本节与源码同一提交，ID 见 Git 历史 |

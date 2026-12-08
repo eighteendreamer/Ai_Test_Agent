@@ -29,7 +29,9 @@ from src.runtime.framework_event_completion import (
     read_pending_tool_event_tail,
 )
 from src.runtime.framework_message_result_reader import read_message_originals
-from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+from src.runtime.framework_message_stages import (
+    FrameworkMessageStageRecoveryRequired, message_stage_table, validate_message_stage,
+)
 from src.runtime.framework_tool_materials import read_projected_job_outputs, read_unapproved_tool_materials
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.schemas.framework_approval import framework_tool_call_id, approval_value_hash
@@ -58,7 +60,7 @@ class FrameworkSettledModelPendingRead:
 
 
 def require_settled_pending_model_call(binding, source, native, prefix_budget, budget, *,
-                                       allow_ready=False, allow_unreserved=False):
+                                       allow_ready=False, allow_unreserved=False, reservation_producers=()):
     """Identify the exact pending root call, or prove that none was reserved.
 
     No upstream counterpart (checked: native_pending, settled tools reader,
@@ -97,10 +99,9 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
     call_owner = (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
     if ready and call.reservation_transfers:
         first_predecessor = call.reservation_transfers[0].predecessor
-        owner_matches_source = (first_predecessor.owner_task_id, first_predecessor.owner_attempt_id,
-            first_predecessor.owner_epoch) == source_owner
-    else:
-        owner_matches_source = call_owner == source_owner
+        call_owner = (first_predecessor.owner_task_id, first_predecessor.owner_attempt_id,
+            first_predecessor.owner_epoch)
+    owner_matches_source = call_owner == source_owner or (ready and call_owner in reservation_producers)
     _require(all(item.phase == "completed" for item in prefix_budget.calls)
         and call.binding_id == binding.binding_id and (call.phase == "completed" or ready)
         and owner_matches_source
@@ -134,8 +135,23 @@ def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, nati
     _require(prefix.schema_version in {2, 3} and prefix.root_model_budget_material is not None,
         "Settled model checkpoint has no original root budget")
     prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
+    cur.execute(f"SELECT record FROM {message_stage_table(tasks._settings)} WHERE binding_id=%s",
+        (binding.binding_id,))
+    stage = validate_message_stage(cur.fetchone()["record"])
+    reservation_producers = {
+        (next_link.predecessor_task_id, next_link.predecessor_attempt_id, next_link.predecessor_owner_epoch)
+        for previous, next_link in zip(stage.recoveries, stage.recoveries[1:])
+        if previous.pending_sha256_version == 7 and previous.pending_source == source
+        and previous.native_pending_proof == native.proof.model_dump(mode="json")
+        and previous.task_id == next_link.predecessor_task_id
+    }
+    previous = stage.recoveries[-1] if stage.recoveries else None
+    if (previous is not None and previous.pending_sha256_version == 7 and previous.pending_source == source
+        and previous.native_pending_proof == native.proof.model_dump(mode="json")
+        and previous.task_id == stage.current_task_id):
+        reservation_producers.add((previous.task_id, stage.owner_attempt_id, stage.owner_epoch))
     call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget,
-        allow_ready=True, allow_unreserved=True)
+        allow_ready=True, allow_unreserved=True, reservation_producers=reservation_producers)
     request_upload = None
     if call is not None and call.phase == "ready":
         from src.runtime.postgres_framework_model_calls import (
@@ -434,8 +450,20 @@ def _legacy_stage46_artifact_digest(read):
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
     if link.pending_sha256_version == 7:
-        return (stage_schema_version >= 56 and read.source == link.pending_source
-            and pending_recovery_digest_version(read) == 7
+        if stage_schema_version < 56 or read.source != link.pending_source:
+            return False
+        call = read.ready_model_call
+        if call is not None:
+            # The shared reader authenticated this reservation's producer.
+            # Prior admission must still match every pre-reservation fact.
+            if call.owner_task_id != link.task_id or call.reservation_transfers:
+                return False
+            from src.application.models.framework_model_budget_projection import model_call_records_sha256
+
+            budget = read.originals[-1]
+            original_budget = budget.model_copy(update={"calls": [item for item in budget.calls if item != call]})
+            read = replace(read, ready_model_call=None, model_calls_sha256=model_call_records_sha256(original_budget))
+        return (pending_recovery_digest_version(read) == 7
             and pending_recovery_sha256(read, version=7) == link.pending_sha256)
     if link.pending_sha256_version in {5, 6}:
         version = link.pending_sha256_version
@@ -454,9 +482,6 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
                 if transfer.successor == upload.origin), None)
             if attachment_transfer is None:
                 return False
-        if transfers and (transfers[0].predecessor.owner_task_id, transfers[0].predecessor.owner_attempt_id,
-            transfers[0].predecessor.owner_epoch) != (read.source.task_id, read.source.attempt_id, read.source.owner_epoch):
-            return False
         from src.application.models.framework_model_budget_projection import model_call_records_sha256
         from src.schemas.framework_model_call import FrameworkModelBudgetSnapshot
 
