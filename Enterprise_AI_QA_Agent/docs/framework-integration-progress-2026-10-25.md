@@ -40807,3 +40807,15 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E3 §13.3、H07 | §1101 | 临时内核探针与墙钟原件 | 确认 2 次 `initd` 倒退及 2 次 `systemd-timesyncd` 前跳 | 验证稳定计时措施，然后复验原租约及浏览器矩阵。D/E 供应商和 F 跨主机/正式发布仍开放 | 本节证据独立提交，ID 见 Git 历史 |
+
+## 1102. v4 C §10.1/H11：普通恢复发出第二次模型请求后强杀，保留待对账原件（2026-12-08）
+
+承接 §1088–1091。原 `ordinary_pending_message` 提供真实待办、原 ToolJob 和原冻结输入，`_provider(write_body=...)` 提供本机 HTTP 响应边界。复用原 Redis outbox 和独立 `framework_worker_process`，第一次响应照常交付，第二次请求已实际到达服务但阻塞响应体。在 PG 已记录 `completed, invoking` 且阶段 owner 已接管时终止 Worker，原 `expire` 夹具显式令 Session 租约失效。断言正式 claim 保留 `recovery_required`，完整预算账本逐字段不变，恢复准入拒绝创建后继，未多发模型请求、未重跑工具、未写事件或阶段。未更改生产代码。现有行为通过新增回归，未制造产品红测。此场为显式失租，不算自然短租约或真实供应商证据。
+
+从 `Agent_Server` 启用 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，复用现有 bigdata-major，独有夹具前缀与执行前为空的 Redis DB11。固定 Python 下用 `-B -X utf8 -m pytest -q -rs --tb=short`，专项为 `tests/test_framework_message_pending_recovery.py::test_killed_ordinary_recovery_does_not_resend_an_inflight_model_call --basetemp=C:/qa-1102-inflight`，**1 passed／24.31 秒**。收紧完整账本断言后以 `tests/test_framework_message_pending_recovery.py -k 'inflight_model_call or advanced_native_checkpoint or adopted_native_pending_drift' --basetemp=C:/qa-1102-consumers` 复验，另设置 `QA_RUN_LIVE_RUSTFS_TESTS=1`，**8 passed、19 deselected／59.69 秒，0 skip**。未执行筛除的其他恢复条目、自然时钟和浏览器矩阵。AST 解析及限定 diff check 通过。
+
+JUnit 根 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1102/`。`target.xml` SHA256 `0FE24FDAD8C77913ACC5D9FD44AA045A6C3AC38B9C8BBF6F191A9BE49F0EED40`，`consumers.xml` SHA256 `FB71418C4F641D8324C236FEA4C5F697B674199EA63BD5E893883947AB58CADC`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1/H11 | §1102 | `test_framework_message_pending_recovery.py` 原调用在途强杀回归 | 目标 1 通过，选定恢复回归 8 通过、19 筛除 | 其它图内推进位置、自然短租约与浏览器矩阵、供应商和跨主机发布门 | 本节与测试同一提交，ID 见 Git 历史 |

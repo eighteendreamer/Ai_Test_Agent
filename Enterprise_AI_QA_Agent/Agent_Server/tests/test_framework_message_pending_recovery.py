@@ -643,6 +643,95 @@ async def test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natura
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_killed_ordinary_recovery_does_not_resend_an_inflight_model_call(
+    ordinary_model_response_gate, ordinary_pending_message, root_budget_provider,
+):
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_approval_recovery import expire
+
+    h = ordinary_pending_message
+    transport, (url, requests) = root_budget_provider
+    entered, release = ordinary_model_response_gate
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:recovery-inflight-model:v2"
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="control-v2", client=h.redis)
+    await queue.connect()
+    worker = None
+    try:
+        successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+        assert successor is not None
+        assert await h.outbox.relay_once(queue) == 1
+        worker = multiprocessing.get_context("spawn").Process(
+            target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "none", None,
+                "inspect_value", True, transport, url, "recovery-inflight-model"),
+        )
+        worker.start()
+        assert await asyncio.to_thread(entered.wait, 45)
+        assert len(requests) == 2 and worker.is_alive()
+        running = await h.tasks.get(successor.id)
+        before = await h.calls.snapshot(h.binding)
+        assert [call.phase for call in before.calls] == ["completed", "invoking"]
+        assert running.status == "running" and running.attempt_no == 1
+        stage = h.pending_stages.get(h.owner.id, h.session_id)
+        assert stage.owner_attempt_id == running.attempt_id
+        worker.terminate()
+        await asyncio.to_thread(worker.join, 10)
+        assert worker.exitcode not in {None, 0}
+
+        lost = await expire(h, running)
+        ledger = await h.calls.snapshot(h.binding)
+        assert ledger == before
+        jobs = await h.jobs.list_jobs(h.session_id)
+        events = await h.store.list_events(h.session_id)
+        assert await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader) is None
+        assert await h.tasks.get(lost.id) == lost
+        assert h.pending_stages.get(h.owner.id, h.session_id) == stage
+        assert await h.calls.snapshot(h.binding) == ledger
+        assert await h.jobs.list_jobs(h.session_id) == jobs
+        assert await h.store.list_events(h.session_id) == events
+        assert not [task for task in await h.tasks.list_session(h.session_id) if task.parent_task_id == lost.id]
+        assert len(requests) == 2 and h.effects == h.pending_original_effects
+    finally:
+        release.set()
+        if worker is not None:
+            if worker.is_alive():
+                worker.terminate()
+            await asyncio.to_thread(worker.join, 10)
+        await queue.close()
+
+
+@pytest.fixture
+def ordinary_model_response_gate(monkeypatch):
+    import threading
+
+    from tests import test_framework_chat_models as providers
+
+    provider = providers._provider
+    entered, release = threading.Event(), threading.Event()
+
+    def gated_provider(transport, **kwargs):
+        first_response = True
+
+        def write_body(handler, raw):
+            nonlocal first_response
+            if first_response:
+                first_response = False
+                handler.wfile.write(raw)
+                return
+            entered.set()
+            release.wait(90)
+
+        return provider(transport, write_body=write_body, **kwargs)
+
+    monkeypatch.setattr(providers, "_provider", gated_provider)
+    return entered, release
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 async def test_ordinary_recovery_finalizes_an_advanced_native_checkpoint_without_replay(
     ordinary_pending_message, root_budget_provider,
 ):
