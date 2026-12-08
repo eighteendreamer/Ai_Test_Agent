@@ -40761,3 +40761,23 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/E3 §12–13、H07 | §1098 | 复用原八项正式矩阵及只读时钟采样 | 4 通过、4 失败。PG 和 Redis 同步跳变 | 宿主／WSL 调时来源及稳定计时条件，原矩阵重验，真实供应商质量门、跨主机恢复及正式切换 | 本节证据独立提交，ID 见 Git 历史 |
+
+## 1099. v4 C/E3、§13.3/H07：把共享 WSL 时钟倒退关联到 initd 的显式调时（2026-12-08）
+
+承接 §1098 和 §681 的宿主对照。Ubuntu 与 Docker Desktop `/proc/sys/kernel/random/boot_id` 一致，运行内核 `6.18.33.1-microsoft-standard-WSL2`。Ubuntu 当次启动的 `systemd-journald` 已有多次 `Time jumped backwards, rotating.`。当时 `systemd-timesyncd` 为 active。先检查内核可跟踪函数，再在 Ubuntu 的 `/sys/kernel/tracing/instances` 创建临时独立实例，使用 `mono` 时间基准，过滤 `do_settimeofday64`、`do_adjtimex`、`hv_set_host_time` 和两个 x64 调时调用入口。并行采样 `CLOCK_MONOTONIC`、`CLOCK_REALTIME` 与 `CLOCK_MONOTONIC_RAW`。未修改计时参数、共享服务配置或应用源码。
+
+首次 `wsl -d Ubuntu -u root -- sh -s` 采到 1037 条时钟样本，但 PowerShell 管道末尾的 CRLF 使 `cat` 把 CR 当成文件名后缀，退出 1，未导出函数跟踪。保留原样本。改为将 LF 脚本写入独立证据目录，再执行 `wsl -d Ubuntu -u root -- sh /mnt/c/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1099/capture.sh`，退出 0。73 秒采得 1817 条时钟样本、106 条跟踪记录，缓冲统计 106/106。退出后核对临时实例已清理。
+
+| 采样结束时的单调时间（秒） | 单调区间（秒） | 墙钟差（秒） | 区间内 `initd` 的 `do_settimeofday64 <- do_sys_settimeofday64`（秒） |
+| --- | --- | --- | --- |
+| 593611.020610 | 0.040186 | -10.425013 | 593610.998032 |
+| 593641.043890 | 0.040114 | -11.466649 | 593641.003915 |
+| 593671.013823 | 0.040132 | -10.837075 | 593671.008636 |
+
+三次 `initd` 写入相隔约 30 秒，均落入真实倒退的观察区间。三个随后的墙钟前跳为 +11.549、+11.484、+11.490 秒，邻近记录中有 `systemd-timesyn` 的 `clock_adjtime`，也有 `chronyd` 的调用。此次没有调用参数或返回值，不能据此认定哪一方写入前跳，也未验证是哪项配置驱动 `initd` 的周期行为。当前 `hv_set_host_time` 未被观测到。跟踪 PID 使用内核视角，之后在 Ubuntu 的 PID 命名空间未读到同编号身份，不能靠 PID 推定服务归属。
+
+私有证据目录 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1099/`。`capture.sh` SHA256 `A692B29969E4C69DF8595FF6291037403A01FA30A5A1EB659F366C8E5F0E2DFE`，首次 `kernel-trace-and-clock.txt` 为 `EFD39BA05E0B23E7C0EA1BB5E5DEFB2D78A1B779746321CD417A9FC203538722`，完整 `kernel-trace-complete.txt` 为 `C68A16C44035343BE3910CC79208F01A1FE616C28B7CA204FDC018CF7D57FB2E`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/E3 §13.3、H07 | §1099 | 临时内核函数跟踪与墙钟采样，沿用 §1098 真实业务失败 | 三次倒退均关联 `initd` 显式调时。首次跟踪导出失败保留 | 确认宿主同步路径及稳定化措施，复验原 TTL 下的矩阵。未重跑产品测试，D/E 供应商与 F 跨主机/正式发布门仍开放 | 本节证据独立提交，ID 见 Git 历史 |
