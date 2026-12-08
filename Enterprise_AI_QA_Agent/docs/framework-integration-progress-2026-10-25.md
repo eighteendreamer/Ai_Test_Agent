@@ -40715,3 +40715,17 @@ TDD/回归事实：首次把新运行器场接入完整消费者时，两个旧t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1，C §10.1/H11 | §1095 | 现有普通待办与归档 Worker 夹具 | 专项 1 通过，消费者 29 通过、2 筛除 | 跨主机与正式切换回滚、D/E 发布门 | 本节与测试同一提交，ID 见 Git 历史 |
+
+## 1096. v4 F §14.2：当前制品本机 API 回滚后结算原待审批任务（2026-12-08）
+
+参考 §1068 的 `scoped_installed_releases`，给 `test_framework_installed_current_approval.py` 接入原锁离线安装夹具。启用 `RUN_OFFLINE_RELEASE_INSTALL=1` 时临时创建两套独立依赖环境，默认仍接受已安装环境的证据。当前制品由 `a9f19d47832b97ff0998a95ecbb1051e50bd39ab` 归档，SHA256 为 `b2465c2b750971458f2b9260153dc032e43ec91638435cb61bafbac0ce2381d6`。
+
+真实本机 API 在原审批挂起时关闭新 Turn 路由并同端口重启。前后查询同一 Run，内容一致，87 张 PostgreSQL 表行快照相同，SHA256 均为 `EB42ECE81FB403AD4F3271CC32CA04B7A24DF564A522DABA15326624AD714084`。随后通过原审批 HTTP 入口提交拒绝决定，原绑定 Worker 完成结算与重复投递确认。两次 API 和五次 CLI 启动均核对制品身份与运行配置。服务复用 `bigdata-major`，Redis DB13 初始为空，业务场使用隔离测试资源和本机合成模型。
+
+从 `Agent_Server` 用 `E:/MiniConda3/envs/Agent/python.exe -B -X utf8 -u -m pytest`，启用 `RUN_INSTALLED_RELEASE_APPROVAL=1`、`RUN_OFFLINE_RELEASE_INSTALL=1`、`RUN_LIVE_EXECUTION_CLI_TESTS=1` 和 `RUN_LIVE_RUSTFS_TESTS=1`，使用 §1068 的原锁 wheel 目录，将 `DATABASE__REDIS_URL` 与 `QA_ISOLATED_RUNTIME_REDIS_URL` 设为 `redis://127.0.0.1:6379/13`。节点 `tests/test_framework_installed_current_approval.py::test_current_installed_release_accepts_original_approval_after_api_rollback[denied-openai_chat_completions] -q -rs --tb=short --basetemp=C:/qa-1096-rollback` 实际 **1 passed／691.11s**。当前只运行该参数，同模块另七参数未运行。
+
+路由及预检另用 `E:/MiniConda3/envs/Agent/python.exe -m pytest -q tests/test_framework_route_rollback.py tests/test_framework_deployment_preflight.py tests/test_release_rollback_preflight.py tests/test_framework_release_binding.py -k 'not test_framework_release_binding or disabled_new_turn_admission or serializes_first_binding_and_reuses_it_after_route_changes' --tb=short`，启用 `RUN_LIVE_POSTGRES_TESTS=1` 和 `RUN_LIVE_REDIS_TESTS=1`，实际 **32 passed、99 deselected／243.37s**，两组均无 skip。JUnit 保存在 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261208-step1096/`，编译与限定 diff 检查通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.2／§15 | §1096 | 现有回滚验收接入离线依赖夹具 | 本机回滚 1 通过，路由预检 32 通过 | 其余传输及决定矩阵、跨主机恢复、正式切换与回滚、D/E 发布门 | 本节与测试同一提交，ID 见 Git 历史 |

@@ -1,6 +1,7 @@
 """The installed current release keeps pending approvals through API rollback."""
 from contextlib import asynccontextmanager
 import json
+import os
 
 import pytest
 
@@ -14,15 +15,23 @@ from tests.test_framework_installed_approval import (
 )
 from tests.test_framework_installed_lifecycle import installed_releases
 from tests.test_framework_chat_models import TRANSPORTS
+from tests.test_rustfs_installed_sdk import scoped_installed_releases
+
+
+@pytest.fixture(scope="module")
+def rollback_releases(request):
+    if os.getenv("RUN_OFFLINE_RELEASE_INSTALL") == "1":
+        return request.getfixturevalue("scoped_installed_releases")
+    return request.getfixturevalue("installed_releases")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_current_installed_release_accepts_original_approval_after_api_rollback(
-        tmp_path, installed_releases, decision, transport):
-    evidence, material, pythons, prefixes = installed_releases
-    store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
+        tmp_path, rollback_releases, decision, transport):
+    evidence, material, pythons, prefixes = rollback_releases
+    store, references, sources = await build_installed_release_pair(tmp_path, rollback_releases)
     reference, source = references[1], sources[1]
     observed = []
 
