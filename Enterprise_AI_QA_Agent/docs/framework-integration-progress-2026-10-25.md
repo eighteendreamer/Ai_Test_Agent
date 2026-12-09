@@ -41327,3 +41327,15 @@ TDD：最初 `-k summary-position` **1失败／59.42秒**，Worker fixture仍套
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3；§10.1/H06、§15 | §1135 | 复用 bigdata-major RediSearch；现有真实 Redis 向量切换／回退用例 | DB15契约失败1次后DB0通过1；DB0 key数和索引数前后核验 | A3重建取消／恢复、独立PG19 Outbox／Worker验收、清理矩阵及A1/A2/B/C/D/E/F和完整发布门 | 本节与证据映射同一提交 |
+
+## 1136. v4 A3；§10.1/H06：补跑 Memory 重建服务与任务派发单测（2026-12-09）
+
+在 §1135 的真实 Redis 向量切换／回退验收后，执行 `tests/test_memory_vector_rebuild.py tests/test_vector_rebuild_task_dispatch.py -q -rs --tb=short --basetemp=C:/qa-1135-rebuild-unit`，**13 passed／3.67秒，0 skip、failure、error 或 deselect**。验证范围是替身驱动的服务/任务派发单测：预览无副作用、分页幂等、校验后激活、失败可重试、进度先于终态及重复终态不重建；不等同于真实 PG Outbox、Redis Worker 或 OS 强杀恢复。
+
+环境边界也已核实：本机没有 `aiqa-v4-pg19-test` 容器或 PostgreSQL 19 测试镜像；`bigdata-major` 虽安装 PostgreSQL 19，但当前只有共享 `main` 集群在线，pgvector 默认版本为 0.8.7，容器内也没有本项目 Python/pytest 运行依赖。按跨聊天隔离要求，不连接或重启共享集群。独立 PG19／固定 pgvector 0.8.6 的 A3 真实 Outbox／Worker 验收仍待可访问的独立测试实例。
+
+JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1135/rebuild-unit.xml` SHA256 `B3E0C21DA3FF1C3B77F345EE47DD1390EFCBFBBBD8E19D2C830479D061EB79F3`。本步无代码、依赖或跨层契约变更；未运行真实取消／强杀矩阵。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3；§10.1/H06、§15 | §1136 | Memory 重建服务与 durable task handler 单测复核 | 13通过、0跳过；真实Redis切换/回退见§1135 | 独立PG19/固定pgvector 0.8.6下取消、恢复与强杀；资源清理矩阵及A1/A2/B/C/D/E/F与全套发布门 | 本节与证据映射同一提交 |
