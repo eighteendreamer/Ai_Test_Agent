@@ -27,7 +27,7 @@ from src.application.models.framework_model_budget_projection import read_model_
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.framework_event_completion import (
     RuntimeCheckpointEventPrefix, RuntimeEventReference, read_checkpoint_event_prefix,
-    read_pending_tool_event_tail,
+    read_pending_tool_event_tail, read_paused_subagent_event_tail,
 )
 from src.runtime.framework_message_result_reader import read_message_originals
 from src.runtime.framework_message_stages import (
@@ -225,6 +225,10 @@ def read_paused_subagent_pending_original(
         cur, settings, source, root_pending.proof, child_pending, preparation)
     event_log = read_checkpoint_event_prefix(cur, settings, source, preparation, root_pending)
     prefix = RuntimeCheckpointEventPrefix.model_validate(root_pending.checkpoint_event_prefix)
+    tail_events, tail_references = read_paused_subagent_event_tail(
+        cur, settings, source, prefix, root_pending, checked_child,
+        prefix_event_log=event_log, preparation=preparation)
+    event_log = [*event_log, *tail_events]
     facts = project_deep_agent_checkpoint_callback_facts(preparation.runtime_preparation,
         event_log=event_log, returned_event_offset=prefix.returned_event_offset)
     callbacks = tuple(item for item in facts.subagent_events
@@ -235,7 +239,7 @@ def read_paused_subagent_pending_original(
         cur, settings, source, root_pending.proof, checked_child, preparation)
     _require(rechecked_child == checked_child,
         "Native child checkpoint changed while verifying its original paused callback")
-    event_references = tuple(prefix.events)
+    event_references = (*prefix.events, *tail_references)
     read = FrameworkPausedSubagentOriginalRead(root_native_read=root_pending,
         child_pending=checked_child, checkpoint_event_prefix=prefix, event_log=tuple(deepcopy(event_log)),
         event_references=event_references, subagent_events=deepcopy(checked_callbacks),
@@ -904,9 +908,28 @@ def _read_paused_subagent_originals(tasks, binding, task_id, before, native, chi
         _require(completion is None and all(call.phase == "completed" for call in budget.calls),
             "Paused subagent has unresolved model attempts or an existing graph completion")
         prefix = paused.checkpoint_event_prefix
-        _require(prefix.schema_version in {2, 3}
-            and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
+        _require(prefix.schema_version in {2, 3},
+            "Paused subagent checkpoint has no original model budget")
+        prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
+        prefix_calls = {call.intent.attempt_id: call for call in prefix_budget.calls}
+        current_calls = {call.intent.attempt_id: call for call in budget.calls}
+        _require(prefix_budget.policy == budget.policy
+            and len(prefix_calls) == len(prefix_budget.calls)
+            and len(current_calls) == len(budget.calls)
+            and all(current_calls.get(key) == value for key, value in prefix_calls.items()),
             "Paused subagent checkpoint model settlement differs from its original ledger")
+        for key, call in current_calls.items():
+            if key in prefix_calls:
+                continue
+            namespace = call.intent.checkpoint_namespace or ""
+            _require("|model:" in namespace,
+                "Paused subagent added model call has no exact child native position")
+            selected = require_settled_pending_subagent_model_call(
+                binding, source, paused.child_pending, budget,
+                model_task_id=namespace.rsplit("|model:", 1)[-1],
+                branch_name=paused.child_pending.subagent_type, checkpoint_namespace=namespace)
+            _require(selected == call,
+                "Paused subagent added model call differs from its native position")
         _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
             "Paused subagent still has an unsettled tool effect")
         outputs, artifacts_hash, objects_hash = read_projected_job_outputs(

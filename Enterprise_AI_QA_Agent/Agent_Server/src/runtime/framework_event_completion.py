@@ -602,6 +602,75 @@ def _read_event_references(cur, settings, binding, references, *, before_sequenc
     return event_log
 
 
+def read_paused_subagent_event_tail(cur, settings, source, prefix, root_pending, child_pending, *,
+                                   prefix_event_log, preparation):
+    """Authenticate the task-tool lifecycle ACKs written after its parent checkpoint.
+
+    No upstream counterpart (checked: read_pending_tool_event_tail, pinned
+    BaseTool.arun callbacks, v4 §10.1): an interrupted task writes no new root
+    checkpoint after its awaited paused callback. Read original rows only.
+    """
+    from src.application.deep_agents.native_pending import validate_native_subagent_callback_position
+    from src.application.runtime.turn_projection import project_deep_agent_checkpoint_callback_facts
+    from src.infrastructure.storage_utils import ensure_utc_datetime
+    from src.runtime.execution_logging import build_graph_event_intent, subagent_event_details
+    from src.schemas.framework_graph_input import FrameworkTerminalEventPreparation, TERMINAL_EVENT_PREPARATION_KEY
+
+    binding = source.binding
+    rules = FrameworkTerminalEventPreparation.model_validate(
+        preparation.runtime_preparation.initial_state["context_bundle"].get(TERMINAL_EVENT_PREPARATION_KEY))
+    cur.execute(f"SELECT id,session_id,type,timestamp,payload,event_sequence FROM "
+        f"{settings.database.postgres_event_table} WHERE session_id=%s AND payload->>'turn_id'=%s "
+        "AND payload ? 'step' AND event_sequence>%s ORDER BY event_sequence FOR SHARE",
+        (binding.session_id, binding.turn_id, prefix.events[-1].event_sequence))
+    rows = [dict(row) for row in cur.fetchall()]
+    events, references = [], []
+    previous_sequence = prefix.events[-1].event_sequence
+    for row in rows:
+        payload = dict(row["payload"] or {})
+        context = payload.pop("_harness_context", {})
+        callback = payload.get("subagent_event")
+        # Correlation enrichment is optional in the existing event store.
+        # The verified checkpoint/claim and exact native task pair anchor
+        # provenance; an explicitly conflicting enrichment still rejects.
+        _require(row["type"] in {"graph.subagent_started", "graph.subagent_paused"}
+            and isinstance(callback, dict)
+            and callback.get("checkpoint_namespace") == child_pending.checkpoint_namespace
+            and isinstance(context, dict)
+            and context.get("attempt_id", source.attempt_id) == source.attempt_id
+            and context.get("worker_id", source.worker_id) == source.worker_id
+            and row["event_sequence"] > previous_sequence,
+            "Paused subagent callback tail contains unrelated events or a foreign producer")
+        timestamp = ensure_utc_datetime(row["timestamp"])
+        _require(timestamp is not None, "Paused subagent callback has no original timestamp")
+        name, phase, message, details = subagent_event_details(callback, pilot_stage=rules.pilot_stage)
+        state = {"session_id": binding.session_id, "turn_id": binding.turn_id,
+            "trace_id": preparation.trace_id, "event_log": [*prefix_event_log, *events]}
+        expected = build_graph_event_intent(state, name, phase, message,
+            event_id=row["id"], timestamp=timestamp, **details)
+        _require(payload == expected.payload,
+            "Paused subagent callback tail differs from its original lifecycle envelope")
+        intent = dict(id=row["id"], timestamp=timestamp.isoformat(), type=row["type"], payload=payload)
+        _require_event_intent(row, ExecutionEvent(session_id=binding.session_id, **intent))
+        events.append(intent)
+        references.append(RuntimeEventReference(event_id=intent["id"], timestamp=intent["timestamp"],
+            event_sequence=row["event_sequence"], intent_sha256=approval_value_hash(intent),
+            row_sha256=_event_row_hash(row)))
+        previous_sequence = row["event_sequence"]
+    combined = [*prefix_event_log, *events]
+    _require_ordered_log(binding, combined, prefix.returned_event_offset)
+    facts = project_deep_agent_checkpoint_callback_facts(preparation.runtime_preparation,
+        event_log=combined, returned_event_offset=prefix.returned_event_offset)
+    callbacks = tuple(item for item in facts.subagent_events
+        if item.get("checkpoint_namespace") == child_pending.checkpoint_namespace)
+    validate_native_subagent_callback_position(binding, root_pending, child_pending, callbacks)
+    logger.info("framework_paused_subagent_event_tail_read", extra={
+        "binding_id": binding.binding_id, "task_id": source.task_id,
+        "checkpoint_id": prefix.checkpoint_id, "tail_event_count": len(events),
+        "checkpoint_namespace": child_pending.checkpoint_namespace})
+    return events, tuple(references)
+
+
 def read_pending_tool_event_tail(cur, settings, binding, prefix, native, jobs, *, prefix_event_log):
     """Read only the callback suffix proven by already returned native tools.
 

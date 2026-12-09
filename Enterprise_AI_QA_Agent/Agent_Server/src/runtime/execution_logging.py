@@ -86,6 +86,25 @@ def governed_tool_event_type(status: str) -> str:
         status, "tool.execution_failed")
 
 
+def subagent_event_details(item, *, pilot_stage):
+    """One lifecycle event envelope for normal execution and original-source reads."""
+    event_type = str(item.get("type") or "")
+    messages = {
+        "started": "Deep Agents cognitive subagent started.",
+        "completed": "Deep Agents cognitive subagent completed.",
+        "paused": "Deep Agents cognitive subagent paused at an interrupt.",
+        "failed": "Deep Agents cognitive subagent failed.",
+    }
+    if event_type not in messages:
+        raise ValueError("Deep Agents emitted an unsupported subagent lifecycle event")
+    return ("graph.subagent_" + event_type, "deepagents.subagent", messages[event_type], {
+        "harness": "deepagents", "pilot_stage": pilot_stage, "subagent_event": dict(item),
+        "subagent_name": str(item.get("name") or ""),
+        "subagent_run_id": str(item.get("run_id") or ""),
+        "parent_run_id": str(item.get("parent_run_id") or ""),
+        "dispatch_owner": "deepagents", "persistent_worker": False})
+
+
 def _governed_tool_event_details(event_type, tool_harness, *, tool_key, call_id, record=None, replayed=None):
     phase = f"{tool_harness}.tool_governance"
     if event_type == "tool.execution_requested":

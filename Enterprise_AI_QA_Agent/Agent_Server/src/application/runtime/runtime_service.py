@@ -70,7 +70,7 @@ from src.runtime.execution_context import graph_event_scope, current_framework_o
 from src.runtime.execution_logging import (
     GRAPH_EVENT_LOG_VERSION_KEY, append_graph_event, append_graph_event_durable,
     append_governed_tool_event_durable, complete_graph_event_log, governed_tool_event_type,
-    prepare_graph_event_log, truncate_text, append_graph_event_intent_durable,
+    prepare_graph_event_log, truncate_text, append_graph_event_intent_durable, subagent_event_details,
 )
 from src.schemas.model_config import ModelConfigRecord, is_model_failure_summary
 from src.schemas.session import (
@@ -521,32 +521,14 @@ class RuntimeService:
             raise ValueError("Projection identity requires its bound graph-input persistence callback")
         async def on_subagent_event(item: dict[str, Any]) -> None:
             event_type = str(item.get("type") or "")
-            event_projection = {
-                "started": ("graph.subagent_started", "Deep Agents cognitive subagent started."),
-                "completed": ("graph.subagent_completed", "Deep Agents cognitive subagent completed."),
-                "paused": ("graph.subagent_paused", "Deep Agents cognitive subagent paused at an interrupt."),
-                "failed": ("graph.subagent_failed", "Deep Agents cognitive subagent failed."),
-            }
-            if event_type not in event_projection:
+            try:
+                event_name, phase, message, payload = subagent_event_details(item, pilot_stage=pilot_stage)
+            except ValueError:
                 logger.warning("deep_agent_subagent_event_rejected", extra={
                     "session_id": request.session_id, "turn_id": request.turn_id,
                     "event_type": event_type, "error_type": "unsupported_lifecycle_event"})
-                raise ValueError("Deep Agents emitted an unsupported subagent lifecycle event")
-            event_name, message = event_projection[event_type]
-            await append_graph_event_durable(
-                state,
-                event_name,
-                "deepagents.subagent",
-                message,
-                harness="deepagents",
-                pilot_stage=pilot_stage,
-                subagent_event=dict(item),
-                subagent_name=str(item.get("name") or ""),
-                subagent_run_id=str(item.get("run_id") or ""),
-                parent_run_id=str(item.get("parent_run_id") or ""),
-                dispatch_owner="deepagents",
-                persistent_worker=False,
-            )
+                raise
+            await append_graph_event_durable(state, event_name, phase, message, **payload)
         approvals: list[dict[str, Any]] = []
         streamed_output = False
 

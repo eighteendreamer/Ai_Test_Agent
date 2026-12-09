@@ -397,7 +397,7 @@ async def test_deepagents_task_lifecycle_callback_exposes_native_tool_position()
 
 
 @pytest.mark.asyncio
-async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
+async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure(monkeypatch):
     from deepagents import create_deep_agent
     from deepagents.backends import StateBackend
     from deepagents.middleware import SubAgentMiddleware
@@ -502,6 +502,10 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
     from src.application.deep_agents import native_pending as native_pending_module
     from src.runtime import framework_message_pending_reader as pending_reader_module
 
+    # This remains a reader-composition test. Durable SQL tail validation has
+    # its own live test, rather than inventing a cursor around InMemorySaver.
+    monkeypatch.setattr(pending_reader_module, "read_paused_subagent_event_tail",
+        lambda *_args, **_kwargs: ([], ()))
     preparation = SimpleNamespace(runtime_preparation=object())
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(native_pending_module, "read_native_subagent_pending_original",

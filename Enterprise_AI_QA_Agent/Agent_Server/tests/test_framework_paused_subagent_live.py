@@ -1,0 +1,211 @@
+"""Actual persisted child interrupt, ACK events and domain originals."""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+import pytest_asyncio
+
+from src.runtime.execution_context import framework_owner_scope
+from src.runtime.framework_message_pending_reader import read_pending_message
+from tests.test_agent_task_dispatch import harness
+from tests.test_framework_checkpoint_fencing import checkpoint_harness
+from tests.test_framework_approval_projection import projection_harness
+
+
+@pytest_asyncio.fixture
+async def live_model_objects(projection_harness):
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+
+    objects = ArtifactStorageService(projection_harness.settings)
+    objects._rustfs_client().head_bucket(Bucket=projection_harness.settings.storage.rustfs_bucket)
+    try:
+        yield objects
+    finally:
+        calls = getattr(projection_harness, "paused_live_calls", None)
+        if calls is not None:
+            snapshot = await calls.snapshot(projection_harness.binding)
+            targets = {call.request.storage_uri for call in snapshot.calls if call.request is not None}
+            targets.update(observation.response.storage_uri for call in snapshot.calls
+                for observation in call.response_observations)
+            for uri in targets:
+                await objects.delete_object_uri(uri)
+        await objects.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
+    reason="requires existing RustFS and fixture-owned model evidence objects")
+async def test_main_reader_authenticates_persisted_paused_child_domain(
+        projection_harness, live_model_objects, tmp_path, monkeypatch):
+    from langchain_core.tools import tool
+    from langgraph.types import interrupt
+    from src.application.deep_agents.result_projection import DeepAgentRuntimeError
+    from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy, model_config_fingerprint
+    from src.application.models.framework_model_evidence import FrameworkModelEvidence
+    from src.application.models.model_runtime_service import ModelRuntimeService
+    from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+    from src.runtime.session_event_sink import SessionEventSink
+    from src.schemas.framework_graph_input import FrameworkProjectionIdentity
+    from src.schemas.framework_model_call import FrameworkModelBudget
+    from src.schemas.session import ExecutionRequest, SendMessageRequest, SessionStatus
+    from tests.test_framework_approval_runtime import build_runtime
+    from tests.test_framework_chat_models import _config, _provider, _tool_reply
+    from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
+
+    @tool
+    def pause_for_review(value: str) -> str:
+        """Fixture-owned deterministic child interrupt, with no external side effect."""
+        return interrupt({"review_value": value})
+
+    # Keep the actual runtime, SDK, ledger, saver and event writer. Only the
+    # provider response and the interrupting tool are fixture-controlled.
+    def response(body):
+        messages = body["messages"]
+        names = {item["function"]["name"] for item in body.get("tools", [])}
+        if "pause_for_review" in names:
+            name, arguments = "pause_for_review", {"value": "child"}
+        elif not any(item.get("role") == "tool" for item in messages):
+            name, arguments = "inspect_value", {"value": "A"}
+        elif "task" in names:
+            name, arguments = "task", {"description": "Inspect the fixed evidence",
+                "subagent_type": "code-review-researcher"}
+        else:
+            pytest.fail(f"Unexpected fixture tools: {sorted(names)}")
+        reply = _tool_reply("openai_chat_completions")
+        reply["id"] = f"chatcmpl_{name}"
+        reply["choices"][0]["message"]["tool_calls"][0].update(id=f"call-{name}",
+            function={"name": name, "arguments": json.dumps(arguments)})
+        return reply
+
+    h = projection_harness
+    with _provider("openai_chat_completions", response_factory=response) as (url, requests):
+        config = _config("openai_chat_completions", url, key="fake")
+        await h.tasks.finish(h.owner, status="completed", result_status="completed")
+        session = await h.store.get_session(h.session_id)
+        session.status = SessionStatus.idle
+        await h.store.save_session(session)
+        h.binding = make_binding(h.session_id, "paused-child-" + uuid4().hex,
+            model_config_fingerprint=model_config_fingerprint(config))
+        calls = PostgresFrameworkModelCalls(h.settings)
+        await calls.initialize()
+        h.paused_live_calls = calls
+        h.tables.extend([calls.budgets_table, calls.calls_table, calls.uploads_table])
+        budget = FrameworkModelBudget(max_calls=8, max_tokens=500_000,
+            deadline_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+            model_config_fingerprints={"fake": model_config_fingerprint(config)})
+        payload = make_payload().model_copy(update={"content": "Inspect then delegate", "model_key": "fake",
+            "context": {"requested_tool_keys": ["inspect_value"], "project_root": str(tmp_path)}})
+        message = make_message(h, h.binding).model_copy(update={"content": payload.content,
+            "metadata": {"turn_id": h.binding.turn_id, "context_eligible": True, "delivery_status": "delivered"}})
+        task = await h.tasks.submit_v2(make_command(h, h.binding), payload, message,
+            idempotency_key=uuid4().hex, model_budget=budget)
+        h.owner = await h.tasks.claim(task.id, worker_id="paused-child", expected_binding=h.binding)
+        await h.tasks.begin(h.owner, resource_id="paused-child", fencing_token=3)
+        await h.tasks.renew_framework_execution(h.owner, 120)
+        h.effects = []
+        descriptor = h.registry.get("inspect_value").model_copy(update={"permission_level": "safe"})
+        h.registry.register_dynamic(descriptor, "inspect_value")
+        build_runtime(h, model_call_policy=FrameworkModelCallPolicy(
+            calls=calls, model_config_resolver=lambda _key: config,
+            evidence=FrameworkModelEvidence(objects=live_model_objects, writes=calls)))
+        models = ModelRuntimeService(SimpleNamespace(get_runtime_config=lambda _key: config), h.settings)
+        h.runtime._model_runtime_service = models
+        h.runtime._deep_agent_read_only_filesystem_enabled = True
+        h.runtime._deep_agent_cognitive_subagents_enabled = True
+        adapter = h.runtime._deep_agent_bound_runtime_adapter
+        adapter._model_resolver = models.resolve_langchain_chat_model
+        configure = adapter._configure_harness
+
+        def configure_fixture(*args, **kwargs):
+            options, cleanup = configure(*args, **kwargs)
+            options["subagents"][0]["tools"] = [pause_for_review]
+            return options, cleanup
+
+        monkeypatch.setattr(adapter, "_configure_harness", configure_fixture)
+        session = await h.store.get_session(h.session_id)
+        request = ExecutionRequest(session_id=h.session_id, turn_id=h.binding.turn_id,
+            trace_id=h.owner.trace_id, user_message=payload.content, normalized_input=payload.content,
+            mode_key="default", agent_key="coordinator", model_key="fake", runtime_binding=h.binding,
+            context=payload.context)
+        stages = FrameworkMessageStages(h.tasks)
+        await stages.begin(h.owner.runtime_owner, message_source_manifest(
+            session, h.binding, SendMessageRequest.model_validate(h.owner.input),
+            modes=h.sessions._mode_registry.list()))
+        await stages.freeze_execution(h.owner.runtime_owner, request)
+        await stages.submit_runtime(h.owner.runtime_owner)
+        identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id="paused-assistant",
+            snapshot_id="paused-snapshot", snapshot_version=1, snapshot_created_at=datetime(2026, 12, 10))
+        sink = SessionEventSink(h.store, h.session_id, capacity=1, fence={}, runtime_owner=h.owner.runtime_owner)
+        with framework_owner_scope(h.owner.runtime_owner), pytest.raises(DeepAgentRuntimeError):
+            await sink.run(h.runtime.execute_turn, session, request, projection_identity=identity,
+                on_graph_input=lambda raw: stages.record_graph_input(h.owner.runtime_owner, raw))
+        before_stage = stages.get(h.owner.id, h.session_id)
+        before_jobs = [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)]
+        before_events = await h.store.list_events(h.session_id)
+        before_budget = await calls.snapshot(h.binding)
+        before_effects = list(h.effects)
+        assert len(requests) == 3 and len(before_jobs) == 1
+        assert len(before_budget.calls) == 3 and all(item.phase == "completed" for item in before_budget.calls)
+        assert [item.type for item in before_events].count("graph.subagent_paused") == 1
+        read = await read_pending_message(h.tasks, h.binding, h.owner.id,
+            native_reader=adapter.open_native_reader)
+        assert read.execution_authority is False
+        assert read.domain_originals["tool_jobs"] == before_jobs
+        assert read.domain_originals["model_budget"] == before_budget.model_dump(mode="json")
+        assert len(read.domain_originals["tool_materials"]) == 1
+        assert [item["type"] for item in read.subagent_events] == ["started", "paused"]
+        assert len(requests) == 3 and h.effects == before_effects
+        assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
+        assert await h.store.list_events(h.session_id) == before_events
+        assert stages.get(h.owner.id, h.session_id) == before_stage
+        from copy import deepcopy
+        from src.infrastructure.postgres_runtime import postgres_connect
+        from src.runtime.framework_event_completion import read_checkpoint_event_prefix, read_paused_subagent_event_tail
+        from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+        from src.schemas.framework_graph_input import parse_graph_input_asset
+
+        preparation = parse_graph_input_asset(before_stage.source_manifest["graph_input_asset"])
+        tail = read.event_references[len(read.checkpoint_event_prefix.events):]
+        assert len(tail) == 2  # Both task lifecycle ACKs follow the root tools checkpoint.
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            prefix_log = read_checkpoint_event_prefix(cur, h.settings, read.source,
+                preparation, read.root_native_read)
+            target = tail[-1].event_id
+            cur.execute(f"SELECT payload FROM {h.settings.database.postgres_event_table} WHERE id=%s", (target,))
+            original_payload = cur.fetchone()["payload"]
+            for changed in ("run_id", "tool_call_id", "checkpoint_namespace", "task_path",
+                            "step", "envelope", "producer", "missing", "unrelated", "duplicate"):
+                payload = deepcopy(original_payload)
+                if changed in {"run_id", "tool_call_id", "checkpoint_namespace", "task_path"}:
+                    payload["subagent_event"][changed] = "foreign"
+                elif changed == "step":
+                    payload["step"] += 1
+                elif changed == "envelope":
+                    payload["persistent_worker"] = True
+                elif changed == "producer":
+                    payload.setdefault("_harness_context", {})["worker_id"] = "foreign"
+                cur.execute("SAVEPOINT paused_tail_drift")
+                try:
+                    if changed == "missing":
+                        cur.execute(f"DELETE FROM {h.settings.database.postgres_event_table} WHERE id=%s", (target,))
+                    elif changed == "duplicate":
+                        cur.execute(f"INSERT INTO {h.settings.database.postgres_event_table} "
+                            "(id,session_id,type,timestamp,payload) "
+                            f"SELECT %s,session_id,type,timestamp,payload FROM {h.settings.database.postgres_event_table} "
+                            "WHERE id=%s", ("duplicate-" + uuid4().hex, target))
+                    else:
+                        cur.execute(f"UPDATE {h.settings.database.postgres_event_table} "
+                            "SET payload=%s::jsonb,type=%s WHERE id=%s",
+                            (json.dumps(payload), "graph.subagent_completed" if changed == "unrelated"
+                                else "graph.subagent_paused", target))
+                    with pytest.raises((FrameworkMessageStageRecoveryRequired, ValueError)):
+                        read_paused_subagent_event_tail(cur, h.settings, read.source,
+                            read.checkpoint_event_prefix, read.root_native_read, read.child_pending,
+                            prefix_event_log=prefix_log, preparation=preparation)
+                finally:
+                    cur.execute("ROLLBACK TO SAVEPOINT paused_tail_drift")
+                    cur.execute("RELEASE SAVEPOINT paused_tail_drift")
