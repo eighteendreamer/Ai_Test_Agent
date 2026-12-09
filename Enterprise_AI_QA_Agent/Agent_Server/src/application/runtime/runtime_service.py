@@ -524,6 +524,7 @@ class RuntimeService:
             event_projection = {
                 "started": ("graph.subagent_started", "Deep Agents cognitive subagent started."),
                 "completed": ("graph.subagent_completed", "Deep Agents cognitive subagent completed."),
+                "paused": ("graph.subagent_paused", "Deep Agents cognitive subagent paused at an interrupt."),
                 "failed": ("graph.subagent_failed", "Deep Agents cognitive subagent failed."),
             }
             if event_type not in event_projection:

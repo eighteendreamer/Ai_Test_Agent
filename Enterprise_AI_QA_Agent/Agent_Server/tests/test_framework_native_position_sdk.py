@@ -395,6 +395,47 @@ async def test_deepagents_task_lifecycle_callback_exposes_native_tool_position()
 
 
 @pytest.mark.asyncio
+async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
+    from deepagents import create_deep_agent
+    from deepagents.backends import StateBackend
+    from deepagents.middleware import SubAgentMiddleware
+    from langchain_core.tools import tool
+    from langgraph.types import interrupt
+    from src.application.deep_agents.runtime_adapter import DEEP_AGENT_RUN_NAME, _invoke_with_subagent_events
+
+    @tool
+    def pause_for_review(value: str) -> str:
+        """Pause the child graph with an original interrupt value."""
+        return interrupt({"review_value": value})
+
+    child_spec = {
+        "name": "code-review-researcher", "description": "Run a bounded child check",
+        "system_prompt": "Pause for review.",
+        "model": PositionModel(responses=[AIMessage(id="paused-child-source", content="", tool_calls=[{
+            "name": "pause_for_review", "args": {"value": "fixed"}, "id": "paused-child-call"}])]),
+        "tools": [pause_for_review],
+    }
+    parent_model = PositionModel(responses=[AIMessage(id="paused-parent-source", content="", tool_calls=[{
+        "name": "task", "args": {"description": "Inspect the fixed value",
+            "subagent_type": "code-review-researcher"}, "id": "paused-task-call"}])])
+    saver = ObservedMemorySaver()
+    agent = create_deep_agent(model=parent_model, tools=[], checkpointer=saver,
+        middleware=[SubAgentMiddleware(backend=StateBackend(), subagents=[child_spec])])
+    config = {"configurable": {"thread_id": "callback-paused-child-thread"}}
+    _, events = await _invoke_with_subagent_events(agent,
+        {"messages": [("user", "inspect")]},
+        {**config, "run_name": DEEP_AGENT_RUN_NAME,
+            "metadata": {"turn_id": "callback-paused-child-thread"}},
+        on_event=None, persistence_options={"durability": "sync"})
+    snapshot = await agent.aget_state(config)
+
+    assert snapshot.next == ("tools",) and len(snapshot.tasks) == 1
+    assert snapshot.tasks[0].interrupts
+    assert [item["type"] for item in events] == ["started", "paused"], events
+    assert events[0]["run_id"] == events[1]["run_id"]
+
+
+@pytest.mark.asyncio
 async def test_source_reader_rechecks_interrupted_task_child_with_postgres(checkpoint_harness, tmp_path):
     from deepagents import create_deep_agent
     from deepagents.backends import StateBackend

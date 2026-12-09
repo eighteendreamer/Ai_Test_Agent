@@ -375,6 +375,32 @@ def test_callback_source_preserves_failed_subagent_lifecycle():
     assert facts.subagent_events == callbacks
 
 
+def test_callback_source_preserves_paused_subagent_lifecycle_as_distinct_from_failure():
+    from src.application.runtime.turn_projection import project_deep_agent_callback_facts
+    from src.schemas.framework_approval import approval_value_hash
+
+    callbacks = [
+        {"type": "started", "name": "reader", "run_id": "run-pause", "parent_run_id": "root",
+            "tool_call_id": "tool-pause", "checkpoint_namespace": "tools:task-pause", "task_path": "task-path"},
+        {"type": "paused", "name": "reader", "run_id": "run-pause", "parent_run_id": "root",
+            "tool_call_id": "tool-pause", "checkpoint_namespace": "tools:task-pause", "task_path": "task-path"},
+    ]
+    events = [
+        {"id": str(index), "type": "graph.subagent_" + item["type"],
+            "payload": {"turn_id": "turn", "subagent_event": deepcopy(item)}}
+        for index, item in enumerate(callbacks)
+    ]
+    events.append({"id": "complete", "type": "runtime.turn_completed", "payload": {
+        "turn_id": "turn", "pilot_stage": "DA-E3", "adapter_stage": "DA-E3",
+        "callback_events_sha256": approval_value_hash(callbacks),
+    }})
+
+    facts = project_deep_agent_callback_facts(events, turn_id="turn", returned_event_offset=0)
+
+    assert facts.subagent_events == callbacks
+    assert facts.subagent_events[-1]["type"] == "paused"
+
+
 def test_callback_source_rejects_native_lifecycle_without_checkpoint_namespace():
     from src.application.runtime.turn_projection import project_deep_agent_callback_facts
 

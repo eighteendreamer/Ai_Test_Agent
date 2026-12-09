@@ -41719,3 +41719,17 @@ TDD：先加一个即使回调 digest 同步重算也会让同一 run 的 tool_c
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1167 | `turn_projection.py` 增加跨 prefix/suffix lifecycle identity validation；回归唯一 start、terminal 配对、task identity 漂移及合法 prefix-start | 漂移反例先红后绿；运行时与投影模块169通过6 skip；编译/diff通过 | 将持久 lifecycle facts 纳入 pending source read/digest/admission，再完成 PG 实验及 child 停止恢复闭环；全系统目标继续开放 | 本节与代码/测试同一提交 |
+
+## 1168. v4 C §11/§6.2：原生 child interrupt 使用 paused 生命周期
+
+固定依赖源码依据：当前环境锁定 LangGraph 安装中的 `langgraph/errors.py` 将 `GraphInterrupt` 定义为 `GraphBubbleUp` 的专用子类（`GraphInterrupt` class）；`langgraph/prebuilt/tool_node.py` 的工具执行边界显式捕获并重新传播 `GraphBubbleUp`，说明 interrupt 会穿过 task tool 的异常 callback。它解决“callback 收到 error 就等于业务失败”的误分类。本项目仅在 `on_tool_error` 对固定 SDK 的 `GraphInterrupt` 生成独立 `paused` 事件；其它异常仍为 `failed`，没有把取消或任意异常吞掉/改写。`runtime_service.py` 将其持久化为 `graph.subagent_paused`，终态投影允许并保留该类型，§1167 的生命周期连续性检查把 paused 与 completed/failed 同等视为已关闭的一次执行。
+
+TDD真实红样本：构造固定 Deep Agents `task` 子代理，child 工具调用 LangGraph `interrupt()`。修复前原 callback 事件为 `started, failed`，同次真实 root `StateSnapshot` 却为 `next=('tools',)` 且 task 带 interrupt，说明错误事件与原生持久状态矛盾；断言先以 **1 failed** 复现。最小修改后同一官方 SDK 图样本变为 `started, paused`，root 仍保留原 interrupt；一般 `RuntimeError` 样本继续产生 `failed`。新增投影测试确认 paused 是可读、可摘要的一种独立生命周期，不转换为失败。
+
+实际验证：定向 SDK interrupt／paused projection／普通异常三测 **3 passed**；`E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_native_position_sdk.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py -q --tb=short`：**176 passed、9 skipped**。skip 是未启用的 live PG/Redis 夹具，当前测试没有声称 paused event 已在数据库持久化或经过冷 Worker admission。`compileall` 与限定 diff 检查待本步最终提交前补跑。
+
+本步只修正子代理 interrupt 的审计语义，不等于已实现 v4 §11 的完整 checkpoint pause/resume、资源释放与重获、子图原件 source reader、message-stage recovery admission 或强杀后续接/不重放。下一出口须在 child pending source reader 中把 root task id、子图 namespace、tool_call_id/path、原 paused/start event 与 child checkpoint/task writes 原子比对，并接入摘要及 Worker 领取前准入。P0 §54 的 Delta/messages 根因与修复沿§54/§1092；当前较新证据为§1155矩阵62 passed/0 skip，仍须区分为既有证据而非本轮重跑。A1/A2/A3/B/C/D/E/F整体范围继续active。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11/§6.2 | §1168 | `runtime_adapter.py` 仅将固定 SDK `GraphInterrupt` 事件标成 paused；`runtime_service.py` 持久事件映射、`turn_projection.py` 可读性及固定图 interrupt 红测 | 原生图红测先证实 `failed`/pending interrupt 矛盾；改后3定向通过，三模块176通过9 skip | child checkpoint/task/event 同事务 reader、pending digest/admission、资源释放/重获与独立Worker强杀恢复；完整v4保持active | 本节与代码/测试同一提交 |

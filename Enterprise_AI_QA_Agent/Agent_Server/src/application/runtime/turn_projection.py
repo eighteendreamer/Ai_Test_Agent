@@ -191,7 +191,8 @@ def _deep_agent_callback_events(event_log, *, turn_id, returned_event_offset):
         native_fields = legacy_fields | {"tool_call_id", "checkpoint_namespace", "task_path"}
         valid_shape = isinstance(raw, dict) and frozenset(raw) in {
             frozenset(legacy_fields), frozenset(native_fields)}
-        if (event_type not in {"graph.subagent_started", "graph.subagent_completed", "graph.subagent_failed"}
+        if (event_type not in {"graph.subagent_started", "graph.subagent_completed", "graph.subagent_paused",
+                "graph.subagent_failed"}
             or not valid_shape or any(not isinstance(value, str) for value in raw.values())
             or raw["type"] != event_type.removeprefix("graph.subagent_")
             or (set(raw) == native_fields and not all(raw[key] for key in (
