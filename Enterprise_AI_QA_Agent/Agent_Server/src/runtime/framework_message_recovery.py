@@ -780,7 +780,10 @@ class FrameworkMessageRecovery:
                 and (pending_read.ready_model_call is not None or pending_read.completed_model_call is not None)
                 and stage.recoveries and stage.recoveries[-1].pending_sha256_version == 7
                 and pending_read.source.task_id != task_id)
-            required_version = (58 if advanced_unreserved and pending_read.completed_model_call is not None else
+            transferred_settlement = (pending_read is not None and pending_read.completed_model_call is not None
+                and bool(pending_read.completed_model_call.reservation_transfers))
+            required_version = (59 if transferred_settlement else
+                58 if advanced_unreserved and pending_read.completed_model_call is not None else
                 57 if advanced_unreserved else
                 56 if proof.get("pending_sha256_version") == 7 else
                 55 if proof.get("pending_sha256_version") == 6 else

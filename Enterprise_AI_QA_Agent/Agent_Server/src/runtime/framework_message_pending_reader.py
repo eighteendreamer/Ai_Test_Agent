@@ -97,12 +97,12 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
     ready = allow_ready and call.phase == "ready"
     source_owner = (source.task_id, source.attempt_id, source.owner_epoch)
     call_owner = (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
-    if ready and call.reservation_transfers:
+    if (ready or (allow_ready and call.phase == "completed")) and call.reservation_transfers:
         first_predecessor = call.reservation_transfers[0].predecessor
         call_owner = (first_predecessor.owner_task_id, first_predecessor.owner_attempt_id,
             first_predecessor.owner_epoch)
     owner_matches_source = call_owner == source_owner or (
-        (ready or (call.phase == "completed" and not call.reservation_transfers))
+        (ready or (allow_ready and call.phase == "completed"))
         and call_owner in reservation_producers)
     _require(all(item.phase == "completed" for item in prefix_budget.calls)
         and call.binding_id == binding.binding_id and (call.phase == "completed" or ready)
@@ -155,7 +155,7 @@ def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, nati
     call = require_settled_pending_model_call(binding, source, native, prefix_budget, budget,
         allow_ready=True, allow_unreserved=True, reservation_producers=reservation_producers)
     request_upload = None
-    if call is not None and call.phase == "ready":
+    if call is not None and (call.phase == "ready" or call.reservation_transfers):
         from src.runtime.postgres_framework_model_calls import (
             FrameworkModelRecoveryRequired, PostgresFrameworkModelCalls,
         )
@@ -470,12 +470,15 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
             and pending_recovery_sha256(read, version=7) == link.pending_sha256)
     if link.pending_sha256_version in {5, 6}:
         version = link.pending_sha256_version
-        if stage_schema_version < 49 + version or read.ready_model_call is None or read.source != link.pending_source:
+        call = read.ready_model_call or read.completed_model_call
+        if stage_schema_version < 49 + version or call is None or read.source != link.pending_source:
             return False
-        call = read.ready_model_call
         transfers = call.reservation_transfers
+        settled = read.completed_model_call is not None
+        if settled and (not transfers or call.owner_task_id != link.task_id):
+            return False
         attachment_transfer = None
-        if pending_recovery_digest_version(read) != version:
+        if (call.request is None) != (version == 6):
             # The upload journal identifies which transfer owner bound the
             # request. Only prefixes before that attachment can match v6.
             upload = read.ready_request_upload
@@ -490,7 +493,7 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
 
         budget = read.originals[-1]
         matches = 0
-        for count in range(len(transfers) + 1):
+        for count in range(len(transfers) + (0 if settled else 1)):
             if attachment_transfer is not None and count > attachment_transfer:
                 break
             kept_transfers = transfers[:count]
@@ -504,6 +507,12 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
                 "reservation_transfers": kept_transfers})
             if attachment_transfer is not None:
                 base = base.model_copy(update={"request": None})
+            if settled:
+                # Only the ready record authenticated by the actual transfer
+                # may match the old admission. Keep the completion intact.
+                base = base.model_copy(update={"phase": "ready", "started_at": None,
+                    "settled_at": None, "settled_response_id": None, "usage": None,
+                    "outcome_code": None, "response_observations": [], "wire_observations": []})
             if count < len(transfers):
                 encoded = json.dumps(base.model_dump(mode="json"), sort_keys=True,
                     ensure_ascii=False, separators=(",", ":"), allow_nan=False)
@@ -511,7 +520,7 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
                     continue
             base_budget = FrameworkModelBudgetSnapshot(policy=budget.policy, calls=[
                 base if item.intent.attempt_id == base.intent.attempt_id else item for item in budget.calls])
-            frozen = replace(read, ready_model_call=base,
+            frozen = replace(read, ready_model_call=base, completed_model_call=None,
                 model_calls_sha256=model_call_records_sha256(base_budget))
             if pending_recovery_sha256(frozen, version=version) == link.pending_sha256:
                 matches += 1

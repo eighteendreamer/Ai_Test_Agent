@@ -41237,3 +41237,15 @@ TDD红测：`tests/test_framework_message_pending_recovery.py -k 'killed_worker_
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1129 | Stage58、原准入与结算者谱系、原响应复用 | 红测保留，定向 31 通过，最终版本门 36 通过 | 带转移的完成记录、summary／子图、自然租约与发布门 | 本节与源码同一提交，ID 见 Git 历史 |
+
+## 1130. v4 C §6.2/§10.1：预留转移后的结算响应再次强杀（2026-12-09）
+
+续接 `0c4ac68bb`。接管 Worker 先持久转移 ready 调用，再发送并结算响应；SDK 节点尚未将结果写入检查点时强杀。Stage57／原 Stage56 的检查点生产者、pending admission 与当前账本 owner 不同，且当前账本已从 ready 变为 completed。复用 `FrameworkMessagePendingRead`、reservation transfer digest 和原上传日志，确认唯一保存的请求、响应及最终结算 owner属于该 attempt。前驱 Stage57 的第 5 版摘要仍需重建成绑定前 ready 账本以认证；当前 completed 来源按第 4 版冻结，签发 Stage59 后继。原响应供模型节点消费，不重新转移预算或发送。
+
+TDD 留证：`-k transferred-settled` 首次 1 失败、77 筛除（67.44秒），门前异常为同时选择 ready 与 completed；修正 fixture 的显式选择后 1 仍失败、77 筛除（30.37秒），实际拒绝原 Stage57 pending 摘要匹配。加入 transfer 来源与 ready 前驱摘要校验后，最终运行 `tests/test_framework_message_pending_recovery.py tests/test_framework_harness_settings.py -k 'transferred-settled or before-reserve-settled or unsaved-attached or pending_recovery_hash_versions or test_framework_harness_settings' -q -rs --tb=short --basetemp=C:/qa-1131-final`，**37 passed、0 failed/error/skip／150.561秒**。包含 `before-reserve-settled`、`transferred-settled` 两类响应窗口、上传证据边界、Stage57 实际归档 Worker 零领取／零执行和旧格式测试。传输后completed恢复的原 HTTP 总数保持2，完整消息、usage、原工具材料、账本和终态重投断言通过。
+
+私有证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1131/`。red.xml SHA256 `273224AC7950B229D22F365DEFCB25DC10F3EA79485FD8D43E2B9FF37AA2E474`；proof.xml `C292870BA05FF712CF03240D50478BB15997A21D42042333445DE7746E4F930E`；final.xml `A88C0B3DFB008E91F83F6AE8DD73391D723B83F0A71956B8C51C4FAF45D5E0DE`。自然租约、未绑定上传对账、summary／子图及全套 v4 发布验收仍开放。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1130 | 转移后的 response 来源认证，第5版 ready → 第4版 completed 证明推进，Stage59 旧 Worker 门 | 最终 37 项通过；两个响应强杀位置通过 | 更长恢复链、summary／子图、自然租约及全系统发布门 | 本节与源码同一提交，ID 见 Git 历史 |

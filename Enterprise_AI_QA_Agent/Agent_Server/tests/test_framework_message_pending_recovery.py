@@ -896,7 +896,7 @@ def ordinary_followup_tool_provider(monkeypatch):
     *((transport, "unsaved") for transport in TRANSPORTS),
     *(("openai_chat_completions", mode) for mode in (
         "unsaved-old-reader", "unsaved-attached", "unattached-upload", "before-reserve", "before-reserve-repeated",
-        "before-reserve-settled",
+        "before-reserve-settled", "transferred-settled",
         "reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
 ], indirect=["root_budget_provider"])
 async def test_killed_worker_unsent_model_reservation_continues_without_a_second_slot(
@@ -921,7 +921,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
     transport, (url, requests) = root_budget_provider
     unstored = mode.startswith("unsaved") or mode == "unattached-upload"
     unreserved = mode.startswith("before-reserve")
-    settled_after_recovery = mode == "before-reserve-settled"
+    settled_after_recovery = mode in {"before-reserve-settled", "transferred-settled"}
     reserve_after_recovery = mode in {"before-reserve-repeated", "before-reserve-settled"}
     reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
     h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:unsent-model:v2"
@@ -1013,7 +1013,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             resumed = await h.tasks.ensure_framework_message_recovery(failed.id, native_reader=reader)
             assert resumed is not None and await h.tasks.get(failed.id) == failed
         assert await h.outbox.relay_once(queue) == 1
-        if mode in {"transferred", "unsaved-attached"} or reserve_after_recovery:
+        if mode in {"transferred", "unsaved-attached", "transferred-settled"} or reserve_after_recovery:
             worker.close()
             worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
                 args=(h.settings, h.prefix, h.binding,
@@ -1092,7 +1092,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
                 assert advanced.schema_version == (58 if settled_after_recovery else 57)
                 assert advanced.recoveries[-1].pending_sha256_version == (4 if settled_after_recovery else 5)
             assert await h.outbox.relay_once(queue) == 1
-        if mode in {"old-reader", "unsaved-old-reader", "before-reserve"} or reserve_after_recovery:
+        if mode in {"old-reader", "unsaved-old-reader", "before-reserve"} or reserve_after_recovery or settled_after_recovery:
             from pathlib import Path
             from src.runtime.framework_release_archive import archive_release, restore_release
             from tests.test_framework_model_reader_admission import database_state
@@ -1100,19 +1100,20 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
 
             release_store = tmp_path / "previous-release"
             reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], release_store,
-                revision="b1cc6d504" if settled_after_recovery else "b3bbf4eab" if reserve_after_recovery else
+                revision="0c4ac68bb" if mode == "transferred-settled" else
+                "b1cc6d504" if settled_after_recovery else "b3bbf4eab" if reserve_after_recovery else
                 "28bea4076" if unreserved else "58db9db45" if unstored else "4497a4f99")
             source = tmp_path / "previous-source"
             manifest = restore_release(release_store, reference, source)
             assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == (
-                57 if settled_after_recovery else 56 if reserve_after_recovery else 55 if unreserved else 54 if unstored else 53)
+                58 if mode == "transferred-settled" else 57 if settled_after_recovery else 56 if reserve_after_recovery else 55 if unreserved else 54 if unstored else 53)
             assert manifest.environment["worker_capabilities"]["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
             h.settings.deep_agents.enabled = h.settings.deep_agents.checkpoint_enabled = True
             state_before_old, entries = database_state(h), await h.redis.xrange(queue.stream)
             old = await run_worker(h, (release_store, {"old": (source, reference, manifest)}), "old",
                 consumer="stage53-ready-reader", group=queue.group)
             assert old["processed"] == old["executions"] == 0
-            assert len(entries) == (3 if reserve_after_recovery else 2)
+            assert len(entries) == (3 if reserve_after_recovery or settled_after_recovery else 2)
             assert old["seen"] == 2
             assert old["message_id"] == entries[-1][0]
             assert json.loads(entries[-1][1]["payload"])["task_id"] == resumed.id

@@ -205,7 +205,7 @@ def _run_framework_worker(
                     raise AssertionError("Completed graph selection cannot call its provider handler")
 
                 restored = await invoke_model(
-                    **{key: value for key, value in kwargs.items() if key != "send"},
+                    **{key: value for key, value in kwargs.items() if key not in {"send", "ready_call"}},
                     completed_response=call, send=forbidden_send)
                 assert restored == result and await model_calls.snapshot(binding) == settled
                 await redis.set(f"{prefix}:settled-model-consumed", "original-response")
