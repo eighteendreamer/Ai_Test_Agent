@@ -41339,3 +41339,17 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3；§10.1/H06、§15 | §1136 | Memory 重建服务与 durable task handler 单测复核 | 13通过、0跳过；真实Redis切换/回退见§1135 | 独立PG19/固定pgvector 0.8.6下取消、恢复与强杀；资源清理矩阵及A1/A2/B/C/D/E/F与全套发布门 | 本节与证据映射同一提交 |
+
+## 1137. v4 A3；§10.1/H06：独立 PG19 的 Memory 重建取消与强杀验收（2026-12-09）
+
+解除 §1136 的本地实例缺口。复用 `bigdata-major` 中的 PG19 二进制，临时数据目录 `/tmp/aiqa-a3-pg19-step1137/data`，专用库 `qa_agent_a3_verified`，容器和宿主两端均监听回环 55439；宿主通过临时 `docker exec` 字节流转发访问。Redis 复用同容器的 DB0，复用测试自身随机索引、键和 Stream 名。共享 PG main/5432 未连接、修改或重启，无新容器或镜像。
+
+固定 pgvector `v0.8.6`（`8ee86c96f0fd72390f890aa8a336fda6d3ab4c6c`）按自带 PGXS Makefile 构建。缺 `postgres.h` 时，仅下载和解包同版 PG19 server-dev 包到临时目录，显式传入头文件路径；PGXS 默认 bitcode 构建因缺 `clang-19` 失败，改用本次 native 模块所需的 `with_llvm=no`，通过 `DESTDIR` 暂存安装。首次扩展加载因 `extension_control_path` 多加一层 `extension` 目录失败。修正后，首次矩阵 8 通过，但 `pg_proc.probin` 仍为 `$libdir/vector`，不足以核验实际加载的 0.8.6。最终使用暂存控制文件的绝对库路径在新的独立数据库建扩展，查得 `extversion=0.8.6`、`vector_in.probin` 指向该暂存库，实际 `[1,2]::vector` 成功。转发首次因宿主未缓冲 FileIO 无 `read1` 而断开，改用字节流 `read` 后读回目标数据库身份。
+
+最终以 Agent Python 执行 `-B -X utf8 -m pytest tests/test_live_vector_rebuild_task_pipeline.py -q -rs --tb=short --basetemp=C:/qa-1137-verified-vector`，设置 `RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS=1` 及上述专用 PG/Redis 目的地。**8 passed／23.26秒，0 failure、skip 或 deselect**。覆盖正常完成、写入和激活处取消、五个独立 Worker 强杀点及重领/确认。使用真实 PG Outbox、Redis Streams、RediSearch 和进程；重建输入向量为固定夹具，没有调用供应商或连接生产业务。运行后本轮 PG 测试表数为0，Redis DB0 仍为22个键、0个索引。临时实例及转发已停止，临时目录已删除，共享 main 仍在线。
+
+最终 JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1137/a3-vector-rebuild-verified.xml` SHA256 `84960F104EB43ED4C3AB5F4742BE823DC7D010056E8F08AEE1BEBFFC09563566`。本步复用现有代码及测试，未改变 v4 契约。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3；§10.1/H06、§15 | §1137 | `test_live_vector_rebuild_task_pipeline.py` 原八格矩阵 | 隔离 PG19 / 已核对 pgvector 0.8.6 二进制 / RediSearch，8通过 | A3 其它补偿与资源清理、C summary／子图、供应商、跨主机及正式发布门 | 本节与证据映射同一提交 |
