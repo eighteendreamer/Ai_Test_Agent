@@ -88,6 +88,52 @@ def test_legacy_recovery_link_does_not_acquire_a_null_event_inheritance_field():
     assert FrameworkMessageRecoveryLink.model_validate_json(link.model_dump_json()) == link
 
 
+def test_paused_subagent_pending_has_a_distinct_recovery_digest_version():
+    from src.runtime.framework_message_pending_reader import (
+        FrameworkPausedSubagentOriginalRead, pending_recovery_digest_version,
+        pending_recovery_sha256, pending_recovery_sha256_matches,
+    )
+
+    source = SimpleNamespace(source_id="paused-source")
+    native_proof = {"checkpoint_id": "root", "next_nodes": ["tools"]}
+    event_reference = SimpleNamespace(model_dump=lambda mode="json": {"event_id": "paused"})
+    read = FrameworkPausedSubagentOriginalRead(root_native_read=SimpleNamespace(
+        proof=SimpleNamespace(model_dump=lambda mode="json": native_proof)),
+        child_pending=SimpleNamespace(checkpoint_id="child"),
+        checkpoint_event_prefix=SimpleNamespace(model_dump=lambda mode="json": {"prefix": "original"}),
+        event_log=({"type": "graph.subagent_paused"},), event_references=(event_reference,),
+        subagent_events=({"type": "paused"},), original_sha256="a" * 64,
+        source=source)
+
+    assert pending_recovery_digest_version(read) == 8
+    assert pending_recovery_sha256(read, version=8) == "a" * 64
+    link = SimpleNamespace(pending_sha256_version=8, pending_sha256="a" * 64,
+        pending_source=source, native_pending_proof=native_proof,
+        native_event_references=[{"event_id": "paused"}])
+    assert pending_recovery_sha256_matches(read, link, stage_schema_version=61)
+    assert not pending_recovery_sha256_matches(read, link, stage_schema_version=60)
+    assert not pending_recovery_sha256_matches(read,
+        SimpleNamespace(**{**vars(link), "native_event_references": []}), stage_schema_version=61)
+    assert not pending_recovery_sha256_matches(read,
+        SimpleNamespace(**{**vars(link), "native_pending_proof": {"checkpoint_id": "foreign"}}),
+        stage_schema_version=61)
+    with pytest.raises(ValueError, match="Paused subagent"):
+        pending_recovery_sha256(_pending_digest_sample(), version=8)
+
+
+def test_message_recovery_link_accepts_the_reserved_paused_child_digest_version():
+    from datetime import datetime, timezone
+    from src.schemas.framework_message_stage import FrameworkMessageRecoveryLink
+
+    link = FrameworkMessageRecoveryLink(task_id="successor", predecessor_task_id="original",
+        predecessor_attempt_id="attempt", predecessor_owner_epoch=1, budget_sha256="budget",
+        admitted_at=datetime(2026, 12, 10, tzinfo=timezone.utc), resume_phase="native_continuing",
+        source_sha256="a" * 64, execution_sha256="b" * 64, model_calls_sha256="c" * 64,
+        pending_sha256="d" * 64, pending_sha256_version=8,
+        native_pending_proof={"checkpoint_id": "root"})
+    assert link.pending_sha256_version == 8
+
+
 @pytest.mark.asyncio
 async def test_paused_subagent_original_is_not_sealed_by_ordinary_recovery(monkeypatch):
     from src.runtime.framework_message_pending_reader import FrameworkPausedSubagentOriginalRead

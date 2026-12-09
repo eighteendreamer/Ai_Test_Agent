@@ -41779,3 +41779,19 @@ TDD/限制：实际固定 SDK + InMemorySaver interrupt 状态作为 root/child 
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§11 | §1171 | `read_pending_message` 分流原生 child interrupt；`FrameworkMessageRecovery.ensure` 对新类型 fail-closed，禁止普通 seal；settled model reader加类型边界 | successor 红测（漏拦时实际产生unsafe successor）先红后绿；五模块179通过92 skip；真实PG/Redis/RustFS未启用；编译/diff待提交前验证 | child digest与stage capability/claim/admission、真实PG事件原件、child resume/no replay/强杀；完整v4及P0其它当前验收 | 本节与代码/测试同一提交 |
+
+## 1172. v4 C §6.2/§10.1/§11：预留 paused child digest v8 与 Stage61 严格读格式
+
+为避免把 child-pause 原件误当 v3 root-tools 或 v7 model pending，给 `FrameworkPausedSubagentOriginalRead` 单列 digest version **8**；其值沿用 §1170 已绑定 root/child checkpoint、ACK prefix、原 event log/callback 与 source 的 `original_sha256`。`pending_recovery_sha256_matches` 的 v8 分支要求 source、root native proof、完整 event references 和 digest 同时相等，Stage60 以下拒绝匹配。RecoveryLink schema 允许 version8；`FrameworkMessageStage` 读格式增至61，并要求 version8 必须是精确 binding task/source、root native `next_nodes=("tools",)`、Stage61+且带有效原 callback event references。Recovery 的未来写入版本映射固定为61。
+
+兼容边界：`FrameworkWorkerCapabilities.message_stage_max_version` 仍为 **60**，不准许任何现有 Worker claim Stage61；paused child 的 `ensure` 仍 fail-closed、目前不创建该 link。此次只注册严格 wire reader与哈希比较，不表示 Stage61 已可以写入或消费，也不代表 v8 原件已包括完整 child model-call/ToolJob/外部效果账本。打开 writer 前必须先完成这些域事实、claim transaction recheck 与真正 child graph resume consumer，并提升/归档匹配制品能力范围。
+
+TDD：先添加 digest 与 RecoveryLink 合约测试。实现前分别得到 `pending_recovery_digest_version` 对 paused 类型访问不存在字段的 `AttributeError`、version8 被 Pydantic Literal 拒绝的验证失败；加专属 v8 分支和格式后，摘要只取 paused original digest，旧版普通 digest路径保持原值。Stage61 正例、将 Stage61 降为60、缺失event references、foreign pending source、model checkpoint混入 child link 均按契约验证；stage 61 在当前 Worker max60 下必须 `TaskDeferred`。旧link v1–v7 serialization/reader未改变。
+
+验证：`E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_message_pending_recovery.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short`：**739 passed、81 skipped**；skip 为39项需真实PostgreSQL/Redis、42项需fixture-owned RustFS对象。未运行这些服务，不产生Stage61记录或任务。`compileall` 和限定diff检查提交前执行。
+
+剩余：v8仅摘要协议与格式门，typed paused read 仍被 `FrameworkMessageRecovery.ensure` 拒绝；没有递交 claim。下一步把 child model ledger、ToolJob/副作用与原 event rows 纳入同一 immutable digest，并增加 claim/admission transaction 对 typed read 重建复核；随后才可在 Worker capability 合约与stage reader达到一致后允许生产者写61，继续实现 child-native resume 及强杀不重发/不重放。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§11；§14.1兼容 | §1172 | paused child专属 digest v8、RecoveryLink版本、Stage61 exact source/proof/event schema；Worker读取上限保持60 | digest/格式红测先失败后通过；当前Worker拒领Stage61；整体模块／skip明细与编译/diff待收尾补全 | child ledger/effect完整性、同事务admission+claim、能力制品、冷Worker child resume/不重发不重放；完整v4仍active | 本节与代码/测试同一提交 |

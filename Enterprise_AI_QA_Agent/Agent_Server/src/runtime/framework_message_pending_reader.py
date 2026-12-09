@@ -207,6 +207,7 @@ class FrameworkPausedSubagentOriginalRead:
     event_references: tuple[RuntimeEventReference, ...]
     subagent_events: tuple[dict[str, Any], ...]
     original_sha256: str
+    source: RuntimeCheckpointSource | None = None
     execution_authority: Literal[False] = False
 
 
@@ -257,7 +258,7 @@ def read_paused_subagent_pending_original(
     return FrameworkPausedSubagentOriginalRead(root_native_read=root_pending,
         child_pending=checked_child, checkpoint_event_prefix=prefix, event_log=tuple(deepcopy(event_log)),
         event_references=event_references, subagent_events=checked_callbacks,
-        original_sha256=original_sha256)
+        original_sha256=original_sha256, source=source)
 
 
 async def read_settled_pending_subagent_original(
@@ -643,6 +644,8 @@ CURRENT_PENDING_RECOVERY_DIGEST_VERSION = 3
 
 
 def pending_recovery_digest_version(read):
+    if isinstance(read, FrameworkPausedSubagentOriginalRead):
+        return 8
     if read.ready_model_call is not None:
         return 6 if read.ready_model_call.request is None else 5
     if read.completed_model_call is not None:
@@ -654,8 +657,14 @@ def pending_recovery_digest_version(read):
 
 def pending_recovery_sha256(read, *, version):
     """Digest each pending-material contract under its explicit format version."""
-    if type(version) is not int or version not in {1, 2, 3, 4, 5, 6, 7}:
+    if type(version) is not int or version not in {1, 2, 3, 4, 5, 6, 7, 8}:
         raise ValueError("Unsupported ordinary pending digest version")
+    if version == 8:
+        if (not isinstance(read, FrameworkPausedSubagentOriginalRead)
+            or pending_recovery_digest_version(read) != 8 or read.source is None
+            or read.execution_authority is not False):
+            raise ValueError("Paused subagent digest requires exact non-authoritative original materials")
+        return read.original_sha256
     if version == 7:
         if pending_recovery_digest_version(read) != 7:
             raise ValueError("Unreserved model digest requires an exact model checkpoint without a reservation")
@@ -686,6 +695,14 @@ def _legacy_stage46_artifact_digest(read):
 
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
+    if link.pending_sha256_version == 8:
+        paused_proof = isinstance(read, FrameworkPausedSubagentOriginalRead)
+        if (stage_schema_version < 61 or not paused_proof or read.source is None
+            or read.source != link.pending_source or read.execution_authority is not False
+            or read.root_native_read.proof.model_dump(mode="json") != link.native_pending_proof
+            or [item.model_dump(mode="json") for item in read.event_references] != link.native_event_references):
+            return False
+        return pending_recovery_sha256(read, version=8) == link.pending_sha256
     if link.pending_sha256_version == 7:
         if stage_schema_version < 56 or read.source != link.pending_source:
             return False

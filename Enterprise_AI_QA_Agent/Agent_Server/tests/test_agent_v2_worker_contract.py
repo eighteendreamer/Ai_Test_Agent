@@ -836,9 +836,70 @@ def test_stage_format_reader_retains_each_existing_version(version):
     from src.runtime.framework_message_stages import validate_message_stage
 
     value = stage_record(schema_version=version)
-    compatible = FrameworkWorkerCapabilities("a" * 64, True).require_message_stage_format(value)
-    assert compatible.schema_version == version and compatible.phase == value["phase"]
+    capabilities = FrameworkWorkerCapabilities("a" * 64, True)
+    if version > capabilities.message_stage_max_version:
+        with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+            capabilities.require_message_stage_format(value)
+    else:
+        compatible = capabilities.require_message_stage_format(value)
+        assert compatible.schema_version == version and compatible.phase == value["phase"]
     assert validate_message_stage(value).schema_version == version
+
+
+def test_paused_child_digest_stage61_is_deferred_by_workers_that_only_read_stage60():
+    value = stage_record(schema_version=61)
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True).require_message_stage_format(value)
+
+
+def test_stage61_paused_child_continuation_requires_source_proof_and_event_references():
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired, validate_message_stage
+    from src.schemas.framework_approval import approval_value_hash
+    from src.schemas.framework_message_stage import FrameworkMessageRecoveryLink
+    from src.application.deep_agents.native_pending import NativePendingProof
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+    from src.runtime.framework_event_completion import RuntimeEventReference
+    from tests.test_runtime_binding_persistence import make_binding
+
+    binding = make_binding("paused-stage-session", "paused-stage-turn")
+    source = RuntimeCheckpointSource(binding=binding, owner_epoch=1, task_id="paused-origin",
+        attempt_id="paused-attempt", worker_id="paused-worker")
+    manifest = {"original_source": "fixed"}
+    execution_request = {"original_request": "fixed"}
+    proof = NativePendingProof(binding_fingerprint=binding.fingerprint, thread_id=binding.thread_id,
+        checkpoint_id="paused-root-checkpoint", checkpoint_sha256="a" * 64,
+        snapshot_sha256="b" * 64, pending_writes_sha256="c" * 64, next_nodes=("tools",),
+        task_count=1, pending_write_count=0, serializer="fixture")
+    event = RuntimeEventReference(event_id="paused-event", timestamp="2026-12-10T00:00:00+00:00",
+        event_sequence=1, intent_sha256="d" * 64, row_sha256="e" * 64)
+    link = FrameworkMessageRecoveryLink(task_id="paused-successor", predecessor_task_id="paused-origin",
+        predecessor_attempt_id="paused-attempt", predecessor_owner_epoch=1, budget_sha256="budget",
+        admitted_at=datetime.now(timezone.utc), resume_phase="native_continuing",
+        source_sha256=approval_value_hash(manifest), execution_sha256=approval_value_hash(execution_request),
+        model_calls_sha256="f" * 64, pending_sha256="1" * 64, pending_sha256_version=8,
+        native_pending_proof=proof.model_dump(mode="json"), pending_source=source,
+        native_event_references=[event.model_dump(mode="json")])
+    candidate = stage_record(schema_version=61, task_id="paused-origin", binding_id=binding.binding_id,
+        phase="runtime_submitted", source_manifest=manifest, source_sha256=approval_value_hash(manifest),
+        execution_request=execution_request, execution_sha256=approval_value_hash(execution_request),
+        recoveries=[link.model_dump(mode="json")])
+
+    assert validate_message_stage(candidate).recoveries[0].pending_sha256_version == 8
+    with pytest.raises(FrameworkMessageStageRecoveryRequired):
+        validate_message_stage({**candidate, "schema_version": 60})
+    malformed = {**candidate, "recoveries": [{**link.model_dump(mode="json"), "native_event_references": None}]}
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="callback event references"):
+        validate_message_stage(malformed)
+    foreign_source = source.model_copy(update={"task_id": "foreign-task"})
+    malformed = {**candidate, "recoveries": [{**link.model_dump(mode="json"),
+        "pending_source": foreign_source.model_dump(mode="json")}]}
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="exact original producer"):
+        validate_message_stage(malformed)
+    model_proof = proof.model_copy(update={"next_nodes": ("model",)})
+    malformed = {**candidate, "recoveries": [{**link.model_dump(mode="json"),
+        "native_pending_proof": model_proof.model_dump(mode="json")}]}
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="exact original producer"):
+        validate_message_stage(malformed)
 
 
 def test_missing_stage_version_keeps_the_original_default_without_rewriting_input():

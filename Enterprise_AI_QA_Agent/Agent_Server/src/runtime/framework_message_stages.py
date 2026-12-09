@@ -310,9 +310,10 @@ def validate_message_stage(record):
             manifest = stage.source_manifest or {}
             if (stage.schema_version < 46 or stage.phase not in {"runtime_submitted", "projected"} or not all(assets)
                 or not link.pending_sha256 or link.result_reference is not None or link.result_sha256 is not None
-                or (stage.schema_version >= 48 and link.pending_sha256_version not in {3, 4, 5, 6, 7})
+                or (stage.schema_version >= 48 and link.pending_sha256_version not in {3, 4, 5, 6, 7, 8})
                 or (stage.schema_version == 47 and link.pending_sha256_version != 2)
                 or (stage.schema_version == 46 and link.pending_sha256_version is not None)
+                or (link.pending_sha256_version == 8 and stage.schema_version < 61)
                 or link.source_sha256 != approval_value_hash(runtime_result_source(stage))
                 or link.execution_sha256 != stage.execution_sha256
                 or pending_proof.execution_authority is not False or pending_proof.checkpoint_namespace != ""):
@@ -328,6 +329,13 @@ def validate_message_stage(record):
                     raise FrameworkMessageStageRecoveryRequired("Unstored model request requires its ready-proof format")
                 if link.pending_sha256_version == 7 and stage.schema_version < 56:
                     raise FrameworkMessageStageRecoveryRequired("Unreserved model continuation requires its checkpoint proof format")
+            elif link.pending_sha256_version == 8:
+                source = link.pending_source
+                if (stage.schema_version < 61 or source is None
+                    or source.binding.binding_id != stage.binding_id or source.task_id not in identities
+                    or pending_proof.next_nodes != ("tools",)):
+                    raise FrameworkMessageStageRecoveryRequired(
+                        "Paused subagent continuation has no exact original producer")
             elif link.pending_source is not None:
                 source = link.pending_source
                 if (stage.schema_version < 53 or link.pending_sha256_version != 3
@@ -342,6 +350,9 @@ def validate_message_stage(record):
                     or len({item.event_id for item in references}) != len(references)
                     or any(a.event_sequence >= b.event_sequence for a, b in zip(references, references[1:]))):
                     raise FrameworkMessageStageRecoveryRequired("Native continuation event inheritance is unsupported")
+            elif link.pending_sha256_version == 8:
+                raise FrameworkMessageStageRecoveryRequired(
+                    "Paused subagent continuation has no original callback event references")
             raw_result = manifest.get(RESULT_KEY)
             if raw_result is not None:
                 try:
