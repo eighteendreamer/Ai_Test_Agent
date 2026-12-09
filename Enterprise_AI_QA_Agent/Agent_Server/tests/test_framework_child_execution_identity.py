@@ -4,6 +4,7 @@ from pydantic import ValidationError
 from src.schemas.framework_native_task import (
     CHILD_EXECUTION_KEY,
     FrameworkChildExecutionIdentity,
+    child_execution_identity_from_native,
     child_execution_identity_from_metadata,
 )
 
@@ -47,7 +48,7 @@ def test_child_identity_requires_namespace_within_owning_root_and_native_path():
         )
     with pytest.raises(ValueError, match="task_path"):
         child_execution_identity_from_metadata(
-            {CHILD_EXECUTION_KEY: identity(task_path="tools/task-1")}
+        {CHILD_EXECUTION_KEY: identity(task_path="")}
         )
 
 
@@ -56,6 +57,22 @@ def test_child_identity_rejects_empty_namespace_component():
         child_execution_identity_from_metadata(
             {CHILD_EXECUTION_KEY: identity(checkpoint_namespace="agent:research||tools:task-1")}
         )
+
+
+def test_nested_native_interrupt_projects_domain_identity_and_root_does_not():
+    from types import SimpleNamespace
+
+    nested = SimpleNamespace(
+        checkpoint_namespace="agent:research|tools:task-1",
+        graph_task_id="task-1",
+        task_path="tools",
+    )
+    projected = child_execution_identity_from_native(
+        nested, thread_id="thread-1", binding_fingerprint="a" * 64)
+    assert projected.task_path == "tools"
+    root = SimpleNamespace(checkpoint_namespace="", graph_task_id="root", task_path="tools")
+    assert child_execution_identity_from_native(
+        root, thread_id="thread-1", binding_fingerprint="a" * 64) is None
 
 
 def test_malformed_child_metadata_is_rejected_at_job_decode_boundary():

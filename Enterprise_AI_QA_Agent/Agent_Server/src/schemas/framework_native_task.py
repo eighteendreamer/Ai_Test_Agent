@@ -52,6 +52,17 @@ def child_execution_identity_from_metadata(
             raise ValueError("Child execution namespace is outside the owning root")
     elif namespace.startswith("|"):
         raise ValueError("Child execution namespace is outside the owning root")
-    if not identity.task_path.startswith("/"):
-        raise ValueError("Child execution task_path must be an absolute native path")
     return identity
+
+
+def child_execution_identity_from_native(native, *, thread_id: str, binding_fingerprint: str):
+    """Project a nested native interrupt into the domain Job identity envelope."""
+    if not native.checkpoint_namespace:
+        return None
+    return FrameworkChildExecutionIdentity(
+        checkpoint_namespace=native.checkpoint_namespace,
+        graph_task_id=native.graph_task_id,
+        task_path=native.task_path,
+        thread_id=thread_id,
+        binding_fingerprint=binding_fingerprint,
+    )

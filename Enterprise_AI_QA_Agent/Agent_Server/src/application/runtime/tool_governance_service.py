@@ -22,7 +22,10 @@ from src.schemas.agent import ToolDescriptor
 from src.schemas.tool_runtime import ModelToolCall, ToolExecutionRecord
 from src.schemas.intent import ToolSafetyDecision
 from src.schemas.tool_job import ToolJobStatus
-from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
+from src.schemas.framework_native_task import (
+    CHILD_EXECUTION_KEY, FrameworkNativeToolTask, NATIVE_TASK_KEY,
+    child_execution_identity_from_native,
+)
 from src.schemas.framework_approval import (
     FrameworkInterruptLink, NativeToolInterrupt, PreparedFrameworkApproval,
     framework_approval_id, framework_tool_call_id,
@@ -480,16 +483,21 @@ class ToolGovernanceService:
             raise FrameworkApprovalRecoveryRequired("Native approval gate changed before business projection")
         context = replace(context, execution=context.execution.bind_call(call))
         reason, source, reason_code, policy_key = self._approval_policy(decision, execution_safety)
-        job = self._tool_job_service.build_job(tool=tool, call_id=call.id,
-            session_id=binding.session_id, turn_id=binding.turn_id, trace_id=context.execution.trace_id,
-            input_payload=call.arguments, once_per_call=True, metadata={
+        metadata = {
                 **context.execution.job_metadata(), "phase": "approval_pending",
                 "selected_agent_key": context.execution.selected_agent_key,
                 "selected_model_key": context.execution.selected_model_key,
                 "permission_behavior": "ask", "permission_reason": reason, "permission_source": source,
                 "permission_visibility": decision.visibility, "permission_reason_code": reason_code,
                 "permission_policy_key": policy_key, "framework_binding_id": binding.binding_id,
-                "framework_native_identity": native.model_dump(mode="json")})
+                "framework_native_identity": native.model_dump(mode="json")}
+        child_identity = child_execution_identity_from_native(
+            native, thread_id=binding.thread_id, binding_fingerprint=binding.fingerprint)
+        if child_identity is not None:
+            metadata[CHILD_EXECUTION_KEY] = child_identity.model_dump(mode="json")
+        job = self._tool_job_service.build_job(tool=tool, call_id=call.id,
+            session_id=binding.session_id, turn_id=binding.turn_id, trace_id=context.execution.trace_id,
+            input_payload=call.arguments, once_per_call=True, metadata=metadata)
         job.status, job.summary = ToolJobStatus.waiting_approval, reason
         built = self._build_approval_result(tool=tool, call=call, context=context,
             decision=decision, execution_safety=execution_safety, approval_job_id=job.id)

@@ -41455,3 +41455,13 @@ TDD 首轮真实失败为新 schema 缺少 `BaseModel/ConfigDict` 导入，测�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1146 | `FrameworkChildExecutionIdentity`、ToolJob 创建/解码严格 metadata 边界；`test_framework_child_execution_identity.py` | 契约8通过；native/pending/tool bridge 10通过、24 skip；编译与 diff 检查通过 | 将 child identity 接入真实 nested ToolJob 生成与强杀恢复；summary native reader、自然租约、A1/A2/A3/B/D/E/F 发布门仍待 | 本节与源码/测试同一提交 |
+
+## 1147. v4 C §6.2/§10.1/§15：nested native approval 到 ToolJob 的身份透传（2026-12-09）
+
+承接 §1146，实际 `ToolGovernanceService.prepare_framework_approval` 已拿到原生 `NativeToolInterrupt`，但此前只保存 `framework_native_identity`，未把非空 nested checkpoint namespace 独立投影到 domain ToolJob。新增统一 native-to-child identity 投影：nested namespace 写入 `framework_child_execution`，root namespace 继续不写该字段；创建仍复用既有 ToolJob/审批事务，不新增调度层，也不放宽 root reader。
+
+TDD 结果：新增/调整 identity 透传契约后，`test_framework_child_execution_identity.py`、`test_framework_native_tool_task.py`、`test_framework_approval_receipts.py` 共 **13 passed、35 skipped**；skip 是真实 PG/Redis harness 未启用。`compileall`、`git diff --check` 通过。当前证据只证明投影边界，不证明真实 nested Worker 强杀恢复或 child pending reader 准入。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1147 | `prepare_framework_approval` 透传 `framework_child_execution`；native-to-child 投影测试 | 13通过、35 skip；编译与 diff 检查通过 | 真实 nested ToolJob 强杀/恢复、child reader 明确准入、summary native reader、自然租约及 A1/A2/A3/B/D/E/F 发布门 | 本节与源码/测试同一提交 |
