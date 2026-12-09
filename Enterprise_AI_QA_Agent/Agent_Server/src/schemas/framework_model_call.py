@@ -86,6 +86,8 @@ class FrameworkModelCallIntent(_ModelCallValue):
     reserved_input_tokens: StrictInt = Field(ge=0, le=1_000_000_000_000)
     reserved_output_tokens: StrictInt = Field(ge=1, le=1_000_000_000_000)
     retry_of_attempt_id: str | None = Field(default=None, min_length=1, max_length=160)
+    summary_source_message_ids: list[str] | None = None
+    summary_source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def validate_lineage(self):
@@ -95,6 +97,15 @@ class FrameworkModelCallIntent(_ModelCallValue):
             raise ValueError("Subagent call requires its parent branch")
         if self.retry_of_attempt_id == self.attempt_id:
             raise ValueError("Model retry must have a new attempt identity")
+        if self.purpose == "summary":
+            if ((self.summary_source_message_ids is None) != (self.summary_source_sha256 is None)
+                or (self.summary_source_message_ids is not None and (
+                    not self.summary_source_message_ids
+                    or len(set(self.summary_source_message_ids)) != len(self.summary_source_message_ids)
+                    or any(not item for item in self.summary_source_message_ids)))):
+                raise ValueError("Summary model call source material must be complete or absent")
+        elif self.summary_source_message_ids is not None or self.summary_source_sha256 is not None:
+            raise ValueError("Only summary model calls may carry source message material")
         return self
 
     @property

@@ -15,7 +15,7 @@ import logging
 from typing import Literal
 
 from langchain.agents.middleware.types import ModelResponse
-from langchain_core.messages import AIMessage, ToolMessage, messages_from_dict
+from langchain_core.messages import AIMessage, ToolMessage, messages_from_dict, messages_to_dict
 from pydantic import ValidationError
 
 from src.application.deep_agents.native_pending import (
@@ -90,8 +90,27 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
         and len(current) == len(budget.calls) and len(current) == len(before) + 1
         and all(current.get(key) == value for key, value in before.items()),
         "Settled model ledger has no unique unchanged checkpoint prefix")
-    call, = [value for key, value in current.items() if key not in before]
+    additions = [value for key, value in current.items() if key not in before]
+    _require(len(additions) == 1, "Settled model ledger has no unique pending position")
+    call, = additions
     intent = call.intent
+    if intent.purpose == "summary":
+        _require(intent.summary_source_message_ids is not None and intent.summary_source_sha256 is not None,
+            "Summary model response has no graph source proof")
+        messages = native.snapshot.values.get("messages", [])
+        rows = messages_to_dict(messages)
+        by_id = {row["data"].get("id"): row for row in rows}
+        _require(intent.summary_source_message_ids is not None
+            and all(item in by_id for item in intent.summary_source_message_ids),
+            "Summary model response has no exact native source messages")
+        source_rows = [by_id[item] for item in intent.summary_source_message_ids]
+        source_sha256 = hashlib.sha256(
+            json.dumps(source_rows, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        _require(source_sha256 == intent.summary_source_sha256,
+            "Summary model response source messages differ from native checkpoint")
+        logical = graph_model_logical_call_id(binding, branch_id="root",
+            checkpoint_namespace=f"{task.name}:{task.id}", task_id=task.id, purpose="summary")
     # Fixed SDK _algo.py injects a task-scoped namespace into ExecutionInfo;
     # native_interrupts._execution_info validates the same rule for tools.
     ready = allow_ready and call.phase == "ready"
@@ -108,7 +127,7 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
         and call.binding_id == binding.binding_id and (call.phase == "completed" or ready)
         and owner_matches_source
         and intent.position_version == 1 and intent.branch_id == "root" and intent.parent_branch_id is None
-        and intent.purpose == "agent" and intent.logical_call_id == logical
+        and intent.purpose in {"agent", "summary"} and intent.logical_call_id == logical
         and budget.policy.model_config_fingerprints.get(intent.model_key) == intent.model_config_fingerprint
         and (ready or call.request is not None) and (ready or call.settled_response_id is not None),
         "Settled model response has no exact completed pending-task producer")
@@ -223,9 +242,10 @@ async def _read_settled_model_response(tasks, binding, call, native):
             "Settled model request differs from its original configuration or request digest")
         request_messages = messages_from_dict(request["messages"])
         native_messages = native.snapshot.values.get("messages", [])
-        _require(native_messages and len(request_messages) >= len(native_messages)
-            and request_messages[-len(native_messages):] == native_messages,
-            "Settled model request messages differ from the exact pending checkpoint")
+        if call.intent.purpose != "summary":
+            _require(native_messages and len(request_messages) >= len(native_messages)
+                and request_messages[-len(native_messages):] == native_messages,
+                "Settled model request messages differ from the exact pending checkpoint")
         if call.phase == "ready":
             return None
         selected = next(item for item in call.response_observations

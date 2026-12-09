@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import logging
+import hashlib
+import json
 
 from langchain.agents.middleware.internal_call_transformer import internal_call_metadata
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.messages.utils import get_buffer_string
+from langchain_core.messages import messages_to_dict
 from langgraph.runtime import get_runtime
 from deepagents.backends import StateBackend
 from src.application.deep_agents.result_projection import DeepAgentRuntimeError
@@ -35,9 +38,17 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
         nonlocal selected_consumed
         prompt = DEEPAGENTS_DEFAULT_SUMMARY_PROMPT.format(messages=get_buffer_string(messages, format="xml"))
         request_messages = [HumanMessage(content=prompt)]
+        source_rows = messages_to_dict(messages)
+        source_ids = [row["data"].get("id") for row in source_rows]
+        if not source_ids or any(not item for item in source_ids):
+            raise DeepAgentRuntimeError("Summary source messages require stable identities.")
+        source_sha256 = hashlib.sha256(
+            json.dumps(source_rows, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
         execution_info = get_runtime().execution_info
         arguments = dict(owner=owner, model_key=model_key, execution_info=execution_info,
-            branch_name=branch_name, purpose="summary", messages=request_messages, tools=[], options={})
+            branch_name=branch_name, purpose="summary", messages=request_messages, tools=[], options={},
+            summary_source_message_ids=source_ids, summary_source_sha256=source_sha256)
         if completed_response is not None and (not selected_consumed
             or graph_model_logical_call_id(owner.binding, branch_id="root",
                 checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id,

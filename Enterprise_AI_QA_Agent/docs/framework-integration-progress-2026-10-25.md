@@ -41367,3 +41367,17 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1、§15 | §1138 | 摘要 callback 选定 response 接线；官方摘要 fixture 修正；新失败测试 | 3失败后13通过，0 skip；真实 summary reader 拒绝仍保留 | summary 原始裁剪/请求持久来源、reader 准入、子代理 nested identity、自然租约及A1/A2/A3/B/D/E/F发布门 | 本节与源码/测试同一提交 |
+
+## 1139. v4 C §6.2/§10.1：摘要来源 proof 与旧 DTO summary 兼容边界（2026-12-09）
+
+先补 source proof：`FrameworkModelCallIntent` 新增 `summary_source_message_ids` 与 `summary_source_sha256`；Deep Agents 摘要 callback 对实际裁剪输入的 `messages_to_dict` 记录稳定 ID 和 SHA256，统一写入 graph intent。pending reader 对带 proof 的 summary 重新从 native checkpoint 消息按 ID 组装并比对哈希，再核对其 logical position、request/response 和 owner lineage；没有 proof 的 summary 继续拒绝，不按 prompt 猜来源。
+
+TDD 真实复现：§1134 `summary-position` 首跑在恢复 Worker 重建已结算 summary intent 时失败，原始错误为 `Summary model call requires its exact source material`，未进入 reader。修正为恢复调用从 `completed_response.intent` 继承 source proof 后再次运行，仍在同一位置失败；根因查明为旧 `ContextCompactionService.invoke_dto(purpose="summary")` 也使用同一 intent schema，但没有原生 graph 消息材料。最终收紧为：graph summary 的 source proof 可完整存在或完全缺省；reader 只允许完整 proof 的 graph summary，DTO summary 保持兼容且不获得 graph pending 恢复权。
+
+验证：摘要 callback 目标 `tests/test_framework_model_policy.py -k summary_callback_consumes` **3 passed／0 skip**；模型调用/策略静态回归 **3 passed，49 skipped，21 deselected**，skip 原因是未开启真实 PG/Redis。限定 `compileall` 与 `git diff --check` 通过。真实 `summary-position` 两次重跑均未进入 reader：首轮与修复轮分别因 summary intent source 字段缺失/旧 DTO 兼容问题在 DA-E4 失败；两次失败证据均保留，未用通过结果替代。临时 PG/Redis/转发均已停止清理，共享服务未改。
+
+本步没有关闭 summary 跨 Worker 准入；下一步仍需让真实 Deep Agents summary continuation 在 fixture 中正确携带 source proof，再验证 reader 的原生 checkpoint 比对和不重发。子代理 nested identity、自然租约及A1/A2/A3/B/D/E/F发布门继续开放。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1、§15 | §1139 | graph summary source proof、旧 DTO summary 兼容、reader 严格校验 | 真实红样本两次定位；静态/摘要目标通过 | 真实 summary reader 准入与恢复矩阵、子代理 nested identity、自然租约及全系统发布门 | 本节与源码/测试同一提交 |

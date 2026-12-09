@@ -252,7 +252,8 @@ class FrameworkModelCallPolicy:
 
     async def invoke(self, *, owner, model, model_key: str, execution_info, branch_name: str | None,
                      purpose: str, messages: list, tools: list, options: dict,
-                     send: Callable[[], Awaitable[Any]], completed_response=None, ready_call=None) -> Any:
+                     send: Callable[[], Awaitable[Any]], completed_response=None, ready_call=None,
+                     summary_source_message_ids=None, summary_source_sha256=None) -> Any:
         """Reserve, commit intent, send once, then settle or retain uncertainty.
 
         No upstream counterpart (checked: LangChain model wrap hooks,
@@ -262,13 +263,18 @@ class FrameworkModelCallPolicy:
         if ready_call is not None and completed_response is not None:
             raise ValueError("A model call cannot select both an unsent reservation and a completed response")
         if ready_call is not None:
+            if ready_call.intent.purpose == "summary":
+                summary_source_message_ids = ready_call.intent.summary_source_message_ids
+                summary_source_sha256 = ready_call.intent.summary_source_sha256
             try:
                 await self._calls.execution_deadline(owner, before_execution=True)
                 self._calls._require_unsent_reservation(ready_call)
                 intent, envelope, model_visible_input_tokens = await self._require_graph_original(
                     owner=owner, expected=ready_call, model=model, model_key=model_key,
                     execution_info=execution_info, branch_name=branch_name, purpose=purpose,
-                    messages=messages, tools=tools, options=options)
+                    messages=messages, tools=tools, options=options,
+                    summary_source_message_ids=summary_source_message_ids,
+                    summary_source_sha256=summary_source_sha256)
                 current = (owner.task_id, owner.attempt_id, owner.owner_epoch)
                 previous = (ready_call.owner_task_id, ready_call.owner_attempt_id, ready_call.owner_epoch)
                 if current != previous:
@@ -285,6 +291,9 @@ class FrameworkModelCallPolicy:
             return await self._invoke_intent(owner=owner, intent=intent, send=send, usage_reader=model_usage,
                 envelope=envelope, response_kind="langchain_messages", model_visible_input_tokens=model_visible_input_tokens)
         if completed_response is not None:
+            if completed_response.intent.purpose == "summary":
+                summary_source_message_ids = completed_response.intent.summary_source_message_ids
+                summary_source_sha256 = completed_response.intent.summary_source_sha256
             result = await self.restore_completed_graph(owner=owner, expected=completed_response,
                 model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
                 purpose=purpose, messages=messages, tools=tools, options=options)
@@ -293,12 +302,15 @@ class FrameworkModelCallPolicy:
             return result
         intent, envelope, model_visible_input_tokens = self._graph_intent(owner=owner,
             model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
-            purpose=purpose, messages=messages, tools=tools, options=options)
+            purpose=purpose, messages=messages, tools=tools, options=options,
+            summary_source_message_ids=summary_source_message_ids,
+            summary_source_sha256=summary_source_sha256)
         return await self._invoke_intent(owner=owner, intent=intent, send=send, usage_reader=model_usage,
             envelope=envelope, response_kind="langchain_messages", model_visible_input_tokens=model_visible_input_tokens)
 
     def _graph_intent(self, *, owner, model, model_key, execution_info, branch_name,
-                      purpose, messages, tools, options):
+                      purpose, messages, tools, options, summary_source_message_ids=None,
+                      summary_source_sha256=None):
         """Use one request/position contract for initial sends and original reads."""
         config = self._model_config_resolver(model_key)
         if config is None:
@@ -331,12 +343,15 @@ class FrameworkModelCallPolicy:
             transport=config.transport, request_sha256=request_sha256,
             # Keep the legacy estimate available; the ledger chooses the
             # frozen root's estimator before comparing or reserving intent.
-            reserved_input_tokens=len(envelope) + 1024, reserved_output_tokens=output_tokens)
+            reserved_input_tokens=len(envelope) + 1024, reserved_output_tokens=output_tokens,
+            summary_source_message_ids=summary_source_message_ids,
+            summary_source_sha256=summary_source_sha256)
         return intent, envelope, model_visible_input_tokens
 
     async def restore_completed_graph(self, *, owner, expected, model, model_key: str,
                                       execution_info, branch_name: str | None, purpose: str,
-                                      messages: list, tools: list, options: dict):
+                                      messages: list, tools: list, options: dict,
+                                      summary_source_message_ids=None, summary_source_sha256=None):
         """Read a settled graph response without granting graph execution authority.
 
         No upstream counterpart (checked: restore_completed_dto, FrameworkModelEvidence,
@@ -348,7 +363,9 @@ class FrameworkModelCallPolicy:
         try:
             return await self._restore_completed_graph(owner=owner, expected=expected, model=model,
                 model_key=model_key, execution_info=execution_info, branch_name=branch_name,
-                purpose=purpose, messages=messages, tools=tools, options=options)
+                purpose=purpose, messages=messages, tools=tools, options=options,
+                summary_source_message_ids=summary_source_message_ids,
+                summary_source_sha256=summary_source_sha256)
         except Exception as exc:
             logger.warning("framework_model_completed_graph_rejected", extra={
                 "binding_id": owner.binding.binding_id, "model_attempt_id": expected.intent.attempt_id,

@@ -244,7 +244,7 @@ async def test_summary_callback_consumes_only_one_original_model_message(monkeyp
     policy = SimpleNamespace(
         invoke=AsyncMock(return_value=ModelResponse(result=response_messages)),
     )
-    source = [HumanMessage(content="original source")]
+    source = [HumanMessage(content="original source", id="source-1")]
     configured = middleware.configure_model_policy({"middleware": []}, policy=policy, owner=owner, model=model,
         model_key="model", completed_response=selected)
     summary = configured["middleware"][0]
