@@ -1,8 +1,10 @@
-"""Execution identity against actual pinned SDK writes, without external services."""
+"""Execution identity against the pinned SDK and its checkpoint write records."""
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from deepagents import create_deep_agent
+from deepagents.backends import StateBackend
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
@@ -10,8 +12,20 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 
 from src.application.deep_agents.native_interrupts import executing_tool_identity, executing_tool_task
 from src.application.model_adapters.tool_adapter import LangChainToolAdapter
+from src.application.permissions.permission_service import PermissionService
+from src.application.runtime.tool_governance_service import GovernedToolCallContext, ToolGovernanceService
+from src.application.runtime.tool_job_service import ToolJobService
+from src.application.runtime.tool_runtime_service import ToolExecutionContext, ToolRuntimeService
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime.execution_context import framework_owner_scope
+from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+from src.registry.tools import ToolRegistry
 from src.schemas.agent import ToolDescriptor
+from src.schemas.session import MessageKind, RuntimeMode, SessionMode
 from src.schemas.framework_native_task import child_execution_identity_from_native
+from src.schemas.tool_runtime import ModelToolCall
+from tests.test_agent_task_dispatch import harness
+from tests.test_framework_checkpoint_fencing import checkpoint_harness
 
 
 class PositionModel(FakeMessagesListChatModel):
@@ -73,3 +87,110 @@ async def test_executing_position_matches_actual_sdk_checkpoint_writes(nested):
     if child:
         assert child.task_path == position.task_path
     assert result["messages"][-1].content == "finished"
+
+
+@pytest.mark.asyncio
+async def test_deepagents_task_subagent_persists_child_tooljob_native_identity(checkpoint_harness):
+    """The actual task tool, child agent and governed business tool share one native origin."""
+    from deepagents import create_deep_agent
+    from deepagents.middleware import SubAgentMiddleware
+    from src.application.permissions.permission_service import PermissionPolicyContext
+    from src.schemas.framework_approval import framework_tool_call_id
+    from src.schemas.framework_native_task import child_execution_identity_from_metadata
+    from tests.test_framework_checkpoint_fencing import start
+
+    h = checkpoint_harness
+    suffix = uuid4().hex[:10]
+    h.settings.database.postgres_tool_job_table = f"nested_job_{suffix}"
+    h.settings.database.postgres_tool_artifact_table = f"nested_artifact_{suffix}"
+    store = PostgresToolJobStore(h.settings)
+    try:
+        await store.initialize()
+        await start(h)
+        jobs = ToolJobService(store)
+        executions = []
+        descriptor = ToolDescriptor(key="inspect_value", name="Inspect", category="test",
+            description="Inspect a fixed test value", permission_level="safe",
+            input_schema={"type": "object", "properties": {"value": {"type": "string"}},
+                "required": ["value"]})
+        registry = ToolRegistry()
+        registry.register_dynamic(descriptor, "inspect_value")
+        runtime = ToolRuntimeService(tool_job_service=jobs)
+
+        async def handle(arguments, context):
+            executions.append((arguments, context.tool_job_id))
+            return {"status": "completed", "summary": "nested evidence", "value": arguments["value"]}
+
+        runtime._handlers[descriptor.key] = handle
+        policy = PermissionPolicyContext(session_mode=SessionMode.normal, runtime_mode=RuntimeMode.interactive,
+            selected_agent_key="coordinator", message_kind=MessageKind.user_input,
+            submit_mode="immediate", execution_lane="conversation_turn")
+        execution = ToolExecutionContext(session_id=h.session_id, turn_id=h.binding.turn_id,
+            trace_id="nested-tool-trace", user_message="delegate inspect",
+            normalized_input="delegate inspect", context_bundle={})
+        governed_context = GovernedToolCallContext(execution=execution, policy=policy,
+            active_mode_key="default", available_tool_keys=frozenset({descriptor.key}))
+        governance = ToolGovernanceService(tool_registry=registry, permission_service=PermissionService(),
+            tool_runtime_service=runtime, tool_job_service=jobs)
+        captured = []
+
+        async def invoke(tool_descriptor, tool_runtime, arguments):
+            identity = executing_tool_identity(h.binding, tool_runtime, tool_descriptor.key, arguments)
+            native = executing_tool_task(h.binding, tool_runtime, identity)
+            call = ModelToolCall(id=framework_tool_call_id(h.binding, identity),
+                name=tool_descriptor.key, arguments=arguments)
+            result = await governance.execute(call, governed_context, native_task=native)
+            job = await jobs.get_job(result.record.job_id)
+            captured.append((native, job))
+            return result.record.summary
+
+        wrapped = LangChainToolAdapter().to_governed_tools([descriptor], invoke=invoke)
+        child_spec = {
+            "name": "code-review-researcher",
+            "description": "Run a bounded tool check",
+            "system_prompt": "Call inspect_value once and report its result.",
+            "model": PositionModel(responses=[
+                AIMessage(id="child-tool-source", content="", tool_calls=[{
+                    "name": "inspect_value", "args": {"value": "child"}, "id": "child-call"}]),
+                AIMessage(id="child-tool-answer", content="child report")]),
+            "tools": wrapped,
+        }
+        model = PositionModel(responses=[
+            AIMessage(id="parent-task-source", content="", tool_calls=[{
+                "name": "task", "args": {"description": "Inspect the fixed value",
+                    "subagent_type": "code-review-researcher"}, "id": "delegate-call"}]),
+            AIMessage(id="parent-task-answer", content="delegated result")])
+        async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+            agent = create_deep_agent(model=model, tools=[], checkpointer=saver,
+                middleware=[SubAgentMiddleware(backend=StateBackend(), subagents=[child_spec])])
+            with framework_owner_scope(h.owner.runtime_owner):
+                result = await agent.ainvoke({"messages": [("user", "delegate")]},
+                    config_for_binding(h.binding), durability="sync")
+
+            native, job = captured[0]
+            child = child_execution_identity_from_metadata(job.metadata)
+            assert child.checkpoint_namespace == native.checkpoint_namespace
+            assert child.graph_task_id == native.graph_task_id
+            assert child.task_path == native.task_path
+            assert child.thread_id == h.binding.thread_id
+            assert child.binding_fingerprint == h.binding.fingerprint
+            assert job.metadata["framework_native_task"]["task_path"] == native.task_path
+            assert job.status.value == "completed" and job.completed_at is not None
+            assert executions == [({"value": "child"}, job.id)]
+            assert result["messages"][-1].content == "delegated result"
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"SELECT checkpoint_ns,task_path FROM {h.settings.deep_agents.checkpoint_schema}.checkpoint_writes "
+                    "WHERE thread_id=%s AND task_id=%s", (h.binding.thread_id, native.graph_task_id))
+                writes = cur.fetchall()
+            assert writes
+            assert {(row["checkpoint_ns"], row["task_path"]) for row in writes} == {
+                (h.binding.checkpoint_namespace + "|" + native.checkpoint_namespace,
+                 native.task_path)}
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {h.settings.database.postgres_tool_artifact_table}")
+            cur.execute(f"DROP TABLE IF EXISTS {h.settings.database.postgres_tool_job_table}")
+
+
+def config_for_binding(binding):
+    return {"configurable": {"thread_id": binding.thread_id}}

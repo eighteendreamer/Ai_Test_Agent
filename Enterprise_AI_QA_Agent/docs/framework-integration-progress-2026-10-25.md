@@ -41565,3 +41565,17 @@ P0 消费方当前复核：`python -X utf8 -m pytest tests/test_framework_delta_
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15；P0 §8.3/§15（原生 messages/恢复依赖） | §1155；历史 §1134/§1141/§1148 与此处事实差异保留 | summary source-proof admission；stage/capability v60；强杀 Worker 采用正式 PEL reclaim/ACK；summary 负例契约 | 独立 PG19＋现有 Redis/RustFS，真实强杀12通过0 skip；扩大P0/nested矩阵62通过0 skip；JUnit哈希见上 | A2身份审计、A3完整门、B剩余全链、C nested domain child reader/强杀、H07自然租约、D/E/F全量发布验收仍开放；供应商真实质量门、跨主机/生产发布出口保留 | 本节与源码、测试同一提交 |
+
+## 1156. v4 C §6.2/§10.1/§15：固定 Deep Agents task 子代理内的真实 ToolJob child identity（2026-12-09）
+
+承接 §1151 的 SDK `langgraph_path`、§1152 的身份冻结与 §1147 的 child metadata 投影，新增真实 task-tool 子代理集成用例。固定 Deep Agents 0.7.13 `SubAgentMiddleware` 的内置 `task` 工具启动 `code-review-researcher` 子图；子图调用项目 `LangChainToolAdapter`、`ToolGovernanceService` 和真实 PostgreSQL `ToolJobService`。验证已完成 Job 中 `framework_native_task` 与 `framework_child_execution` 的 graph task ID、相对 child namespace、path、thread 和 binding fingerprint一致，并查询该 task 在 checkpoint_writes 的原始 namespace/path。
+
+TDD/查证：首次实际断言失败，显示 DB 写入 namespace 是 `qa:v2|tools:<task-id>`，ToolJob 保存的是 `tools:<task-id>`。核对固定项目 `BoundPostgresReader._storage_config/_graph_config` 后确认前者是物理 binding prefix，后者是图逻辑 namespace；测试据此验证物理 namespace 等于 `binding.checkpoint_namespace + "|" + child.checkpoint_namespace`，没有改生产映射或要求复制物理前缀进领域身份。
+
+验证：隔离 PG19 实例、现有 Redis DB12、固定 SDK 与本地 fake model 实际运行该子代理 ToolJob 用例 **1 passed／17.50秒、0 skip**；另运行 `test_framework_native_position_sdk.py tests/test_framework_child_execution_identity.py` **15 passed、1 skip**（唯一 skip 是需要真实 PG/Redis 的该集成用例）。`compileall`、`git diff --check` 通过。测试使用随机 ToolJob 表并在 finally 删除；临时 PG 已停止并清理数据目录，共享 PG main 仍只有原 `5432 online`。
+
+真实验收只证明正常的 Deep Agents task 子代理 business tool 在执行前持久化正确 child identity 并与原生 writes 对应；子代理中途 OS 强杀后恢复、不重发/不重执行，以及 child reader 准入仍未实现或验证，本步不关闭这些出口。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1156 | `test_framework_native_position_sdk.py::test_deepagents_task_subagent_persists_child_tooljob_native_identity` | 真实 task-tool 子代理＋PG ToolJob 1通过；邻接契约15通过、1 skip；编译/diff通过；JUnit SHA256 `236B71ED6C2B695E1155C808E5EBC143BE21C5EC2EF47B3D7B4AE7C4473E8C59` | 子代理中途强杀与恢复、child pending reader准入、C summary以外的嵌套模型恢复、自然租约及其余A1/A2/A3/B/D/E/F发布门 | 本节与测试同一提交 |
