@@ -41475,3 +41475,15 @@ TDD 结果：新增/调整 identity 透传契约后，`test_framework_child_exec
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1148 | `test_framework_message_pending_reader.py` 增加 nested domain identity 负例 | 完整 reader 5 skip；未宣称真实 PG/Redis 通过 | child reader 明确准入与 nested 强杀恢复、summary native reader、自然租约及 A1/A2/A3/B/C/D/E/F 发布门 | 本节与测试同一提交 |
+
+## 1149. v4 C §6.2/§10.1/§15：执行态 native task 与审批态 task_path 边界诊断（2026-12-09）
+
+本轮尝试把 nested child identity 接入普通 `ToolGovernanceService.execute(native_task=...)` 创建路径时，TDD 红测真实暴露：`FrameworkNativeToolTask` 只包含执行时的 `graph_task_id`、thread、binding、source/call 身份，不包含原生 `task_path`；直接复用 `child_execution_identity_from_native` 会在正常执行路径抛出 `AttributeError: 'FrameworkNativeToolTask' object has no attribute 'task_path'`。该路径已撤回，没有留下 fallback 或伪造 task path。
+
+当前采用边界：只有审批/挂起读取阶段的 `NativeToolInterrupt`（带持久化 `task_path`）可以生成 `FrameworkChildExecutionIdentity`；普通执行态 `FrameworkNativeToolTask` 仍只进入既有 root/native metadata。后续必须从固定 SDK task position 明确传递 task path 后，才能安全接入普通 nested ToolJob；不能从工具名、数组顺序或执行态 task ID 推导。
+
+回归：撤回后 `test_framework_child_execution_identity.py` 与 `test_framework_native_tool_task.py` **13 passed、8 skipped**；`compileall`、`git diff --check` 通过。该节是根因诊断，不代表 nested 执行态身份已经完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1149 | 执行态/审批态 task identity 边界诊断；错误接入已撤回 | 红测捕获 AttributeError；撤回后13通过、8 skip；编译检查通过 | 固定 SDK task position 到普通 nested ToolJob 的安全透传、真实强杀恢复及 child reader 准入 | 本节与记录同一提交 |
