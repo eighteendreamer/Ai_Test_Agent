@@ -93,6 +93,21 @@ async def test_native_approval_preparation_has_stable_identity_and_no_writes(pro
 
 
 @pytest.mark.asyncio
+async def test_nested_native_approval_persists_child_execution_identity(projection_harness):
+    h = projection_harness
+    nested = h.identities[0].model_copy(update={
+        "checkpoint_namespace": "agent:research|tools:task-A",
+    })
+    proposal = h.governance.prepare_framework_approval(h.binding, nested, h.governance_context)
+    child = proposal.job.metadata["framework_child_execution"]
+    assert child["checkpoint_namespace"] == nested.checkpoint_namespace
+    assert child["graph_task_id"] == nested.graph_task_id
+    assert child["task_path"] == nested.task_path
+    assert child["thread_id"] == h.binding.thread_id
+    assert child["binding_fingerprint"] == h.binding.fingerprint
+
+
+@pytest.mark.asyncio
 async def test_projection_stores_job_approval_link_and_event_together(projection_harness):
     h = projection_harness
     proposal = prepare(h)
