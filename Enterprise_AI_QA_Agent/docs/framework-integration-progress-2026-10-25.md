@@ -41765,3 +41765,17 @@ TDD/限制：实际固定 SDK + InMemorySaver interrupt 状态作为 root/child 
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§11 | §1170 | `read_paused_subagent_pending_original` 同 cursor 重核 root/child proof 与 checkpoint ACK event row，并生成非执行性原件摘要 | 三模块176通过9 skip；事务组合单测使用 source/event reader 替身，PG真实事务未跑；编译/diff待提交前验证 | 接入主 pending reader/digest/admission与兼容能力门；隔离PG/Redis持久化及冷Worker child恢复、不重发/不重放；完整v4继续active | 本节与代码/测试同一提交 |
+
+## 1171. v4 C §6.2/§10.1/§11：主 pending reader 识别 child pause 并阻止普通 seal
+
+把 §1170 source-only reader 接入 `read_pending_message` 的实际读取路径。仅当原生 root head 确为单个 `tools` task interrupt 且 parent AIMessage 的唯一工具调用名为 Deep Agents `task` 时，才复开固定 reader schema 收集 dynamic child pending；两次 root proof 比较后，在 message source transaction 中核对未变化的原业务输入，再读取 child 与 durable ACK prefix 的 paused callback。HITL/业务工具 interrupt 与一般 tools pending 不匹配此分支，继续旧路径。`FrameworkMessageRecovery.ensure` 收到 `FrameworkPausedSubagentOriginalRead` 时明确返回未准入，不把该类型交给普通 `_seal_original`；settled model consumer 也拒绝误消费 paused child 类型。
+
+根因与修复：在接通新 reader 前用 typed paused source 返回值驱动普通 `FrameworkMessageRecovery.ensure`，回归红测实际错误地产生了 `unsafe-successor`，证明 generic `_seal_original` 会把非普通 pending 结构沿旧路径 seal。增加显式类型边界后，同一真实类型的调用不产生第二次 `_ensure`／successor。缺少 durable paused callback、root/child 位置漂移仍在 §1170 source reader 中拒绝；普通异常仍按 §1168 记 failed。
+
+验证：五个模块命令 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_native_position_sdk.py tests/test_framework_message_pending_recovery.py tests/test_framework_message_pending_reader.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py -q -rs --tb=short`：**179 passed、92 skipped**。skip 明细：50 项需要 real PostgreSQL/Redis fixture，42 项需要现有 RustFS 与 fixture-owned object；本轮没有启用这些服务，故没有真实数据库 source transaction、event-row持久化、stage admission、Worker claim 或强杀恢复证据。此前一次从仓库根目录运行相对测试路径返回“file or directory not found / no tests ran”，随后以 Agent_Server 为工作目录的正确命令实际执行；未把路径错误算入测试结果。`compileall`／`git diff --check`待最终提交前执行。
+
+这一接线仅建立 child pause 的 fail-closed 读取与普通恢复分支隔离；typed read 尚未进入任何 stage link/pending digest，`ensure` 现在不会恢复此 child，也不声称恢复已接入。后续必须设计 child-specific immutable digest/schema 与 claim 前同事务复核、向 child graph 恢复路径授予窄 continue 权限，验证暂停资源释放/重获、冷 Worker/多次接管、模型不重发且工具副作用不重放。A1/A2/A3/B/C/D/E/F 和 P0当前完整矩阵仍开放。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§11 | §1171 | `read_pending_message` 分流原生 child interrupt；`FrameworkMessageRecovery.ensure` 对新类型 fail-closed，禁止普通 seal；settled model reader加类型边界 | successor 红测（漏拦时实际产生unsafe successor）先红后绿；五模块179通过92 skip；真实PG/Redis/RustFS未启用；编译/diff待提交前验证 | child digest与stage capability/claim/admission、真实PG事件原件、child resume/no replay/强杀；完整v4及P0其它当前验收 | 本节与代码/测试同一提交 |

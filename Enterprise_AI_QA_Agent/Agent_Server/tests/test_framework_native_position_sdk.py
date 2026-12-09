@@ -1,4 +1,5 @@
 """Execution identity against the pinned SDK and its checkpoint write records."""
+import asyncio
 from copy import deepcopy
 from types import SimpleNamespace
 from uuid import uuid4
@@ -407,7 +408,9 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
         collect_native_pending, collect_native_subagent_pending, validate_native_subagent_callback_position,
     )
     from src.application.deep_agents.runtime_adapter import DEEP_AGENT_RUN_NAME, _invoke_with_subagent_events
-    from src.runtime.framework_message_pending_reader import read_paused_subagent_pending_original
+    from src.runtime.framework_message_pending_reader import (
+        _is_paused_subagent_root, read_paused_subagent_pending_original,
+    )
     from src.schemas.framework_approval import approval_value_hash
     from src.runtime.framework_event_completion import RuntimeCheckpointEventPrefix, RuntimeEventReference
     from src.schemas.runtime_binding import RuntimeCheckpointSource
@@ -456,6 +459,7 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
         create_sub_agent(child_spec) if selected == child_spec["name"] else pytest.fail(
             "pending root selected a different frozen child"))
     root_pending = await collect_native_pending(agent, reader, config)
+    assert _is_paused_subagent_root(root_pending)
     child_pending = await collect_native_subagent_pending(agent, reader, config, root_pending)
     checked_events = validate_native_subagent_callback_position(binding, root_pending, child_pending, events)
     assert checked_events == tuple(events)
@@ -513,6 +517,18 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
     assert paused_read.subagent_events == tuple(events)
     assert paused_read.event_references == tuple(references)
     assert paused_read.execution_authority is False and paused_read.original_sha256
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pending_reader_module, "_pending_originals", lambda *_args, **_kwargs: (preparation, source))
+        patch.setattr(pending_reader_module, "_collect_pending_native",
+            lambda *_args, **_kwargs: asyncio.sleep(0, result=root_pending))
+        patch.setattr(pending_reader_module, "_collect_pending_paused_subagent",
+            lambda *_args, **_kwargs: asyncio.sleep(0, result=child_pending))
+        patch.setattr(pending_reader_module, "_read_paused_subagent_originals",
+            lambda *_args, **_kwargs: paused_read)
+        routed_read = await pending_reader_module.read_pending_message(
+            SimpleNamespace(_settings=object()), binding, source.task_id, native_reader=object())
+    assert routed_read is paused_read
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(native_pending_module, "read_native_subagent_pending_original",

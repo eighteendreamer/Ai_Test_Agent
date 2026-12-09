@@ -515,6 +515,14 @@ class FrameworkMessageRecovery:
 
                     original = await FrameworkRuntimeResults(self._tasks).read_completed_message(
                         result.binding, task_id, native_reader=native_reader)
+                from src.runtime.framework_message_pending_reader import FrameworkPausedSubagentOriginalRead
+
+                if isinstance(original, FrameworkPausedSubagentOriginalRead):
+                    logger.info("framework_message_recovery_not_admitted", extra={
+                        "task_id": task_id, "binding_id": result.binding.binding_id,
+                        "recovery_source": "message_recovery",
+                        "recovery_reason": "paused_subagent_digest_not_admitted"})
+                    return None
                 result = await asyncio.to_thread(self._ensure, task_id, original=original)
         except (FrameworkMessageStageRecoveryRequired, ValidationError) as exc:
             # Another admission can commit while a source-only reader is in

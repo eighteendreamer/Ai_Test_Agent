@@ -89,6 +89,40 @@ def test_legacy_recovery_link_does_not_acquire_a_null_event_inheritance_field():
 
 
 @pytest.mark.asyncio
+async def test_paused_subagent_original_is_not_sealed_by_ordinary_recovery(monkeypatch):
+    from src.runtime.framework_message_pending_reader import FrameworkPausedSubagentOriginalRead
+    from src.runtime.framework_message_recovery import FrameworkMessageRecovery
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+    from tests.test_runtime_binding_persistence import make_binding
+
+    binding = make_binding("paused-session", "paused-turn")
+    source = RuntimeCheckpointSource(binding=binding, owner_epoch=1, task_id="paused-message",
+        attempt_id="paused-attempt", worker_id="paused-worker")
+    paused = FrameworkPausedSubagentOriginalRead(
+        root_native_read=None, child_pending=None, checkpoint_event_prefix=None,
+        event_log=(), event_references=(), subagent_events=(), original_sha256="a" * 64)
+    calls = []
+
+    def ensure_call(task_id, *, inspect_original=False, original=None, existing_only=False):
+        calls.append((task_id, inspect_original, original, existing_only))
+        if inspect_original:
+            return source
+        return SimpleNamespace(id="unsafe-successor", runtime_binding=binding)
+
+    async def read_paused(*_args, **_kwargs):
+        return paused
+
+    recovery = FrameworkMessageRecovery(SimpleNamespace(_settings=object()))
+    recovery._ensure = ensure_call
+    monkeypatch.setattr("src.runtime.framework_message_pending_reader.read_pending_message", read_paused)
+
+    admitted = await recovery.ensure(source.task_id, native_reader=object())
+
+    assert admitted is None
+    assert len(calls) == 1 and calls[0][1] is True
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 async def test_settled_ordinary_wait_recovers_original_graph_and_all_application_material(ordinary_pending_message, caplog):
     h = ordinary_pending_message

@@ -1,4 +1,4 @@
-"""Read settled root tool/model pending originals; never admit or run a graph.
+"""Read root tool/model and paused child pending originals; never admit or run a graph.
 
 No upstream counterpart (checked: message result reader, native_pending,
 ToolGovernanceService terminal replay, v4 §10.1): unfinished SDK tasks do not
@@ -427,6 +427,8 @@ def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, nati
 async def read_settled_model_pending(tasks, binding, task_id, *, native_reader):
     """Project the shared strict reader; never admit, send, execute or write."""
     read = await read_pending_message(tasks, binding, task_id, native_reader=native_reader)
+    _require(isinstance(read, FrameworkMessagePendingRead),
+        "Settled model reader does not accept a paused subagent checkpoint")
     _require(read.completed_model_call is not None, "Pending checkpoint has no selected settled model response")
     return FrameworkSettledModelPendingRead(read.graph_input_asset, read.source, read.native_read,
         read.completed_model_call, read.completed_model_response, read.checkpoint_event_prefix, read.event_log)
@@ -800,6 +802,12 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
                 allow_recovery_predecessor=allow_recovery_predecessor)
             original, source = before[:2]
             native = await _collect_pending_native(original, source, binding, native_reader)
+        if _is_paused_subagent_root(native):
+            child_pending = await _collect_pending_paused_subagent(
+                original, source, binding, native, native_reader)
+            return await asyncio.to_thread(_read_paused_subagent_originals, tasks, binding,
+                task_id, before, native, child_pending,
+                allow_recovery_predecessor=allow_recovery_predecessor)
         # Match the completed-message reader's boundary: disposing native I/O
         # can yield too. Recheck application originals only after that boundary.
         assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
@@ -823,6 +831,47 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
         "task_id": task_id, "checkpoint_id": native.proof.checkpoint_id,
         "tool_jobs": len(assembled.tool_jobs), "saved_sibling_materials": len(assembled.tool_materials)})
     return assembled
+
+
+def _is_paused_subagent_root(native):
+    from langchain_core.messages import AIMessage
+
+    snapshot = native.snapshot
+    if (snapshot.next != ("tools",) or len(snapshot.tasks) != 1
+        or snapshot.tasks[0].name != "tools" or snapshot.tasks[0].error is not None
+        or not snapshot.tasks[0].interrupts):
+        return False
+    source = next((message for message in reversed(snapshot.values.get("messages", []))
+        if isinstance(message, AIMessage)), None)
+    return bool(source is not None and not source.invalid_tool_calls
+        and len(source.tool_calls) == 1 and source.tool_calls[0].get("name") == "task")
+
+
+async def _collect_pending_paused_subagent(original, source, binding, expected_root, native_reader):
+    from src.application.deep_agents.native_pending import collect_native_pending, collect_native_subagent_pending
+
+    async with native_reader(original, source=source) as (graph, saver):
+        config = {"configurable": {"thread_id": binding.thread_id,
+            "checkpoint_id": expected_root.proof.checkpoint_id}}
+        root = await collect_native_pending(graph, saver, config)
+        _require(root == expected_root,
+            "Paused subagent root checkpoint changed before dynamic child inspection")
+        child = await collect_native_subagent_pending(graph, saver, config, root)
+        _require(await collect_native_pending(graph, saver, root.snapshot.config) == root,
+            "Paused subagent root checkpoint changed during dynamic child inspection")
+        return child
+
+
+def _read_paused_subagent_originals(tasks, binding, task_id, before, native, child_pending, *,
+                                    allow_recovery_predecessor=False):
+    with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
+        configure_runtime_owner_transaction(cur, tasks._settings)
+        current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+            allow_recovery_predecessor=allow_recovery_predecessor)
+        _require(current == before, "Paused subagent original message materials changed during native read")
+        original, source = current[:2]
+        return read_paused_subagent_pending_original(
+            cur, tasks, source, native, child_pending, original)
 
 
 async def _collect_pending_native(original, source, binding, native_reader):
