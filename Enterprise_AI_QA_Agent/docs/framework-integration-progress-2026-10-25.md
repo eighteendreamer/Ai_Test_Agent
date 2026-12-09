@@ -41627,3 +41627,17 @@ TDD 与查证：§1158 已保留固定 SDK 反例——root 图直接读动态 c
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1160 | `test_framework_native_position_sdk.py::test_nested_model_middleware_reports_child_namespace_and_task_position` | 误将 child root namespace当模型位置时1失败；按实际 SDK `tools:<root>|model:<task>` 修正后与相邻3项共4通过；diff检查通过 | 精确子代理模型 ledger original reader、ToolJob与子图 writes 绑定、强杀续接/不重发、不重放及message recovery digest接入；其余A1/A2/A3/B/C/D/E/F与部署验收继续开放 | 本节与测试同一提交 |
+
+## 1161. v4 C §6.2/§10.1/§15：模型执行位置到 checkpoint_writes namespace 的映射（2026-12-09）
+
+在 §1160 `ExecutionInfo` 位置契约上，增加 `graph_model_checkpoint_namespace`，将固定 LangGraph 模型 middleware 的末尾 `|model:<task-id>` 映射回执行其 model node 的所属 graph namespace；root `model:<task-id>` 映射到空 namespace，嵌套 `tools:<root>|tools:<child>|model:<task>` 映射到对应 child graph namespace。task ID 不匹配、空 task ID、namespace 含空段均显式拒绝，不用猜测或 fallback。
+
+先在 PG 集成样本中按错误假设要求 `checkpoint_writes.checkpoint_ns` 等于完整 `ExecutionInfo.checkpoint_ns`，真实 PostgreSQL 查询失败：SDK 执行位置为 `tools:<root-task>|model:<model-task>`，写入实际落在 `tools:<root-task>` namespace，二者关联到同一 model task ID。依据该实测加入所属 namespace 映射 helper，并让同一固定 task 子代理测试同时核对 middleware branch/purpose/task/namespace 与隔离 PG19 中该 task ID 的真实 writes。修正后跨边界样本通过，说明 ledger logical position 与 physical checkpoint write namespace 是相邻但不同的身份字段。
+
+验证：helper root/child/nested 三个正例与 task/namespace漂移三负例，加真实 SDK position 样本，**7 passed**；固定 Agent Python `compileall` 与 `git diff --check` 通过。`bigdata-major` 内独立临时 PG19、现有 Redis DB12 下，真实 child interrupt/source-only reread＋middleware位置到 `checkpoint_writes` 交叉核对 **1 passed、0 skip**；JUnit `.codex-logs/c1161-child-model-writes.xml` SHA256 `ECD261647B23E48E8BEF240BA650C6A6C86734A2EA90674B8E94E59CA4A403B1`。临时 PG 停止并清理 UUID 目录；共享 PG19 仅 `main:5432 online`，未拉镜像、触碰共享库或调用供应商。
+
+这一步只证明模型 task 的 native intent position 可映射到官方 checkpoint writes 所属 namespace；尚未读取并证明 PostgreSQL model ledger 中存在唯一 settled/ready child intent，也未证明该响应与 child pending `StateSnapshot` 原子对应，不能据此授予恢复权限。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1161 | `graph_model_checkpoint_namespace`；模型调用 native namespace 到 graph writes namespace 的固定映射与漂移拒绝 | 实际 SDK/PG 映射反例旧断言失败；修正后契约7通过；隔离PG19/既有Redis交叉样本1通过；编译/diff通过 | child model ledger 原件/唯一 settlement reader、checkpoint writes channel/message 证明、ToolJob与事件绑定、OS强杀续接与不重放；全系统其他阶段与发布门仍开放 | 本节与代码/测试同一提交 |

@@ -41,6 +41,22 @@ def graph_branch_lineage(*, branch_name: str | None, checkpoint_namespace: str) 
     return branch_id, parent_branch_id
 
 
+def graph_model_checkpoint_namespace(*, checkpoint_namespace: str, task_id: str) -> str:
+    """Map a model ExecutionInfo position to its owning graph checkpoint namespace.
+
+    LangGraph 1.2.12 stores model-task writes under the task's parent namespace;
+    ExecutionInfo adds the executing node and task ID as its final component.
+    """
+    if not task_id or not checkpoint_namespace or any(not part for part in checkpoint_namespace.split("|")):
+        raise ValueError("Model execution position requires a complete native namespace and task ID")
+    suffix = f"|model:{task_id}"
+    if checkpoint_namespace == f"model:{task_id}":
+        return ""
+    if not checkpoint_namespace.endswith(suffix):
+        raise ValueError("Model execution namespace does not end with its exact model task identity")
+    return checkpoint_namespace[:-len(suffix)]
+
+
 class FrameworkExecutionDeadlineExceeded(TimeoutError):
     """Root wall-clock expiry, not an inner model/tool timeout or stop receipt."""
 

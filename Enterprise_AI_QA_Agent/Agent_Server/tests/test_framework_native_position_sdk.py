@@ -357,10 +357,12 @@ async def test_source_reader_rechecks_interrupted_task_child_with_postgres(check
     from deepagents.middleware import SubAgentMiddleware
     from langchain_core.tools import tool
     from langgraph.types import interrupt
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
     from src.application.deep_agents.native_pending import (
         collect_native_pending, collect_native_subagent_pending, read_native_subagent_pending_original,
     )
     from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
+    from src.application.models.framework_model_call_policy import graph_model_checkpoint_namespace
     from src.infrastructure.postgres_runtime import postgres_connect
     from src.runtime.execution_context import framework_owner_scope
     from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
@@ -382,6 +384,14 @@ async def test_source_reader_rechecks_interrupted_task_child_with_postgres(check
             "subagent_type": "code-review-researcher"}, "id": "pg-parent-call"}])])
     child_model = PositionModel(responses=[AIMessage(id="pg-child-source", content="", tool_calls=[{
         "name": "wait_for_review", "args": {"value": "pg-child"}, "id": "pg-child-call"}])])
+    model_positions = []
+
+    async def governed_model_invoke(**kwargs):
+        info = kwargs["execution_info"]
+        model_positions.append((kwargs["branch_name"], info.checkpoint_ns, info.task_id, kwargs["purpose"]))
+        return await kwargs["send"]()
+
+    model_policy = SimpleNamespace(invoke=governed_model_invoke, model_transport=lambda _key: None)
     context = {"project_root": str(tmp_path)}
     settings = FrameworkHarnessSettings(pilot_stage="DA-E4", read_only_filesystem_enabled=True,
         read_only_max_file_size_mb=10, read_only_max_output_chars=120000, cognitive_planning_enabled=False,
@@ -402,6 +412,8 @@ async def test_source_reader_rechecks_interrupted_task_child_with_postgres(check
     options["subagents"] = [{
         "name": "code-review-researcher", "description": "Inspect the fixed value",
         "system_prompt": "Call wait_for_review once.", "model": child_model, "tools": [wait_for_review],
+        "middleware": [FrameworkModelCallMiddleware(policy=model_policy, owner=h.owner.runtime_owner,
+            model_key="test-model", branch_name="code-review-researcher")],
     }]
 
     await start(h)
@@ -412,6 +424,21 @@ async def test_source_reader_rechecks_interrupted_task_child_with_postgres(check
             with framework_owner_scope(h.owner.runtime_owner):
                 await agent.ainvoke({"messages": [("user", "delegate")]},
                     {"configurable": {"thread_id": h.binding.thread_id}}, durability="sync")
+            branch_name, model_namespace, model_task_id, model_purpose = model_positions[0]
+            root_task_id = (await agent.aget_state(
+                {"configurable": {"thread_id": h.binding.thread_id}})).tasks[0].id
+            assert model_namespace == f"tools:{root_task_id}|model:{model_task_id}"
+            assert branch_name == "code-review-researcher" and model_purpose == "subagent"
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"SELECT checkpoint_ns,task_path FROM {h.settings.deep_agents.checkpoint_schema}.checkpoint_writes "
+                    "WHERE thread_id=%s AND task_id=%s", (h.binding.thread_id, model_task_id))
+                model_writes = cur.fetchall()
+            assert model_writes
+            model_node_namespace = graph_model_checkpoint_namespace(
+                checkpoint_namespace=model_namespace, task_id=model_task_id)
+            assert model_namespace.endswith(f"|model:{model_task_id}")
+            assert {row["checkpoint_ns"] for row in model_writes} == {
+                h.binding.checkpoint_namespace + "|" + model_node_namespace}
         async with h.provider.open(source=source) as reader:
             graph = adapter.native_schema(preparation, source=source, saver=reader)
             root_config = {"configurable": {"thread_id": h.binding.thread_id}}

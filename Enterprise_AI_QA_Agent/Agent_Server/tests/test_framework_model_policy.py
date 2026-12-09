@@ -43,6 +43,32 @@ def test_graph_branch_lineage_preserves_nested_parent_namespace():
     assert nested_parent is not None and nested_parent.startswith("nested-parent-")
 
 
+@pytest.mark.parametrize(("checkpoint_namespace", "task_id", "expected"), [
+    ("model:root-task", "root-task", ""),
+    ("tools:root-task|model:child-task", "child-task", "tools:root-task"),
+    ("tools:root-task|tools:child-task|model:nested-task", "nested-task",
+        "tools:root-task|tools:child-task"),
+])
+def test_model_task_checkpoint_writes_are_stored_at_owning_graph_namespace(
+        checkpoint_namespace, task_id, expected):
+    from src.application.models.framework_model_call_policy import graph_model_checkpoint_namespace
+
+    assert graph_model_checkpoint_namespace(
+        checkpoint_namespace=checkpoint_namespace, task_id=task_id) == expected
+
+
+@pytest.mark.parametrize(("checkpoint_namespace", "task_id"), [
+    ("tools:root-task|model:other-task", "child-task"),
+    ("tools:root-task|model:child-task", ""),
+    ("tools:root-task||model:child-task", "child-task"),
+])
+def test_model_task_checkpoint_namespace_rejects_inexact_position(checkpoint_namespace, task_id):
+    from src.application.models.framework_model_call_policy import graph_model_checkpoint_namespace
+
+    with pytest.raises(ValueError, match="native namespace|exact model task identity"):
+        graph_model_checkpoint_namespace(checkpoint_namespace=checkpoint_namespace, task_id=task_id)
+
+
 @asynccontextmanager
 async def governed(h, config, *, begin_execution=True, binding_overrides=None, project_id=None, **limits):
     from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy, model_config_fingerprint
