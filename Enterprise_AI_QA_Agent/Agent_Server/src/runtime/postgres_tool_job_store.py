@@ -13,6 +13,7 @@ from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation,
 from src.infrastructure.postgres_identifiers import postgres_index_name, postgres_relation_parts
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
+from src.schemas.framework_native_task import child_execution_identity_from_metadata
 from src.schemas.framework_tool_activity import ToolActivityEvent
 from src.runtime.execution_context import current_framework_owner
 from src.runtime.framework_tool_authority import (
@@ -677,6 +678,8 @@ class PostgresToolJobStore:
 
 
 def _job_from_row(row: dict) -> ToolJobRecord:
+    metadata = dict(row.get("metadata") or {})
+    child_execution_identity_from_metadata(metadata)
     return ToolJobRecord(
         id=row["id"],
         session_id=row["session_id"],
@@ -697,7 +700,7 @@ def _job_from_row(row: dict) -> ToolJobRecord:
         heartbeat_at=ensure_utc_datetime(row.get("heartbeat_at")),
         started_at=ensure_utc_datetime(row.get("started_at")),
         completed_at=ensure_utc_datetime(row.get("completed_at")),
-        metadata=dict(row.get("metadata") or {}),
+        metadata=metadata,
     )
 
 

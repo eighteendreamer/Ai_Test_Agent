@@ -41445,3 +41445,13 @@ TDD：新增 schema 负例覆盖 subagent 缺少 native namespace；与 summary 
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1145 | MessageModelCallFact 透传原生 checkpoint namespace | 编译与契约2通过 | nested namespace 与 domain Job 实体绑定、真实子代理强杀恢复、summary reader、自然租约及全系统发布门 | 本节与源码同一提交 |
+
+## 1146. v4 C §6.2/§10.1/§15：子代理 domain ToolJob 身份材料边界（2026-12-09）
+
+承接 §1145，诊断中的 `checkpoint_namespace` 仍不能替代 domain ToolJob 的原生执行位置。新增独立冻结 schema `FrameworkChildExecutionIdentity`，要求同时保存 `checkpoint_namespace`、`graph_task_id`、`task_path`、`thread_id` 和 `binding_fingerprint`，并校验 namespace 位于所属 root、task path 为原生绝对路径。该材料只作为 ToolJob metadata 的严格解析边界；普通旧 Job 没有该字段时继续兼容，但不因此获得 child recovery 权。创建边界和 PostgreSQL 行解码边界均复用同一解析函数，避免复制恢复分支。
+
+TDD 首轮真实失败为新 schema 缺少 `BaseModel/ConfigDict` 导入，测试收集阶段 `NameError`；补齐模块依赖后，新增契约 **8 passed**。受影响 native task、pending reader、tool bridge 回归 **10 passed、24 skipped**；`compileall`、`git diff --check` 通过。skip 是真实 PG/Redis harness 未启用。未修改 root-only native reader，不宣称 nested domain recovery 或全系统完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1146 | `FrameworkChildExecutionIdentity`、ToolJob 创建/解码严格 metadata 边界；`test_framework_child_execution_identity.py` | 契约8通过；native/pending/tool bridge 10通过、24 skip；编译与 diff 检查通过 | 将 child identity 接入真实 nested ToolJob 生成与强杀恢复；summary native reader、自然租约、A1/A2/A3/B/D/E/F 发布门仍待 | 本节与源码/测试同一提交 |

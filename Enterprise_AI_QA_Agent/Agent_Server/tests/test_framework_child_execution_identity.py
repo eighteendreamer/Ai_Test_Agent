@@ -1,0 +1,73 @@
+import pytest
+from pydantic import ValidationError
+
+from src.schemas.framework_native_task import (
+    CHILD_EXECUTION_KEY,
+    FrameworkChildExecutionIdentity,
+    child_execution_identity_from_metadata,
+)
+
+
+def identity(**overrides):
+    value = {
+        "checkpoint_namespace": "agent:research|tools:task-1",
+        "graph_task_id": "task-1",
+        "task_path": "/agent:research/tools/task-1",
+        "thread_id": "thread-1",
+        "binding_fingerprint": "a" * 64,
+    }
+    value.update(overrides)
+    return value
+
+
+def test_child_identity_requires_complete_frozen_native_position():
+    with pytest.raises(ValidationError):
+        FrameworkChildExecutionIdentity.model_validate({**identity(), "task_path": ""})
+    with pytest.raises(ValidationError):
+        FrameworkChildExecutionIdentity.model_validate({**identity(), "binding_fingerprint": "foreign"})
+
+
+def test_legacy_tool_job_without_child_identity_remains_compatible():
+    assert child_execution_identity_from_metadata({"other": "value"}) is None
+
+
+@pytest.mark.parametrize("changed", ["graph_task_id", "task_path", "checkpoint_namespace"])
+def test_child_identity_rejects_missing_or_drifted_material(changed):
+    value = identity()
+    value.pop(changed)
+    with pytest.raises((ValidationError, ValueError)):
+        child_execution_identity_from_metadata({CHILD_EXECUTION_KEY: value})
+
+
+def test_child_identity_requires_namespace_within_owning_root_and_native_path():
+    with pytest.raises(ValueError, match="outside"):
+        child_execution_identity_from_metadata(
+            {CHILD_EXECUTION_KEY: identity(checkpoint_namespace="other|tools:task-1")},
+            root_namespace="agent:research",
+        )
+    with pytest.raises(ValueError, match="task_path"):
+        child_execution_identity_from_metadata(
+            {CHILD_EXECUTION_KEY: identity(task_path="tools/task-1")}
+        )
+
+
+def test_child_identity_rejects_empty_namespace_component():
+    with pytest.raises(ValueError, match="empty"):
+        child_execution_identity_from_metadata(
+            {CHILD_EXECUTION_KEY: identity(checkpoint_namespace="agent:research||tools:task-1")}
+        )
+
+
+def test_malformed_child_metadata_is_rejected_at_job_decode_boundary():
+    from src.runtime.postgres_tool_job_store import _job_from_row
+
+    row = {
+        "id": "job", "session_id": "session", "turn_id": "turn", "trace_id": "trace",
+        "call_id": "call", "tool_key": "inspect", "tool_name": "inspect", "status": "queued",
+        "attempt": 1, "input_payload": {}, "output_payload": {}, "summary": "",
+        "error_message": None, "artifact_count": 0, "created_at": None, "updated_at": None,
+        "heartbeat_at": None, "started_at": None, "completed_at": None,
+        "metadata": {CHILD_EXECUTION_KEY: {"checkpoint_namespace": "nested"}},
+    }
+    with pytest.raises(ValidationError):
+        _job_from_row(row)

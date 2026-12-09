@@ -14,6 +14,7 @@ from src.runtime.execution_context import current_framework_owner
 from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.agent import ToolDescriptor
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobDetail, ToolJobRecord, ToolJobStatus, ToolOutputObservation, ToolNonExecutionEvidence
+from src.schemas.framework_native_task import child_execution_identity_from_metadata
 from src.infrastructure.storage_utils import make_json_safe
 from src.runtime.tool_output_delivery import tool_output_hash, validate_tool_output_observation
 from src.application.runtime.case_action_binding import case_claim_required, CaseActionClaimUnavailable
@@ -105,6 +106,7 @@ class ToolJobService:
         attempt: int = 1, once_per_call: bool = False,
     ) -> ToolJobRecord:
         """Prepare a record without publishing it before its owning transaction."""
+        child_execution_identity_from_metadata(metadata)
         now = datetime.utcnow()
         job = ToolJobRecord(
             id=(
