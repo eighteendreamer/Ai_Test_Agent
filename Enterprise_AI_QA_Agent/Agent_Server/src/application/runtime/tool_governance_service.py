@@ -160,6 +160,13 @@ class ToolGovernanceService:
                 metadata = context.execution.job_metadata()
                 if native_task is not None:
                     metadata[NATIVE_TASK_KEY] = native_task.model_dump(mode="json")
+                    child_identity = child_execution_identity_from_native(
+                        native_task,
+                        thread_id=native_task.thread_id,
+                        binding_fingerprint=native_task.binding_fingerprint,
+                    )
+                    if child_identity is not None:
+                        metadata[CHILD_EXECUTION_KEY] = child_identity.model_dump(mode="json")
                 job = await self._tool_job_service.create_job(
                     tool=tool, call_id=call.id, session_id=context.execution.session_id,
                     turn_id=context.execution.turn_id, trace_id=context.execution.trace_id,

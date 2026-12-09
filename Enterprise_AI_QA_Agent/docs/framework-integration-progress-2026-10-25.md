@@ -41497,3 +41497,13 @@ TDD 首轮错误样本把格式臆造为 `push~agent~2`，与官方实际 `~push
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1150 | `executing_tool_task_path` 读取固定 SDK `langgraph_path` 原件 | 10通过、14 skip；编译与 diff 检查待提交前复核 | 将 path 原件与执行态 native identity 原子绑定，并完成真实 nested ToolJob/强杀恢复；summary reader、自然租约及 A1/A2/A3/B/D/E/F 发布门仍待 | 本节与源码/测试同一提交 |
+
+## 1151. v4 C §6.2/§10.1/§15：执行态 native identity 绑定 SDK task path（2026-12-09）
+
+承接 §1150，`FrameworkNativeToolTask` 新增向后兼容的可选 `task_path`，由 `executing_tool_task` 读取固定 SDK `RunnableConfig.metadata["langgraph_path"]` 并使用官方 `task_path_str` 格式化后写入。nested namespace 且存在 path 时，普通 `ToolGovernanceService.execute(native_task=...)` 与审批准备共用 `child_execution_identity_from_native`，将完整 child identity 写入 ToolJob metadata；root namespace 保持不写 child 字段。缺 path 的 nested task fail-closed，旧 root task 可继续解析。
+
+TDD：固定 SDK path 首轮格式反例已修正；`test_framework_child_execution_identity.py` 与 `test_framework_tool_bridge.py` **16 passed、11 skipped**；`test_framework_native_tool_task.py`、`test_framework_native_interrupts.py` 与 nested approval 目标用例 **4 passed、23 skipped**。`compileall`、`git diff --check` 通过。真实 PG/Redis harness 未启用，nested ToolJob 跨 Worker 强杀恢复仍未验收。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1151 | `FrameworkNativeToolTask.task_path`；执行态 native → child metadata 投影 | 16通过、11 skip；相关组4通过、23 skip；编译检查通过 | 真实 nested ToolJob 强杀/恢复、child reader 明确准入、summary native reader、自然租约及 A1/A2/A3/B/D/E/F 发布门 | 本节与源码/测试同一提交 |

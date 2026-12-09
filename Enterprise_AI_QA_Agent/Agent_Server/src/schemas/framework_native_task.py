@@ -18,6 +18,7 @@ class FrameworkNativeToolTask(FrameworkToolCallIdentity):
     graph_task_id: str = Field(min_length=1)
     thread_id: str = Field(min_length=1)
     binding_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    task_path: str | None = Field(default=None, min_length=1)
     format_version: Literal["langgraph-1.2.12"] = "langgraph-1.2.12"
 
 
@@ -59,6 +60,8 @@ def child_execution_identity_from_native(native, *, thread_id: str, binding_fing
     """Project a nested native interrupt into the domain Job identity envelope."""
     if not native.checkpoint_namespace:
         return None
+    if not native.task_path:
+        raise ValueError("Nested native task has no persisted SDK task path")
     return FrameworkChildExecutionIdentity(
         checkpoint_namespace=native.checkpoint_namespace,
         graph_task_id=native.graph_task_id,

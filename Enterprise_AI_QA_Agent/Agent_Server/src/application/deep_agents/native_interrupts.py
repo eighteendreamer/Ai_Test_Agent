@@ -59,7 +59,8 @@ def executing_tool_task(binding, runtime, identity):
         or info.checkpoint_ns.rpartition("|")[0] != identity.checkpoint_namespace):
         raise FrameworkApprovalRecoveryRequired("Executing native task differs from its original call")
     return FrameworkNativeToolTask(**identity.model_dump(mode="json"), graph_task_id=info.task_id,
-        thread_id=info.thread_id, binding_fingerprint=binding.fingerprint)
+        thread_id=info.thread_id, binding_fingerprint=binding.fingerprint,
+        task_path=executing_tool_task_path(runtime))
 
 
 def executing_tool_task_path(runtime) -> str:
