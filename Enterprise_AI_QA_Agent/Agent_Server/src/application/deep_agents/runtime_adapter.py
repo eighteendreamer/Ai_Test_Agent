@@ -741,7 +741,7 @@ async def _invoke_with_subagent_events(
 
     result: dict[str, Any] | None = None
     projected: list[dict[str, Any]] = []
-    active_runs: dict[str, str] = {}
+    active_runs: dict[str, dict[str, str]] = {}
     root_model_runs: set[str] = set()
     interrupts: dict[str, Any] = {}
     context = invoke_config.get("metadata") or {}
@@ -790,7 +790,8 @@ async def _invoke_with_subagent_events(
             root_model_runs.discard(str(run_id))
 
         async def emit(self, event_type, run_id, parent_run_id):
-            item = {"type": event_type, "name": active_runs[str(run_id)], "run_id": str(run_id),
+            identity = active_runs[str(run_id)]
+            item = {"type": event_type, **identity, "run_id": str(run_id),
                 "parent_run_id": str(parent_run_id or "")}
             try:
                 if on_event is not None:
@@ -806,11 +807,26 @@ async def _invoke_with_subagent_events(
             logger.debug("deep_agent_subagent_audit_acked", extra={**audit_scope,
                 "event_type": event_type, "run_id": item["run_id"], "parent_run_id": item["parent_run_id"]})
 
-        async def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None, inputs=None, **kwargs):
+        async def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None, inputs=None,
+                                metadata=None, **kwargs):
             if (kwargs.get("name") or (serialized or {}).get("name")) != "task":
                 return
-            active_runs[str(run_id)] = (str(inputs.get("subagent_type") or "").strip()
-                if isinstance(inputs, dict) else "")
+            metadata = metadata or {}
+            checkpoint_namespace = metadata.get("langgraph_checkpoint_ns")
+            native_path = metadata.get("langgraph_path")
+            tool_call_id = kwargs.get("tool_call_id")
+            if (not isinstance(checkpoint_namespace, str)
+                or not isinstance(native_path, (tuple, list)) or not tool_call_id):
+                raise ValueError("Deep Agents task callback has no original LangGraph task identity")
+            from langgraph.pregel._algo import task_path_str
+
+            active_runs[str(run_id)] = {
+                "name": (str(inputs.get("subagent_type") or "").strip()
+                    if isinstance(inputs, dict) else ""),
+                "tool_call_id": str(tool_call_id),
+                "checkpoint_namespace": checkpoint_namespace,
+                "task_path": task_path_str(tuple(native_path)),
+            }
             await self.emit("started", run_id, parent_run_id)
 
         async def on_tool_end(self, output, *, run_id, parent_run_id=None, **kwargs):

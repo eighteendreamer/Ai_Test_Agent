@@ -166,10 +166,15 @@ def _deep_agent_callback_events(event_log, *, turn_id, returned_event_offset):
         if not event_type.startswith("graph.subagent_"):
             continue
         raw = item["payload"].get("subagent_event")
+        legacy_fields = {"type", "name", "run_id", "parent_run_id"}
+        native_fields = legacy_fields | {"tool_call_id", "checkpoint_namespace", "task_path"}
+        valid_shape = isinstance(raw, dict) and frozenset(raw) in {
+            frozenset(legacy_fields), frozenset(native_fields)}
         if (event_type not in {"graph.subagent_started", "graph.subagent_completed", "graph.subagent_failed"}
-            or not isinstance(raw, dict) or set(raw) != {"type", "name", "run_id", "parent_run_id"}
-            or any(not isinstance(value, str) for value in raw.values())
-            or raw["type"] != event_type.removeprefix("graph.subagent_")):
+            or not valid_shape or any(not isinstance(value, str) for value in raw.values())
+            or raw["type"] != event_type.removeprefix("graph.subagent_")
+            or (set(raw) == native_fields and not all(raw[key] for key in (
+                "name", "run_id", "parent_run_id", "tool_call_id", "checkpoint_namespace", "task_path")))):
             raise ValueError("Original Deep Agents callback material is missing or has an unsupported format")
         callbacks.append(deepcopy(raw))
     return callbacks

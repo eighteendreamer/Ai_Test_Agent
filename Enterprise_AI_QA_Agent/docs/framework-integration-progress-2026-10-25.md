@@ -41693,3 +41693,17 @@ TDD/查证：首次 live 验证暴露本地实现把 `messages_to_dict` 单条�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1165 | `read_settled_pending_subagent_original`：冻结 child proof、exact ledger selector、原 response evidence、checkpoint_writes 和 child StateSnapshot 同事务核对 | 真实隔离PG19 child source reader1通过0 skip；root P0 summary对照1 skip(RustFS缺失)；邻接契约7通过1 skip；编译/diff通过 | 将 child model/tool/job/event 原件统一接入 pending digest与stage admission，设计并实测 child 强杀续接/不重发/不重放；A1/A2/A3/B/C/D/E/F与跨主机部署出口仍开放 | 本节与代码/测试同一提交 |
+
+## 1166. v4 C §6.2/§10.1：子代理生命周期事件绑定原生 task 写入身份
+
+本步续接既有未提交草稿，限定在 Deep Agents `task` 生命周期 callback 的原生位置、事件投影校验及对应测试。真实固定 SDK callback 提供 `tool_call_id`、`metadata.langgraph_checkpoint_ns` 与 `metadata.langgraph_path`，不提供独立的 `langgraph_task_id`；生产事件保留这些原件供后续恢复摘要关联。投影器继续读取历史四字段事件，但新格式必须包含完整的 tool call、checkpoint namespace 与 task path，拒绝伪装成原生证据的缺字段记录。
+
+TDD/查证：续接时原红测错误要求 task callback 的 namespace 为空。单独重跑该用例得到 `1 failed`，真实回调样本给出 `tools:<uuid>`；调整后保留同一次执行的 `ObservedMemorySaver`，逐条核实 `tools:<uuid>` 中 uuid 对应 root namespace 下 `put_writes.task_id`，且 checkpoint task path 与 callback path 相等。最初扩大回归发现三个旧断言仍要求四字段事件，以及一个手工 callback 缺 SDK metadata；更正 schema 断言为保持原始 run hierarchy 并比较 started/completed 的 native identity，手工 callback 改为直接喂真实字段。中间复测仍有两个失败（多 delegation 的生命周期事件非相邻配对、callback manager metadata 重复参数），改按 run id 配对并直接验证 registered callback handler 后通过。新增投影反例验证 native 事件缺 namespace 被拒绝，同时原 legacy failed lifecycle 仍接受。
+
+实际验证命令：上述五个定向用例：**4 passed、1 skipped**；`E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_deep_agent_runtime_adapter.py tests/test_framework_turn_projection.py -q --tb=short`：**168 passed、6 skipped**。PostgreSQL event persistence 用例及模块中其他 live tests 因本轮未启用隔离 PostgreSQL/Redis fixture 而 skip；不把历史集成绿色或本地内存 saver 结果标成 PostgreSQL 持久化验收。初始 red 证据和后续回归失败均如上保留，不表示生产修复前行为通过。
+
+本步不证明 callback/event 与 child pending digest、settled ledger 或 recovery admission 已统一，也不执行 Worker 强杀恢复、自动续接或副作用去重。下一出口是将上述原生 task identity 和持久 lifecycle event 纳入 source-only recovery digest 与 admission，再做隔离 PostgreSQL 实际持久化和 child 强杀复验。A1/A2/A3/B/C/D/E/F 其余工作、P0 当前全矩阵复跑、跨主机部署验收仍开放。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1166 | `runtime_adapter.py` 捕获 SDK 原生 task callback 位置；`turn_projection.py` 校验完整新格式并保留 legacy；固定 SDK、合成失败与投影反例测试 | 同进程 callback→`ObservedMemorySaver.put_writes` task id/path 精确匹配；运行时适配与投影模块168通过6 skip；定向测试4通过1 skip | event/task 原件接入 unified digest/admission；隔离 PostgreSQL event 持久化、child 强杀不重发/不重放及剩余全系统阶段 | 本节、上述代码与测试同一提交 |

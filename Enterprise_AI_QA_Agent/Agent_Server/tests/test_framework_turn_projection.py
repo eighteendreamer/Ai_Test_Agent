@@ -375,6 +375,16 @@ def test_callback_source_preserves_failed_subagent_lifecycle():
     assert facts.subagent_events == callbacks
 
 
+def test_callback_source_rejects_native_lifecycle_without_checkpoint_namespace():
+    from src.application.runtime.turn_projection import project_deep_agent_callback_facts
+
+    events, _ = callback_collection()
+    raw = events[2]["payload"]["subagent_event"]
+    raw.update({"tool_call_id": "native-call", "task_path": "task-path"})
+    with pytest.raises(ValueError, match="Original Deep Agents callback"):
+        project_deep_agent_callback_facts(events, turn_id="turn", returned_event_offset=2)
+
+
 @pytest.mark.parametrize("changed", ["offset", "boolean_offset", "prefix", "boundary", "turn", "pilot_stage",
     "adapter_stage", "stage_type", "missing_stage", "missing_raw", "future", "unknown_field", "type", "value", "digest", "missing_digest"])
 def test_callback_source_rejects_missing_changed_or_unsupported_originals(changed):

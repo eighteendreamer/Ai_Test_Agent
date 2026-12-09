@@ -351,6 +351,50 @@ async def test_nested_model_middleware_reports_child_namespace_and_task_position
 
 
 @pytest.mark.asyncio
+async def test_deepagents_task_lifecycle_callback_exposes_native_tool_position():
+    from deepagents import create_deep_agent
+    from deepagents.backends import StateBackend
+    from deepagents.middleware import SubAgentMiddleware
+    from src.application.deep_agents.runtime_adapter import DEEP_AGENT_RUN_NAME, _invoke_with_subagent_events
+
+    observed = []
+
+    child_spec = {
+        "name": "code-review-researcher", "description": "Run a bounded child check",
+        "system_prompt": "Return the fixed result.",
+        "model": PositionModel(responses=[AIMessage(id="callback-child-answer", content="child answer")]),
+        "tools": [],
+    }
+    parent_model = PositionModel(responses=[
+        AIMessage(id="callback-parent-source", content="", tool_calls=[{
+            "name": "task", "args": {"description": "Inspect the fixed value",
+                "subagent_type": "code-review-researcher"}, "id": "callback-task-call"}]),
+        AIMessage(id="callback-parent-answer", content="done"),
+    ])
+    saver = ObservedMemorySaver()
+    agent = create_deep_agent(model=parent_model, tools=[], checkpointer=saver,
+        middleware=[SubAgentMiddleware(backend=StateBackend(), subagents=[child_spec])])
+    result, events = await _invoke_with_subagent_events(agent,
+        {"messages": [("user", "inspect")]},
+        {"configurable": {"thread_id": "callback-native-position-thread"},
+            "run_name": DEEP_AGENT_RUN_NAME,
+            "metadata": {"turn_id": "callback-native-position-thread"}},
+        on_event=observed.append, persistence_options={"durability": "sync"})
+
+    assert result["messages"][-1].content == "done"
+    assert events == observed and [item["type"] for item in events] == ["started", "completed"]
+    assert all(item["name"] == "code-review-researcher" and item["run_id"]
+        and item["parent_run_id"] for item in events)
+    for item in events:
+        assert item["tool_call_id"] == "callback-task-call"
+        assert item["checkpoint_namespace"].startswith("tools:")
+        native_task_id = item["checkpoint_namespace"].removeprefix("tools:")
+        matching_task_writes = [row for row in saver.observed_writes
+            if row[0] == "" and row[1] == native_task_id and row[2] == item["task_path"]]
+        assert matching_task_writes, (item, saver.observed_writes)
+
+
+@pytest.mark.asyncio
 async def test_source_reader_rechecks_interrupted_task_child_with_postgres(checkpoint_harness, tmp_path):
     from deepagents import create_deep_agent
     from deepagents.backends import StateBackend

@@ -743,7 +743,17 @@ async def test_execution_side_audit_keeps_original_sdk_hierarchy_once(tmp_path, 
             "name": by_run[run_id], "run_id": run_id, "parent_run_id": event["parent_ids"][-1]})
     assert len(raw) == len(observed) == delegations * 2
     assert len(by_run) == delegations and len(calls) == delegations + 2
-    assert observed == result.subagent_events == expected
+    legacy_projection = [{key: item[key] for key in ("type", "name", "run_id", "parent_run_id")}
+        for item in observed]
+    assert legacy_projection == expected
+    started_by_run = {item["run_id"]: item for item in observed if item["type"] == "started"}
+    completed_by_run = {item["run_id"]: item for item in observed if item["type"] == "completed"}
+    assert started_by_run.keys() == completed_by_run.keys()
+    for run_id, started in started_by_run.items():
+        completed = completed_by_run[run_id]
+        assert all(started[key] and started[key] == completed[key]
+            for key in ("tool_call_id", "checkpoint_namespace", "task_path"))
+    assert observed == result.subagent_events
     assert result.output_text == "parent answer"
 
 
@@ -2099,8 +2109,13 @@ async def test_failed_subagent_event_write_closes_stream_and_preserves_lost_owne
                 from langchain_core.runnables.config import get_async_callback_manager_for_config
 
                 callbacks = get_async_callback_manager_for_config(kwargs["config"])
-                await callbacks.on_tool_start({"name": "task"}, "inspect",
-                    inputs={"subagent_type": "code-review-researcher"})
+                handler = next(item for item in callbacks.handlers
+                    if item.__class__.__name__ == "SubagentAuditCallbacks")
+                await handler.on_tool_start({"name": "task"}, "inspect", run_id="synthetic-run",
+                    parent_run_id="synthetic-parent", inputs={"subagent_type": "code-review-researcher"},
+                    metadata={"langgraph_checkpoint_ns": "tools:synthetic-task-id",
+                        "langgraph_path": ("__pregel_tasks", "synthetic-task-id")},
+                    tool_call_id="synthetic-task-call", name="task")
                 yield {"event": "unexpected_after_failed_callback"}
                 raise AssertionError("Failed durable callback must stop consuming the graph")
             finally:
@@ -2142,10 +2157,15 @@ async def test_subagent_tool_error_is_audited_as_failed_lifecycle():
     class Agent:
         async def astream_events(self, payload, *, config, version, stream_mode, **kwargs):
             with pytest.raises(RuntimeError, match="synthetic subagent failure"):
+                task_metadata = {**config.get("metadata", {}),
+                    "langgraph_checkpoint_ns": "tools:synthetic-task-id",
+                    "langgraph_path": ("__pregel_tasks", "synthetic-task-id")}
                 await task_tool.ainvoke({
-                    "description": "inspect",
-                    "subagent_type": "code-review-researcher",
-                }, config=config)
+                    "type": "tool_call",
+                    "id": "synthetic-task-call",
+                    "name": "task",
+                    "args": {"description": "inspect", "subagent_type": "code-review-researcher"},
+                }, config={**config, "metadata": task_metadata})
             yield {
                 "event": "on_chain_end",
                 "name": DEEP_AGENT_RUN_NAME,
