@@ -112,7 +112,7 @@ def _run_framework_worker(
             h.runtime._model_runtime_service = model_runtime
             h.runtime._deep_agent_bound_runtime_adapter._model_resolver = model_runtime.resolve_langchain_chat_model
         sessions._runtime_service = h.runtime
-        if recovery_mode == "settled-model-continue":
+        if recovery_mode in {"settled-model-continue", "settled-summary-continue"}:
             from src.application.artifacts.artifact_storage_service import ArtifactStorageService
             from src.application.models.framework_model_evidence import FrameworkModelEvidence
 
@@ -189,6 +189,13 @@ def _run_framework_worker(
                     return result
 
                 model_calls.prepare_evidence_upload = prepare_upload_then_pause
+            if recovery_mode == "settled-summary-continue":
+                invoke_original = model_policy.invoke
+
+                async def invoke_summary(**kwargs):
+                    return await invoke_original(**{**kwargs, "purpose": "summary"})
+
+                model_policy.invoke = invoke_summary
             invoke_model = model_policy.invoke
 
             async def model_settled_then_pause(**kwargs):
@@ -292,7 +299,9 @@ def _run_framework_worker(
             return result
 
         adapter.execute = counted_adapter
-        if recovery_mode is not None and recovery_mode not in {"execution-drain", "settled-model-continue"}:
+        if recovery_mode is not None and recovery_mode not in {
+            "execution-drain", "settled-model-continue", "settled-summary-continue",
+        }:
             def forbidden(*args, **kwargs):
                 raise AssertionError("Finalization-only Worker cannot rerun graph/model/tool/verification/orchestration")
 

@@ -41285,3 +41285,17 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0 §8.3、C §10.1 | §1133 | Delta顺序／严格原生终态／结果重建消费者复核 | 57通过，0跳过 | 完整审批恢复矩阵、双制品真实领取与F排空回滚仍按§1092等原记录开放 | 本节与证据映射提交 |
+
+## 1134. v4 C §6.2/§10.1、§15：核实 summary 与子代理恢复资格边界（2026-12-13）
+
+Stage56–59 连续扩展的是根模型位置，不能由此宣称摘要或嵌套子代理已接入恢复。本步使用已有真实 `ordinary_pending_message`、PG／Redis DB12／RustFS、官方图和本机 OpenAI Chat 替身：恢复 Worker 第一次工具恢复产生一个 summary 模型位置，发出第二次模型请求并将其唯一响应写入账本，图任务仍 pending 后停车；OS强杀后，`read_pending_message` 对该位置按 `purpose`／logical identity／producer 规则拒绝，`ensure` 不签发恢复 successor；原 Worker保持 `recovery_required`，已结算账本不变，请求总数仍为2、工具效果不增加、Outbox无新消息。该测试证明严格拒绝行为和真实缺口，不是 summary 恢复实现。
+
+TDD证据：首次定向运行**1 failed**，fail在 Worker fixture 错误安装 finalization-only execution forbid，尚未到目标读取器；调整为 summary continuation Worker 后首次运行又在比较事件快照时失败，观察到控制面合法追加一个`agent_task.recovery_required`事件，原旧事件均未改。精确核对唯一新增控制事件后，`-k summary-position` **1 passed、79 deselected／22.09秒**。交叉运行 summary + 原root settled model/OpenAI 消费矩阵，首次**7 passed、1 failed／187.02秒**；失败为既有测试按created_at假定 `calls[-1]` 是所选响应，在真实账本顺序有墙钟跳变时选到了无 `settled_response_id` 的调用。改为从真实 pending reader 选择原模型调用后，同命令 **8 passed、72 deselected／211.04秒**。最终带 fail-closed 精确异常断言的 summary场独立JUnit仍通过。私有证据：red.xml SHA `3F835DBAB50CCF07BC14B146718666C419950CA7D4079EE4FE8146717100146F`；regression2.xml `0DB2AE11F1B760D33F7D12770E7E11711EAC537141ABEEA1116F0CD2721E3C9C`；summary-final.xml `A408AE241A87A48CBB81764A8A05E44FF95A859416075EC9BC61C152497B8FA4`，均在 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261213-step1134/`。
+
+根因／依据：固定 LangGraph `_algo.py` 的真实 PULL task namespace 为`<parent_ns>|<node>:<task_id>`；固定 Deep Agents `middleware/subagents.py` 执行同步子代理作为父 `task` 工具内部图，父 pending 是该 task，子图 checkpoint 是嵌套 namespace；本项目 `governed_summarization` 直接以 `purpose="summary"` 调共享模型策略。v4 要求位置身份包含 branch/task/purpose，恢复必须绑定原物料。当前 `FrameworkMessagePendingRead` 只对 root agent completed/ready与 root 未预留位置签发精确证明，不掌握 summary输入来源或 child namespace/稳定领域 Job。因此保持 summary与子代理未受支持而待对账；不按请求内容猜分支、不伪造ToolJob或重发未知模型调用。后续需先为 summary原始裁剪输入/提示词、父task与子图 namespace及 owner lineage建立持久来源，再补可跨Worker接管和真实发送计数矩阵。
+
+所有服务复用bigdata-major，未新拉镜像、修改共享配置或产生付费调用。本节没有新增产品源码。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1134 | summary真实结算后强杀负例及root排序假设修正；v4同步边界 | summary拒绝1通过；root settled复核8通过、72筛除 | summary来源持久化、子代理nested checkpoint/domain identity，自然租约，A3/B/D/E/F及完整发布门 | 本节与测试同一提交 |

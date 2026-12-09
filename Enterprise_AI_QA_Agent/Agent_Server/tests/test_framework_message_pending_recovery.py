@@ -1421,7 +1421,8 @@ async def test_recovery_worker_new_settled_tools_checkpoint_gets_an_exact_succes
 @pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
 @pytest.mark.parametrize("root_budget_provider,recover", [
     *((transport, True) for transport in TRANSPORTS),
-    *(("openai_chat_completions", mode) for mode in (False, "reclaim", "claim-proof", "claim-source", "claim-ledger", "old-reader")),
+    *(("openai_chat_completions", mode) for mode in (
+        False, "reclaim", "claim-proof", "claim-source", "claim-ledger", "old-reader", "summary-position")),
 ], indirect=["root_budget_provider"])
 async def test_killed_worker_settled_model_has_exact_pending_originals(
     ordinary_pending_message, root_budget_provider, monkeypatch, recover, tmp_path,
@@ -1449,7 +1450,8 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
         assert successor is not None
         assert await h.outbox.relay_once(queue) == 1
         worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-            args=(h.settings, h.prefix, h.binding, "after_model_settlement", None,
+            args=(h.settings, h.prefix, h.binding, "after_model_settlement",
+                "settled-summary-continue" if recover == "summary-position" else None,
                 "inspect_value", True, transport, url, "settled-model-worker"))
         worker.start()
         await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
@@ -1457,20 +1459,53 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
         assert running.status == "running" and len(requests) == 2
         before = await h.calls.snapshot(h.binding)
         assert [call.phase for call in before.calls] == ["completed", "completed"]
-        assert before.calls[-1].settled_response_id is not None
         worker.terminate()
         await asyncio.to_thread(worker.join, 10)
         assert worker.exitcode not in {None, 0}
         stage = h.pending_stages.get(h.owner.id, h.session_id)
         jobs = await h.jobs.list_jobs(h.session_id)
         events = await h.store.list_events(h.session_id)
+        if recover == "summary-position":
+            call, = [item for item in before.calls if item.intent.purpose == "summary"]
+            assert call.phase == "completed" and call.settled_response_id is not None
+            assert call.intent.logical_call_id != before.calls[0].intent.logical_call_id
+            assert len(requests) == 2
+            from src.runtime.framework_message_pending_reader import read_pending_message
+            from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+            with pytest.raises(FrameworkMessageStageRecoveryRequired,
+                    match="no exact completed pending-task producer"):
+                await read_pending_message(h.tasks, h.binding, successor.id, native_reader=reader)
+            from dataclasses import fields
+            from datetime import datetime, timezone
+            from src.runtime.resource_lease_manager import ResourceLease
+            from tests.test_framework_approval_recovery import expire
+
+            lost = await expire(h, running)
+            slot = await h.resources.get(resource_type="agent", resource_id=running.resource_id)
+            if slot is not None:
+                assert slot["attempt_id"] == running.attempt_id and slot["worker_id"] == running.worker_id
+                material = {field.name: slot.get(field.name) for field in fields(ResourceLease)}
+                material["lease_expire_at"] = datetime.fromtimestamp(slot["lease_expire_at_ms"] / 1000, timezone.utc)
+                assert await h.resources.retire(ResourceLease(**material))
+            assert await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader) is None
+            assert await h.tasks.get(lost.id) == lost
+            assert await h.calls.snapshot(h.binding) == before and len(requests) == 2
+            assert await h.jobs.list_jobs(h.session_id) == jobs
+            after_events = await h.store.list_events(h.session_id)
+            assert all(event == next(item for item in after_events if item.id == event.id) for event in events)
+            new_events = [event for event in after_events if event.id not in {item.id for item in events}]
+            assert len(new_events) == 1 and new_events[0].type == "agent_task.recovery_required"
+            assert h.pending_stages.get(h.owner.id, h.session_id) == stage
+            assert await h.outbox.relay_once(queue) == 0
+            return
         from src.runtime.framework_message_pending_reader import read_settled_model_pending
 
         original = await read_settled_model_pending(h.tasks, h.binding, successor.id, native_reader=reader)
         assert original.execution_authority is False
         assert original.source.task_id == successor.id and original.source.attempt_id == running.attempt_id
         assert original.native_read.proof.next_nodes == ("model",)
-        assert original.model_call == before.calls[-1]
+        assert original.model_call in before.calls and original.model_call.settled_response_id is not None
         assert messages_to_dict(original.response.result) == json.loads(
             await h.redis.get(f"{h.prefix}:settled-model-oracle"))
         _assert_settled_model_rejections(original, before)
