@@ -295,6 +295,62 @@ async def test_interrupted_task_stores_child_state_in_dynamic_namespace(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_nested_model_middleware_reports_child_namespace_and_task_position():
+    from deepagents import create_deep_agent
+    from deepagents.backends import StateBackend
+    from deepagents.middleware import SubAgentMiddleware
+    from langchain.agents.middleware.types import ModelResponse
+    from langchain_core.tools import tool
+    from langgraph.types import interrupt
+    from src.application.models.framework_model_call_policy import graph_branch_lineage
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+
+    @tool
+    def wait_for_review(value: str) -> str:
+        """Pause with one stable child input."""
+        return interrupt({"review_value": value})
+
+    positions = []
+
+    async def invoke(**kwargs):
+        positions.append((kwargs["branch_name"], kwargs["execution_info"].checkpoint_ns,
+            kwargs["execution_info"].task_id, kwargs["purpose"]))
+        return await kwargs["send"]()
+
+    policy = SimpleNamespace(invoke=invoke, model_transport=lambda _key: None)
+    owner = SimpleNamespace(binding=SimpleNamespace(binding_id="binding"), task_id="owner-task")
+    child_spec = {
+        "name": "code-review-researcher", "description": "Inspect the fixed value",
+        "system_prompt": "Call wait_for_review once.",
+        "model": PositionModel(responses=[AIMessage(id="model-child-source", content="", tool_calls=[{
+            "name": "wait_for_review", "args": {"value": "nested-model"}, "id": "nested-tool-call"}])]),
+        "tools": [wait_for_review],
+        "middleware": [FrameworkModelCallMiddleware(policy=policy, owner=owner, model_key="test-model",
+            branch_name="code-review-researcher")],
+    }
+    root_model = PositionModel(responses=[AIMessage(id="model-parent-source", content="", tool_calls=[{
+        "name": "task", "args": {"description": "Inspect the fixed value",
+            "subagent_type": "code-review-researcher"}, "id": "nested-task-call"}])])
+    saver = ObservedMemorySaver()
+    graph = create_deep_agent(model=root_model, tools=[], checkpointer=saver,
+        middleware=[SubAgentMiddleware(backend=StateBackend(), subagents=[child_spec])])
+    config = {"configurable": {"thread_id": "nested-model-position-thread"}}
+    await graph.ainvoke({"messages": [("user", "inspect")]}, config, durability="sync")
+
+    assert len(positions) == 1
+    branch_name, namespace, task_id, purpose = positions[0]
+    root_snapshot = await graph.aget_state(config, subgraphs=True)
+    parent_task, = root_snapshot.tasks
+    expected_child_namespace = f"tools:{parent_task.id}"
+    child_branch, parent_branch = graph_branch_lineage(
+        branch_name=branch_name, checkpoint_namespace=namespace)
+    assert branch_name == "code-review-researcher" and namespace
+    assert namespace == f"{expected_child_namespace}|model:{task_id}"
+    assert task_id and purpose == "subagent"
+    assert child_branch != "root" and parent_branch == "root"
+
+
+@pytest.mark.asyncio
 async def test_source_reader_rechecks_interrupted_task_child_with_postgres(checkpoint_harness, tmp_path):
     from deepagents import create_deep_agent
     from deepagents.backends import StateBackend

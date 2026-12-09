@@ -41617,3 +41617,13 @@ TDD 与查证：§1158 已保留固定 SDK 反例——root 图直接读动态 c
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1159 | `collect_native_subagent_pending`、`read_native_subagent_pending_original`、冻结 child schema selector、原生位置与 child hashes；`test_framework_native_position_sdk.py` | 旧 root selector契约1失败；真实 SDK 只读样本通过；隔离PG19事务内 root＋child 原件复核1通过；扩展 live 10通过0 skip；纯组34通过11 skip；编译/diff通过 | 将 child read 与 message pending reader/digest 统一绑定；校验 parent model ledger、ToolJob与子代理事件；真实 OS 强杀 continuation及不重发、不重放；A1/A2/A3/B/D/E/F、H07与跨主机/发布门仍开放 | 本节与代码/测试同一提交 |
+
+## 1160. v4 C §6.2/§10.1/§15：固定 SDK 子代理模型 ledger 原生位置（2026-12-09）
+
+为下一步 child model ledger 原件读者，使用固定 Deep Agents task 子代理、LangGraph `ExecutionInfo` 与 `FrameworkModelCallMiddleware` 记录调用现场。实际模型中间件位置为 `checkpoint_ns="tools:<root-task-id>|model:<model-task-id>"`、`task_id=<model-task-id>`、`branch_name="code-review-researcher"`、`purpose="subagent"`；动态 child graph 根 checkpoint namespace 则只有 `tools:<root-task-id>`。TDD 首轮把模型调用 namespace 错误断言为 child 根 namespace，真实 SDK **1 failed**；按固定 `_algo.py` 的 task-scoped model namespace 校正后契约测试通过。以 `graph_branch_lineage` 重算后 branch 是具名 subagent，顶层 child 的 parent branch 为 root。
+
+固定 Agent Python 下本步聚焦回归：`test_nested_model_middleware_reports_child_namespace_and_task_position`、动态 child schema/pending collector 契约及 root schema factory 共 **4 passed**；`git diff --check` 通过。该样本证明正常子代理模型调用实际采用的 ledger position，不证明 ledger reader 已按此位置筛选 settled/ready 记录，也没有模拟模型结算后、child checkpoint 写入前的 OS 强杀窗口。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1160 | `test_framework_native_position_sdk.py::test_nested_model_middleware_reports_child_namespace_and_task_position` | 误将 child root namespace当模型位置时1失败；按实际 SDK `tools:<root>|model:<task>` 修正后与相邻3项共4通过；diff检查通过 | 精确子代理模型 ledger original reader、ToolJob与子图 writes 绑定、强杀续接/不重发、不重放及message recovery digest接入；其余A1/A2/A3/B/C/D/E/F与部署验收继续开放 | 本节与测试同一提交 |
