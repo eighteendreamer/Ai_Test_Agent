@@ -259,6 +259,15 @@ async def test_subagent_and_summary_reservations_are_in_same_root(model_calls_ha
         await h.calls.prepare(h.owner, intent(branch_id="research", parent_branch_id="changed", purpose="subagent"))
 
 
+def test_graph_summary_intent_requires_complete_source_proof():
+    with pytest.raises(ValueError, match="complete or absent"):
+        intent(purpose="summary", summary_source_message_ids=["m1"])
+    with pytest.raises(ValueError, match="complete or absent"):
+        intent(purpose="summary", summary_source_sha256="a" * 64)
+    with pytest.raises(ValueError, match="Only summary"):
+        intent(summary_source_message_ids=["m1"], summary_source_sha256="a" * 64)
+
+
 @pytest.mark.asyncio
 async def test_send_intent_grants_permission_once_and_requires_running_owner(model_calls_harness):
     h = model_calls_harness

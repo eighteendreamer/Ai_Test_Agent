@@ -41405,3 +41405,13 @@ TDD 真实复现：§1134 `summary-position` 首跑在恢复 Worker 重建已结
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1、§15 | §1141 | 真实 summary response reader 位置证据补充 | `framework_model_completed_graph_read` 已通过；native checkpoint 读取因临时代理断连失败 | 稳定真实 native reader 准入、子代理 nested identity、自然租约及全系统发布门 | 本节与证据映射同一提交 |
+
+## 1142. v4 C §6.2/§10.1：摘要 source proof 纯契约边界（2026-12-09）
+
+真实 §1141 样本已证明 summary response 原件读回通过，但 native checkpoint 读取受临时回环代理多进程连接影响，未取得 reader 最终 hash 结论。本步不继续重复环境红测，补充纯 schema 契约测试：`FrameworkModelCallIntent` 对 graph summary 的 source proof 必须完整成对出现（message IDs 与 SHA256 同时存在或同时缺省）；半成品 proof 以及非 summary intent 携带 proof 均拒绝。旧 DTO `purpose="summary"` 仍允许无 graph source proof，但 reader 不授予其 graph pending 恢复权。
+
+实际命令：`tests/test_framework_model_calls.py -k graph_summary_intent_requires`，**1 passed、27 deselected**；限定 `compileall` 与 `git diff --check` 通过。该测试只验证 schema 边界，不替代真实 PG/Redis/native reader 或跨 Worker 恢复。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1、§15 | §1142 | graph summary source proof 成对字段契约测试 | 1通过、27筛除；真实 reader 环境失败保留于§1141 | 稳定真实 native reader 准入、summary 强杀矩阵、子代理 nested identity、自然租约及全系统发布门 | 本节与测试同一提交 |
