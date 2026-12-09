@@ -118,6 +118,16 @@ def _run_framework_worker(
 
             model_policy._evidence = FrameworkModelEvidence(
                 objects=ArtifactStorageService(settings), writes=model_calls)
+        if recovery_mode == "settled-summary-continue":
+            from src.application.deep_agents import model_call_middleware
+
+            summary_defaults = model_call_middleware.compute_summarization_defaults
+
+            def small_summary_context(model):
+                return {**summary_defaults(model), "trigger": ("messages", 2),
+                    "keep": ("messages", 1), "truncate_args_settings": None}
+
+            model_call_middleware.compute_summarization_defaults = small_summary_context
         dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True))
         worker_name = worker_id or "separate-framework-worker"
         prepare = h.runtime._framework_approval_continuation.prepare
@@ -189,16 +199,6 @@ def _run_framework_worker(
                     return result
 
                 model_calls.prepare_evidence_upload = prepare_upload_then_pause
-            if recovery_mode == "settled-summary-continue":
-                from src.application.deep_agents import model_call_middleware
-
-                summary_defaults = model_call_middleware.compute_summarization_defaults
-
-                def small_summary_context(model):
-                    return {**summary_defaults(model), "trigger": ("messages", 2),
-                        "keep": ("messages", 1), "truncate_args_settings": None}
-
-                model_call_middleware.compute_summarization_defaults = small_summary_context
             invoke_model = model_policy.invoke
 
             async def model_settled_then_pause(**kwargs):
@@ -400,12 +400,14 @@ def _run_framework_worker(
         try:
             worker = RedisTaskWorker(queue, consumer=worker_name,
                 handler=lambda delivery: dispatcher.handle_v2(delivery, worker_id=worker_name), block_ms=1,
-                batch_size=100 if recovery_mode in {"drain", "settle-drain", "execution-drain", "settled-model-continue"} else 1,
-                reclaim_idle_ms=1 if recovery_mode in {"drain", "settle-drain", "execution-drain", "settled-model-continue"} else 120000)
+                batch_size=100 if recovery_mode in {"drain", "settle-drain", "execution-drain",
+                    "settled-model-continue", "settled-summary-continue"} else 1,
+                reclaim_idle_ms=1 if recovery_mode in {"drain", "settle-drain", "execution-drain",
+                    "settled-model-continue", "settled-summary-continue"} else 120000)
             # Revocation fences the old attempt, so its delivery remains pending
             # (TaskDeferred). A later terminal redelivery will ACK without work.
             processed = await worker.run_once()
-            if recovery_mode == "settled-model-continue":
+            if recovery_mode in {"settled-model-continue", "settled-summary-continue"}:
                 # A long-lived consumer polls again after ACKing a stale
                 # predecessor delivery; one run_once may only drain that PEL
                 # entry while the newly queued recovery remains in the stream.
@@ -414,7 +416,8 @@ def _run_framework_worker(
             await redis.set(f"{prefix}:worker-processed:{worker_name}", processed)
             if recovery_mode == "duplicate":
                 assert processed == 0, "A duplicate delivery must defer while another Worker owns the task"
-            elif recovery_mode in {"drain", "settle-drain", "execution-drain", "settled-model-continue"}:
+            elif recovery_mode in {"drain", "settle-drain", "execution-drain",
+                    "settled-model-continue", "settled-summary-continue"}:
                 assert processed >= 1
             else:
                 assert processed == (0 if pause_at == "before_prepare" else 1)

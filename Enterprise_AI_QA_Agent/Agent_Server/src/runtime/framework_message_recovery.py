@@ -45,6 +45,21 @@ def _expired(row):
         and not row["interrupt_requested"])
 
 
+def _pending_model_purpose_is_bound(call, pending_read):
+    if call.intent.purpose == "agent":
+        return True
+    selected = pending_read.completed_model_call if pending_read is not None else None
+    return (
+        call.intent.purpose == "summary"
+        and call == selected
+        and call.phase == "completed"
+        and call.settled_response_id is not None
+        and call.intent.branch_id == "root"
+        and bool(call.intent.summary_source_message_ids)
+        and call.intent.summary_source_sha256 is not None
+    )
+
+
 def _exists(cur, table):
     cur.execute("SELECT to_regclass(%s) IS NOT NULL AS present", (table,))
     return cur.fetchone()["present"]
@@ -155,7 +170,9 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             _reject("Ordinary native continuation differs from its frozen GraphInput or request")
         _require_frozen_sources(cur, tasks, session, stage)
         if any((call.phase != "completed" and call != pending_read.ready_model_call) or call.intent.position_version != 1
-            or call.intent.branch_id != "root" or call.intent.purpose != "agent" for call in snapshot.calls):
+            or call.intent.branch_id != "root"
+            or not _pending_model_purpose_is_bound(call, pending_read)
+            for call in snapshot.calls):
             _reject("Ordinary native continuation has unresolved model attempts")
         digest_version = pending_recovery_digest_version(pending_read)
         proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
@@ -782,7 +799,9 @@ class FrameworkMessageRecovery:
                 and pending_read.source.task_id != task_id)
             transferred_settlement = (pending_read is not None and pending_read.completed_model_call is not None
                 and bool(pending_read.completed_model_call.reservation_transfers))
-            required_version = (59 if transferred_settlement else
+            summary_settlement = (pending_read is not None and pending_read.completed_model_call is not None
+                and pending_read.completed_model_call.intent.purpose == "summary")
+            required_version = (60 if summary_settlement else 59 if transferred_settlement else
                 58 if advanced_unreserved and pending_read.completed_model_call is not None else
                 57 if advanced_unreserved else
                 56 if proof.get("pending_sha256_version") == 7 else

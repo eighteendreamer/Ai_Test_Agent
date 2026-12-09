@@ -41545,3 +41545,23 @@ P0 消费方当前复核：`python -X utf8 -m pytest tests/test_framework_delta_
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1154；纠正§1148 | 生产 root reader 核对 child 字段；实际 SDK root/nested writes 对照；三项生产入口反例 | 旧代码3失败；修复后合并35通过、49 skip，JUnit见上 | 真实 PG/Redis 原件与完整 P0复验、nested 强杀恢复、父task领域身份与child reader、summary准入及A1/A2/A3/B/D/E/F全量出口仍待 | 本节与源码/测试同一提交 |
+
+## 1155. v4 C §6.2/§10.1/§15、P0 §8.3/§15：summary 强杀恢复准入与真实续接（2026-12-09）
+
+环境复用：`bigdata-major` 内 PostgreSQL 19 二进制在唯一测试端口 55440、临时 `/tmp/aiqa-v4-step1155-*` 数据目录启动；宿主连接只经 `127.0.0.1:55439` 字节桥接，桥接设置完成 connect timeout 后恢复阻塞模式，并经 `pg_sleep(12)` 长连接预检。Redis 使用既有 DB12，RustFS 使用现有服务。没有新建容器/拉镜像，没有连接、重启或修改共享 PG19 `main:5432`、Redis 配置或数据库。每轮测试 finally 停止临时 PG；结束时确认只剩共享 `19 main 5432 online` 并删除本轮所有确切 UUID 临时数据目录。测试日志、JUnit 和 PG 日志留在忽略目录 `.codex-logs/`。
+
+先把 §1141 的 summary-position 原强杀样本放回可用 PG19 环境。reader 实际成功重建完整 source proof、原 settled response 和原生 checkpoint；旧测试原先期待 reader 拒绝，出现 `DID NOT RAISE`，证实 §1134 的拒绝事实已过期。更新为验证有证明的 summary reader 只读返回原件，然后发现 recovery admission 返回 `None`：原因为 `_recoverable` 将所有 continuation ledger intent 固定限制为 `purpose="agent"`。首次放行实验随后暴露 stage 已结算但旧 delivery 仍留在 Redis PEL；沿用真实 `RedisTaskWorker.reclaim/ack_owned` 路径，让强杀前 delivery 由 successor worker 重领并终态 ACK，不直接 XACK、不绕过 worker。
+
+最小正式变更：原有 agent purpose 保持不变；仅允许 `pending_read.completed_model_call` 精确相等的 completed root summary，且必须有 settled response ID 与 summary source IDs/hash。ready/unselected summary、subagent summary、无 proof summary 不获准。新 admitted link 将 stage 升至 schema 60，Worker capability 上限同步升为 60，使不支持新 proof 的旧 Worker 继续 defer；pending digest v4 本身已绑定完整 completed call/source proof，无额外摘要或执行权写入。
+
+真实红绿/中间证据：
+
+- 新 admission 行为首跑在 summary reader 处 `DID NOT RAISE`（旧断言）；改为原件核对后，在 recovery admission 得到 `None`。
+- admission 最小修复后的首次续接在原 delivery PEL 断言失败，证实强杀的旧 stream delivery 仍待重领；调整测试 Worker 采用现有 reclaim/ownership/ACK 路径后通过。
+- 固定 Agent Python 实际命令：`python -X utf8 .codex-logs/c1155_bigdata_validation.py 'tests/test_framework_message_pending_recovery.py::test_killed_worker_settled_model_has_exact_pending_originals[openai_chat_completions-summary-position-archived_reader]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' 'tests/test_framework_tool_bridge.py::test_framework_injected_tool_identity_matches_saved_interrupt[True]' tests/test_framework_native_position_sdk.py tests/test_framework_message_summary_recovery_contract.py -q -x -rs --tb=short --basetemp=.codex-logs/c1155-final-native-summary --junitxml=.codex-logs/c1155-final-native-summary.xml`，**12 passed／131.20秒、0 skip**。summary case 是两个独立 Worker 的真实 OS 强杀续接；第一次实际 summary request/response 保持一条 settled ledger，恢复后总请求数为3（原两次含 summary + 一次正常后续模型调用），工具 Job/副作用不重放，应用 projection 和原 ACK/事件前缀稳定。模型服务使用项目固定本地 mock HTTP transport，没有向真实供应商发送请求。
+- 扩大真实跨层矩阵命令 `tests/test_framework_message_pending_recovery.py::test_killed_worker_settled_model_has_exact_pending_originals[openai_chat_completions-summary-position-archived_reader]`、原 P0 拒绝审批强杀身份、nested SDK path、P0 Delta/native-terminal/message reconstruction 三模块，结果 **62 passed／178.55秒、0 skip**。JUnit `.codex-logs/c1155-cross-layer-regression.xml` SHA256 `F6AEE47B1B7B259914C63BFB25F45A74DDED5F08107F041FF0A5E9507D13BC20`。
+- summary 最终矩阵 JUnit `.codex-logs/c1155-final-native-summary.xml` SHA256 `3816B7F9C4DFC20674329A8DE3E60EA0688AA80798A680EB4EBB9FD6C308F67D`。早期失败 JUnit/log 保存在 `.codex-logs/c1155-recovery.xml`、`c1155-recovery-continuation.xml` 等，不覆盖。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15；P0 §8.3/§15（原生 messages/恢复依赖） | §1155；历史 §1134/§1141/§1148 与此处事实差异保留 | summary source-proof admission；stage/capability v60；强杀 Worker 采用正式 PEL reclaim/ACK；summary 负例契约 | 独立 PG19＋现有 Redis/RustFS，真实强杀12通过0 skip；扩大P0/nested矩阵62通过0 skip；JUnit哈希见上 | A2身份审计、A3完整门、B剩余全链、C nested domain child reader/强杀、H07自然租约、D/E/F全量发布验收仍开放；供应商真实质量门、跨主机/生产发布出口保留 | 本节与源码、测试同一提交 |

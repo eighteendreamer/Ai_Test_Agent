@@ -1425,7 +1425,7 @@ async def test_recovery_worker_new_settled_tools_checkpoint_gets_an_exact_succes
         False, "reclaim", "claim-proof", "claim-source", "claim-ledger", "old-reader", "summary-position")),
 ], indirect=["root_budget_provider"])
 async def test_killed_worker_settled_model_has_exact_pending_originals(
-    ordinary_pending_message, root_budget_provider, monkeypatch, recover, tmp_path,
+    ordinary_pending_message, root_budget_provider, monkeypatch, recover, tmp_path, caplog,
 ):
     import json
 
@@ -1466,16 +1466,16 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
         jobs = await h.jobs.list_jobs(h.session_id)
         events = await h.store.list_events(h.session_id)
         if recover == "summary-position":
+            caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
             call, = [item for item in before.calls if item.intent.purpose == "summary"]
             assert call.phase == "completed" and call.settled_response_id is not None
             assert call.intent.logical_call_id != before.calls[0].intent.logical_call_id
             assert len(requests) == 2
             from src.runtime.framework_message_pending_reader import read_pending_message
-            from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
-
-            with pytest.raises(FrameworkMessageStageRecoveryRequired,
-                    match="no exact completed pending-task producer"):
-                await read_pending_message(h.tasks, h.binding, successor.id, native_reader=reader)
+            original = await read_pending_message(h.tasks, h.binding, successor.id, native_reader=reader)
+            assert original.completed_model_call == call
+            assert original.execution_authority is False
+            assert original.completed_model_response.result
             from dataclasses import fields
             from datetime import datetime, timezone
             from src.runtime.resource_lease_manager import ResourceLease
@@ -1488,16 +1488,46 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
                 material = {field.name: slot.get(field.name) for field in fields(ResourceLease)}
                 material["lease_expire_at"] = datetime.fromtimestamp(slot["lease_expire_at_ms"] / 1000, timezone.utc)
                 assert await h.resources.retire(ResourceLease(**material))
-            assert await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader) is None
-            assert await h.tasks.get(lost.id) == lost
+            resumed = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+            rejection = next((item for item in reversed(caplog.records)
+                if item.getMessage() == "framework_message_recovery_not_admitted"), None)
+            assert resumed is not None, (
+                "An exact settled summary needs native continuation without resend: "
+                f"{getattr(rejection, 'reason', None)}")
             assert await h.calls.snapshot(h.binding) == before and len(requests) == 2
             assert await h.jobs.list_jobs(h.session_id) == jobs
-            after_events = await h.store.list_events(h.session_id)
-            assert all(event == next(item for item in after_events if item.id == event.id) for event in events)
-            new_events = [event for event in after_events if event.id not in {item.id for item in events}]
-            assert len(new_events) == 1 and new_events[0].type == "agent_task.recovery_required"
-            assert h.pending_stages.get(h.owner.id, h.session_id) == stage
-            assert await h.outbox.relay_once(queue) == 0
+            assert await h.outbox.relay_once(queue) == 1
+            worker.close()
+            worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+                args=(h.settings, h.prefix, h.binding, "none", "settled-summary-continue",
+                    "inspect_value", True, transport, url, "settled-summary-successor"))
+            worker.start()
+            await asyncio.to_thread(worker.join, 90)
+            assert worker.exitcode == 0
+            completed = await h.tasks.get(resumed.id)
+            assert completed.status == completed.result_status == "completed", (
+                completed.status, completed.waiting_reason, completed.error_code)
+            assert await h.tasks.get(lost.id) == lost
+            after = await h.calls.snapshot(h.binding)
+            assert len(after.calls) == len(before.calls) + 1
+            assert all(item in after.calls for item in before.calls)
+            assert len([item for item in after.calls if item.intent.purpose == "summary"]) == 1
+            assert all(item.phase == "completed" for item in after.calls)
+            assert len(requests) == 3, "Settled summary was sent again or the normal model did not run"
+            assert await h.jobs.list_jobs(h.session_id) == jobs
+            assert h.effects == h.pending_original_effects
+            snapshot = await h.store.get_latest_snapshot(h.session_id)
+            assert snapshot.stage == "completed"
+            assert not await queue.pending()
+            completed_events = await h.store.list_events(h.session_id)
+            assert all(next(item for item in completed_events if item.id == event.id) == event for event in events)
+            assert len([event for event in completed_events if event.type == "runtime.turn_completed"
+                and event.payload.get("turn_id") == h.binding.turn_id]) == 1
+            await run_delivery(h, resumed.id)
+            assert await h.tasks.get(resumed.id) == completed
+            assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+            assert await h.store.list_events(h.session_id) == completed_events
+            assert await h.calls.snapshot(h.binding) == after and len(requests) == 3
             return
         from src.runtime.framework_message_pending_reader import read_settled_model_pending
 

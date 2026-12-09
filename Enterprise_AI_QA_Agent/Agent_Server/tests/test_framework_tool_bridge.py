@@ -86,6 +86,7 @@ async def test_framework_injected_tool_identity_matches_saved_interrupt(checkpoi
             assert received[index].checkpoint_namespace == native.checkpoint_namespace
             assert positions[index].graph_task_id == native.graph_task_id
             assert positions[index].checkpoint_namespace == native.checkpoint_namespace
+            assert positions[index].task_path == native.task_path
             assert positions[index].binding_fingerprint == h.binding.fingerprint
             assert positions[index].thread_id == h.binding.thread_id
         assert framework_tool_call_id(h.binding, received[0]) != framework_tool_call_id(h.binding, received[1])
