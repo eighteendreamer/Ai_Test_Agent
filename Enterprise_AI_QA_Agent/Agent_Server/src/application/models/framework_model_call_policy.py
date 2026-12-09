@@ -296,7 +296,9 @@ class FrameworkModelCallPolicy:
                 summary_source_sha256 = completed_response.intent.summary_source_sha256
             result = await self.restore_completed_graph(owner=owner, expected=completed_response,
                 model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
-                purpose=purpose, messages=messages, tools=tools, options=options)
+                purpose=purpose, messages=messages, tools=tools, options=options,
+                summary_source_message_ids=summary_source_message_ids,
+                summary_source_sha256=summary_source_sha256)
             await self._capture_checkpoint_budget(owner)
             await self._calls.verify_completed(owner, expected=completed_response)
             return result

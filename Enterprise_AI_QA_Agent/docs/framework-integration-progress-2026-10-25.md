@@ -41381,3 +41381,15 @@ TDD 真实复现：§1134 `summary-position` 首跑在恢复 Worker 重建已结
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1、§15 | §1139 | graph summary source proof、旧 DTO summary 兼容、reader 严格校验 | 真实红样本两次定位；静态/摘要目标通过 | 真实 summary reader 准入与恢复矩阵、子代理 nested identity、自然租约及全系统发布门 | 本节与源码/测试同一提交 |
+
+## 1140. v4 C §6.2/§10.1：真实摘要恢复进入 reader（2026-12-09）
+
+承接 §1139 的真实红样本，根因是 `FrameworkModelCallPolicy.invoke(completed_response=...)` 从已结算 summary intent 读出 source proof 后，调用 `restore_completed_graph` 时漏传 `summary_source_message_ids` 和 `summary_source_sha256`，导致 intent 重建再次丢失 proof。最小修复后，真实 `summary-position` Worker 已完成已结算 summary response 的原件读取与恢复，不再在 DA-E4 因 `Summary model call requires its exact source material` 失败。
+
+验证命令保持 `tests/test_framework_message_pending_recovery.py -k summary-position`，使用临时 PG19 数据目录、Redis DB12、真实 RustFS 证据和独立 Worker。修复后测试继续向前进入 `read_pending_message`，最终失败点变为临时 PG 回环转发读取 native checkpoint 时 `psycopg.OperationalError: server closed the connection unexpectedly`；PG 日志未记录 PANIC/OOM，临时实例随后正常停止并删除，共享 PG19 main 保持在线。该失败不是摘要 proof/purpose 失败，也未达到 reader 准入结论，原红证据保留。
+
+本步静态 `compileall`、`git diff --check` 通过；`summary_callback_consumes` **3 passed／40 deselected**。当前 summary source proof 已能跨恢复调用传递，下一步需在稳定的独立 PG 回环连接上复跑同一样本，取得 reader 对 source hash 的明确通过或拒绝结果；不把本次环境连接失败外推为产品失败或成功。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1、§15 | §1140 | 修复 summary proof 传入 `restore_completed_graph` | 真实样本通过 summary response 恢复并进入 reader；reader 之前的 PG 连接失败保留 | 稳定 PG 上完成 reader source hash 准入/拒绝、summary 恢复矩阵、子代理 nested identity、自然租约及A1/A2/A3/B/D/E/F发布门 | 本节与源码同一提交 |
