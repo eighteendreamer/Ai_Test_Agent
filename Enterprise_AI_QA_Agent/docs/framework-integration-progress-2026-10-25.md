@@ -41809,3 +41809,25 @@ P0 状态核对：v4 §2 已记录 Delta/messages 顺序根因收敛，§54／§
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/§11 | §1173 | v8 原件唯一重算器，事件／callback／缓存漂移测试 | 真实SDK组合样本先红后绿；745通过84 skip；编译/diff通过 | 领域效果映射、PG真实paused事件与事务、admission/claim/resume、强杀不重放及全量阶段 | 本节与代码测试同一提交 |
+
+## 1174. v4 C §6.2／§10.1／§11：主 paused reader 保留领域账本与原制品（2026-12-10）
+
+查证 `_read_paused_subagent_originals` 此前虽重读完整 `read_message_originals`，随后却只取 original/source，丢弃 model ledger、ToolJobs、applied approval originals、stage source 和预算。新增行为沿现有同一 cursor 的读取器实现：要求无 graph completion、model attempts 全 completed、checkpoint 原预算等于当前 ledger；拒绝未结算或无完成时间的 ToolJob；通过 `read_projected_job_outputs(...include_artifact_digest=True, verify_external_objects=True)` 复用制品行／输出描述符及 RustFS 内容核验；将 parent 与当前 dynamic child 的 messages 合并一次交给 `read_unapproved_tool_materials`，共用全局 ordinal 与原已应用审批材料，所有 Job 必须被原消息材料覆盖。外部对象读取后再重读整个业务原件与 root/child/ACK callback 原件，发现变化拒绝返回。
+
+返回的非执行性 `domain_originals` 冻结 GraphInput digest、stage source digest、model call digest／完整预算、ToolJob digest／完整记录、原 tool projection、projected outputs、artifact rows digest 和 external objects digest；v8 唯一重算器纳入这些字段。低层 checkpoint/callback-only reader 仍可独立用于位置诊断；主 reader 才附加领域事实。两者都不授予执行权，Stage61 writer／claim 仍关闭。没有增加 stage 版本、调度层或模型／工具恢复分支。
+
+依据来源 → 采用方式：现有 `_assemble_settled_model_originals` 的账本、对象和单次 ordinal 验证 → 在 paused source transaction 复用同一验证端口；`read_unapproved_tool_materials` 要求整个 Turn 的 Job 覆盖 → 合并 parent/当前child再核对，不给两图各自重排序号或过滤未匹配Job。
+
+TDD：新增主 reader 组合测试先得到 **5 failed**，包括缺失返回域事实及 unknown model、prefix budget 漂移、未结算／未表示 Job 四场 `DID NOT RAISE`。实现后扩大到8场，覆盖真实类型 ToolJob/RuntimeToolProjection 的 parent ordinal1＋child ordinal2、移除child原件拒绝、对象读取后业务及native原件漂移、所有返回领域字段变更导致摘要变化。数据库/制品读取在这些组合测试中是替身；ToolJob、projection codec及原工具覆盖验证器使用实际实现。这不是 child 完整持久化或强杀恢复证据。
+
+七模块命令（Agent_Server）：`E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_paused_subagent_domain.py tests/test_framework_native_position_sdk.py tests/test_framework_message_pending_recovery.py tests/test_framework_message_pending_reader.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=.codex-logs/c1174-domain-regression-fixed.xml`，**923 passed、95 skipped**（53 PostgreSQL/Redis、42 RustFS）；首轮新增 populated ToolJob 测试漏传既有必填 `hygiene_metadata`，**1 failed、922 passed、95 skipped**，修正测试接线后复验，旧失败 JUnit `c1174-domain-regression.xml` 保留。最终JUnit SHA256 `469F5E610266AF9921B659B3817C9FD4FE81CA2B050EFB54FDD4B6239AEFA8BD`。限定编译与 diff 检查通过。
+
+补充 §1173 当前真实原生组：使用既有 `.codex-logs/c1155_bigdata_validation.py tests/test_framework_native_position_sdk.py -q -rs --tb=short --junitxml=.codex-logs/c1173-live-native.xml`，bigdata-major 内临时 PG19／既有 Redis DB12 **9 passed、0 skip**，JUnit SHA256 `4BA658BD561BC3CF898B936A73618FAEA03A425261B87B551A59CCE30D519F9D`。临时实例已停止；共享 `19 main 5432 online`。桥接在测试断连时记录 `relay_upstream: ConnectionResetError`，没有把该输出隐藏成“无诊断”。这组没有主paused reader领域事务，因此不扩张其证据范围。
+
+剩余：真实 persisted paused ACK prefix＋主 reader 的领域联合事务、精确 child model request/response/writes 证明并入主 reader、此前已完成的其他child所产生Job的完整原件覆盖；之后才是 admission/claim、能力制品、真正child resume与强杀不重发／不重放。自然短租约、供应商质量、跨主机、D/E逐模式与F发布／排空／回滚仍按原记录保留，完整目标继续active。§1067的本地2–4工作日历史估计未覆盖后来查明的子图恢复缺口，不继续沿用为当前承诺；全范围没有可靠完成日期。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§11 | §1174 | paused主reader核对并冻结budget/Jobs/ToolProjection/artifact/object原件，I/O后重读，v8纳入领域字段 | 新行为5红→8场通过；七模块923通过95 skip；真实SDK组9通过0skip但非领域事务；编译/diff通过 | 真实领域联合事务、child model原件映射及其他child覆盖、准入/领取/恢复、强杀/自然租约与其他阶段验收 | 本节与代码测试同一提交 |
+
+本节提交前追加当前 P0／跨层 live 结果：`$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/c1155_bigdata_validation.py 'tests/test_framework_message_pending_recovery.py::test_killed_worker_settled_model_has_exact_pending_originals[openai_chat_completions-summary-position-archived_reader]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' 'tests/test_framework_tool_bridge.py::test_framework_injected_tool_identity_matches_saved_interrupt[True]' tests/test_framework_native_position_sdk.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_message_result_reconstruction.py tests/test_framework_paused_subagent_domain.py -q -x -rs --tb=short --basetemp=.codex-logs/c1174-live-matrix --junitxml=.codex-logs/c1174-live-matrix.xml`，**77 passed／202.90秒、0 skip**。JUnit SHA256 `82F9B93823502E475BC80C6365EC7E66CA2602A1126D34581CA020CA8C3D82CD`。本次重验 P0审批强杀精确样本、summary强杀续接、Delta顺序及原生终态重建；local HTTP模型mock＋真实PG19/Redis/RustFS，不是供应商质量、child恢复或跨主机验收。日志保留桥接 ConnectionResetError。两轮测试各自finally停止临时实例后，按精确UUID目录校验PG_VERSION=19且无postmaster.pid再清理本轮数据目录，共享main:5432始终online，未使用共享业务数据库。

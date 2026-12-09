@@ -209,6 +209,7 @@ class FrameworkPausedSubagentOriginalRead:
     original_sha256: str
     source: RuntimeCheckpointSource | None = None
     execution_authority: Literal[False] = False
+    domain_originals: dict[str, Any] | None = field(default=None, repr=False)
 
 
 def read_paused_subagent_pending_original(
@@ -253,7 +254,7 @@ def _paused_subagent_original_sha256(read):
     """Rebuild the original digest; frozen dataclasses can contain mutable payloads."""
     source = read.source
     child = read.child_pending
-    return approval_value_hash({
+    value = {
         "scope": "paused_subagent_checkpoint_callback_original",
         "binding": source.binding.model_dump(mode="json"),
         "source": source.model_dump(mode="json"),
@@ -266,7 +267,10 @@ def _paused_subagent_original_sha256(read):
         "event_references": [item.model_dump(mode="json") for item in read.event_references],
         "event_log_sha256": approval_value_hash(list(read.event_log)),
         "subagent_events": list(read.subagent_events),
-    })
+    }
+    if read.domain_originals is not None:
+        value["domain_originals"] = read.domain_originals
+    return approval_value_hash(value)
 
 
 async def read_settled_pending_subagent_original(
@@ -894,9 +898,50 @@ def _read_paused_subagent_originals(tasks, binding, task_id, before, native, chi
         current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
             allow_recovery_predecessor=allow_recovery_predecessor)
         _require(current == before, "Paused subagent original message materials changed during native read")
-        original, source = current[:2]
-        return read_paused_subagent_pending_original(
+        original, source, completion, jobs, model_hash, tool_hash, stage_hash, applied, budget = current
+        paused = read_paused_subagent_pending_original(
             cur, tasks, source, native, child_pending, original)
+        _require(completion is None and all(call.phase == "completed" for call in budget.calls),
+            "Paused subagent has unresolved model attempts or an existing graph completion")
+        prefix = paused.checkpoint_event_prefix
+        _require(prefix.schema_version in {2, 3}
+            and read_model_budget_material(binding, prefix.root_model_budget_material) == budget,
+            "Paused subagent checkpoint model settlement differs from its original ledger")
+        _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
+            "Paused subagent still has an unsettled tool effect")
+        outputs, artifacts_hash, objects_hash = read_projected_job_outputs(
+            cur, tasks._settings, jobs, include_artifact_digest=True, verify_external_objects=True)
+        # Parent and dynamic child share one application ordinal sequence.
+        # Verify their union once, rather than independently demanding that
+        # each graph account for every ToolJob in the turn.
+        messages = [*native.snapshot.values.get("messages", []),
+            *paused.child_pending.snapshot.values.get("messages", [])]
+        materials = read_unapproved_tool_materials(original, binding, messages, jobs,
+            event_log=paused.event_log, projected_outputs=outputs, applied_materials=applied)
+        after = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+            allow_recovery_predecessor=allow_recovery_predecessor)
+        _require(after == current,
+            "Paused subagent domain originals changed while verifying external effects")
+        _require(read_paused_subagent_pending_original(
+            cur, tasks, source, native, child_pending, original) == paused,
+            "Paused subagent native or event originals changed while verifying external effects")
+        domain = {
+            "graph_input_sha256": original.asset_sha256,
+            "stage_source_sha256": stage_hash,
+            "model_calls_sha256": model_hash,
+            "model_budget": budget.model_dump(mode="json"),
+            "tool_jobs_sha256": tool_hash,
+            "tool_jobs": [job.model_dump(mode="json") for job in jobs],
+            "tool_materials": [item.model_dump(mode="json") for item in materials],
+            "projected_outputs": deepcopy(outputs),
+            "tool_artifacts_sha256": artifacts_hash,
+            "tool_external_objects_sha256": objects_hash,
+        }
+        checked = replace(paused, domain_originals=deepcopy(domain))
+        logger.info("framework_paused_subagent_domain_originals_read", extra={
+            "binding_id": binding.binding_id, "task_id": task_id, "model_call_count": len(budget.calls),
+            "tool_job_count": len(jobs), "tool_material_count": len(materials)})
+        return replace(checked, original_sha256=_paused_subagent_original_sha256(checked))
 
 
 async def _collect_pending_native(original, source, binding, native_reader):
