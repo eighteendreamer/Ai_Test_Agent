@@ -98,6 +98,7 @@ class MessageModelCallFact(_Fact):
     attempt_id: str
     logical_call_id: str
     branch_id: str
+    checkpoint_namespace: str | None = None
     purpose: str
     owner_task_id: str
     owner_attempt_id: str

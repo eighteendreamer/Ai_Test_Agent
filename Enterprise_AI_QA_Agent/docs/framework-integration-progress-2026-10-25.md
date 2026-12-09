@@ -41435,3 +41435,13 @@ TDD：新增 schema 负例覆盖 subagent 缺少 native namespace；与 summary 
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1144 | 子代理 intent 保存原生 checkpoint namespace；缺失 proof fail closed | schema/预算组合2通过、1 skip | nested checkpoint 与 domain Job 绑定、真实子代理强杀恢复、summary reader、自然租约及全系统发布门 | 本节与源码/测试同一提交 |
+
+## 1145. v4 C §6.2/§10.1/§15：诊断投影保留子代理 checkpoint namespace（2026-12-09）
+
+承接 §1144，model intent 已保存 `checkpoint_namespace`，但只读 `FrameworkMessageDiagnostic` 的 `MessageModelCallFact` 原先只投影 branch/purpose，跨 Worker 诊断仍无法核对嵌套 checkpoint。新增可选同名字段并从 ledger intent 透传；旧诊断 JSON 兼容，新记录可携带完整 child namespace。未把诊断字段当作执行权或 domain Job。
+
+实际验证：限定 `compileall` 与 `git diff --check` 通过；summary proof/subagent namespace 契约组合 **2 passed、27 deselected**。本步未启用真实 PG/Redis，未宣称真实子代理恢复。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1145 | MessageModelCallFact 透传原生 checkpoint namespace | 编译与契约2通过 | nested namespace 与 domain Job 实体绑定、真实子代理强杀恢复、summary reader、自然租约及全系统发布门 | 本节与源码同一提交 |

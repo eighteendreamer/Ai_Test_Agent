@@ -259,7 +259,8 @@ class FrameworkMessageDiagnostics:
                 issues.append("model_settled_response_missing")
             origin = call.reservation_transfers[0].predecessor if call.reservation_transfers else call
             facts.append(MessageModelCallFact(attempt_id=call.intent.attempt_id, logical_call_id=call.intent.logical_call_id,
-                branch_id=call.intent.branch_id, purpose=call.intent.purpose, owner_task_id=call.owner_task_id,
+                branch_id=call.intent.branch_id, checkpoint_namespace=call.intent.checkpoint_namespace,
+                purpose=call.intent.purpose, owner_task_id=call.owner_task_id,
                 owner_attempt_id=call.owner_attempt_id, owner_epoch=call.owner_epoch, phase=call.phase,
                 reservation_transfer_count=len(call.reservation_transfers),
                 reservation_origin_task_id=origin.owner_task_id, reservation_origin_attempt_id=origin.owner_attempt_id,
