@@ -30,6 +30,19 @@ from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _to
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
 
+def test_graph_branch_lineage_preserves_nested_parent_namespace():
+    from src.application.models.framework_model_call_policy import graph_branch_lineage
+
+    first, first_parent = graph_branch_lineage(
+        branch_name="code-review-researcher", checkpoint_namespace="root|task:child")
+    nested, nested_parent = graph_branch_lineage(
+        branch_name="code-review-researcher", checkpoint_namespace="root|task:child|task:nested")
+
+    assert first != nested
+    assert first_parent == "root"
+    assert nested_parent is not None and nested_parent.startswith("nested-parent-")
+
+
 @asynccontextmanager
 async def governed(h, config, *, begin_execution=True, binding_overrides=None, project_id=None, **limits):
     from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy, model_config_fingerprint

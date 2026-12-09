@@ -41415,3 +41415,13 @@ TDD 真实复现：§1134 `summary-position` 首跑在恢复 Worker 重建已结
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1、§15 | §1142 | graph summary source proof 成对字段契约测试 | 1通过、27筛除；真实 reader 环境失败保留于§1141 | 稳定真实 native reader 准入、summary 强杀矩阵、子代理 nested identity、自然租约及全系统发布门 | 本节与测试同一提交 |
+
+## 1143. v4 C §6.2/§10.1/§15：嵌套子代理 branch lineage 契约（2026-12-09）
+
+依据固定 LangGraph `_algo.py` 的 PULL namespace 形状 `<parent_ns>|<node>:<task_id>`，复核本项目 `graph_model_logical_call_id` 的 branch 生成。原实现对任意 `branch_name` 都把 `parent_branch_id` 写成 `"root"`，嵌套子图因此丢失父 namespace lineage。最小修复抽出 `graph_branch_lineage`：branch ID 同时绑定 branch name 与 SDK parent namespace；顶层子代理 parent 为 root，嵌套 namespace 使用稳定的 `nested-parent-<sha256>` 身份，不再伪装成 root。
+
+TDD 首轮测试使用错误的非嵌套 namespace 形状，1 failed；按官方 namespace 形状修正后，`tests/test_framework_model_policy.py -k 'graph_branch_lineage or named_subagent_uses_explicit_root_policy'` **1 passed、1 skipped、42 deselected**。skip 是真实 PG/Redis 子代理回归未启用；`compileall`、`git diff --check` 通过。未修改 summary reader 或共享服务。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1143 | SDK nested namespace 到 branch/parent lineage 的确定性投影 | lineage 契约1通过；真实子代理回归1 skip | 子代理 pending/domain Job 持久身份、summary reader、自然租约及全系统发布门 | 本节与源码/测试同一提交 |

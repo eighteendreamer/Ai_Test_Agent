@@ -24,6 +24,23 @@ from src.runtime.postgres_framework_model_calls import FrameworkModelBudgetExcee
 logger = logging.getLogger(__name__)
 
 
+def graph_branch_lineage(*, branch_name: str | None, checkpoint_namespace: str) -> tuple[str, str | None]:
+    """Derive deterministic branch and parent identities from the SDK namespace."""
+    if branch_name is None:
+        return "root", None
+    parent_namespace = checkpoint_namespace.rsplit("|", 1)[0]
+    branch_id = "subagent-" + hashlib.sha256(
+        canonical_model_input([branch_name, parent_namespace])
+    ).hexdigest()
+    if "|" in parent_namespace:
+        parent_branch_id = "nested-parent-" + hashlib.sha256(
+            canonical_model_input([parent_namespace])
+        ).hexdigest()
+    else:
+        parent_branch_id = "root"
+    return branch_id, parent_branch_id
+
+
 class FrameworkExecutionDeadlineExceeded(TimeoutError):
     """Root wall-clock expiry, not an inner model/tool timeout or stop receipt."""
 
@@ -328,19 +345,15 @@ class FrameworkModelCallPolicy:
             raise ValueError("Governed model request requires its persisted graph task identity")
         envelope, model_visible_input_tokens = _graph_model_input(messages, tools, options, fingerprint)
         request_sha256 = hashlib.sha256(envelope).hexdigest()
-        branch_id = "root"
-        if branch_name is not None:
-            # The final namespace segment belongs to this model node. Its
-            # parent identifies the cognitive subgraph across model iterations.
-            parent_ns = execution_info.checkpoint_ns.rsplit("|", 1)[0]
-            branch_id = "subagent-" + hashlib.sha256(canonical_model_input([branch_name, parent_ns])).hexdigest()
+        branch_id, parent_branch_id = graph_branch_lineage(
+            branch_name=branch_name, checkpoint_namespace=execution_info.checkpoint_ns)
         logical = graph_model_logical_call_id(owner.binding, branch_id=branch_id,
             checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id, purpose=purpose)
         output_tokens = max([config.max_output_tokens] + [value for name, value in options.items()
             if name in {"max_tokens", "max_completion_tokens", "max_output_tokens"}
             and isinstance(value, int) and not isinstance(value, bool)])
         intent = FrameworkModelCallIntent(position_version=1, attempt_id=uuid4().hex, logical_call_id=logical,
-            branch_id=branch_id, parent_branch_id="root" if branch_name is not None else None,
+            branch_id=branch_id, parent_branch_id=parent_branch_id,
             purpose=purpose, model_key=model_key, model_config_fingerprint=fingerprint,
             transport=config.transport, request_sha256=request_sha256,
             # Keep the legacy estimate available; the ledger chooses the
