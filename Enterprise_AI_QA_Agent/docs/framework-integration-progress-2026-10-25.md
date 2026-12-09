@@ -41393,3 +41393,15 @@ TDD 真实复现：§1134 `summary-position` 首跑在恢复 Worker 重建已结
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1、§15 | §1140 | 修复 summary proof 传入 `restore_completed_graph` | 真实样本通过 summary response 恢复并进入 reader；reader 之前的 PG 连接失败保留 | 稳定 PG 上完成 reader source hash 准入/拒绝、summary 恢复矩阵、子代理 nested identity、自然租约及A1/A2/A3/B/D/E/F发布门 | 本节与源码同一提交 |
+
+## 1141. v4 C §6.2/§10.1：确认摘要恢复已通过 response reader（2026-12-09）
+
+为排除 §1140 的单连接代理问题，改用独立 PG19 临时实例端口 55440，并修正宿主字节流转发；三次并发短 psycopg 连接均成功。真实 `summary-position` 重跑的日志已确认 `framework_model_completed_graph_read` 成功，说明已结算 summary request/response、source proof 继承和统一 policy 读回均通过；随后在 LangGraph native checkpoint `aget_state` 查询处收到 `psycopg.OperationalError: server closed the connection unexpectedly`。
+
+临时 PG 日志仅有正常启动、checkpoint 和停止，没有 PANIC/OOM/崩溃；实例及转发已清理，共享 PG main 未改。该环境失败仍未给出 reader source-hash 的最终准入结论，但已把失败位置从 DA-E4/模型重建进一步推进到 native checkpoint 读取。重复重跑同一临时代理不再增加产品证据，保留红样本和日志。
+
+本步未改产品逻辑，仅补充 §1140 的真实证据边界；下一步转向可独立验证的 reader 单元契约和子代理身份材料，不把临时代理连接失败当作产品通过/失败。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1、§15 | §1141 | 真实 summary response reader 位置证据补充 | `framework_model_completed_graph_read` 已通过；native checkpoint 读取因临时代理断连失败 | 稳定真实 native reader 准入、子代理 nested identity、自然租约及全系统发布门 | 本节与证据映射同一提交 |
