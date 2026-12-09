@@ -41591,3 +41591,17 @@ TDD 首轮新增分支路由测试，旧代码实际 **1 failed**：root middlew
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1157 | `configure_model_policy` 的 nested selection 分派；middleware 原生位置匹配；`test_framework_model_policy.py` 四种契约组合 | 旧逻辑1失败；契约回归12通过、116 skip；隔离PG19/既有Redis下真实子代理路径2通过；编译/diff通过 | nested child pending reader准入、真实 child 中途强杀续接与不重放证明、C nested reader端到端；A1/A2/A3/B/D/E/F其余发布验收、H07自然租约与跨主机/生产发布门继续开放 | 本节与代码/测试同一提交 |
+
+## 1158. v4 C §6.2/§10.1/§15：动态 task 子图的冻结 schema 重建入口（2026-12-09）
+
+以固定 Deep Agents 0.7.13／LangGraph 1.2.12 的 task 子代理中断样本查证 nested checkpoint 读取形状。真实 `SubAgentMiddleware.task` 中断后，根 `StateSnapshot` 只保留一个带 interrupt 的 `tools` task，`task.state` 为 `None`；子图 checkpoint 单独存于 `tools:<root-task-id>` namespace。官方根图 `aget_state(..., subgraphs=True)` 对这个动态创建的 namespace 返回 `ValueError: Subgraph tools not found`。从同一原始 subagent spec 调 `create_sub_agent` 并提供原 thread、精确 namespace 与 saver，则可读到原 child `StateSnapshot`、pending task 与 interrupt。此行为说明不能把 root snapshot 当成 child state，也不能仅靠 root `subgraphs=True` 实现 child reader。
+
+实现一个只选 schema 的 `DeepAgentRuntimeAdapter.native_subagent_schema`：先用原 `FrameworkPreparedGraphInputAsset` 和 `RuntimeCheckpointSource` 校验拓扑，再经现有 `_configure_harness(..., _schema_only=True)` 重建冻结的具名子代理；认知子代理未启用或请求名称不在冻结 spec 中均拒绝。root 与 child 的 harness options 现共用 `_native_harness_options`，避免两套配置装配。该方法只产出固定 SDK 的只读检查 schema，不签发恢复／执行权限；调用方仍须使用原生来源 reader 和冻结 namespace。
+
+TDD/验证：首个 SDK 样本错误假设 child snapshot 会嵌在 root `task.state`，实际断言失败（`state=None`）；继而直接从 root 查询 dynamic namespace 又真实失败（`Subgraph tools not found`）。改为官方 `create_sub_agent`＋显式 checkpointer 后样本通过，并新增项目 schema builder 的启用/禁用/未知 child 负例。固定 Python 下 `test_framework_harness_settings.py` 与动态 child 样本 **27 passed、8 skipped**（skip 为默认关闭 PG/Redis 的既有审批 harness）；现有 source-only schema 真实矩阵在隔离 PG19／Redis DB12 中 **5 passed、0 skip**，JUnit `.codex-logs/c1158-native-schema-live-regression.xml` SHA256 `5E990644D1F15D814E9F5C405B1F390B509DECA29B0F503DDD4A48DF74A2A55A`。临时 PG 已停止并清理本轮 UUID 目录，共享 PG19 仅 `main:5432 online`；没有拉取镜像或触碰共享库。`compileall`、`git diff --check` 通过。
+
+本步建立了 child schema 读取入口和 checkpoint 形状证据，尚未接入 `collect_native_pending`／`read_pending_message`：没有证明 child model ledger 与 child `StateSnapshot` 的原子绑定，也没有完成 child ToolJob 原件核对、OS 强杀恢复或不重放验收。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1158 | `DeepAgentRuntimeAdapter.native_subagent_schema`、共享 frozen harness builder；固定 SDK dynamic namespace 对照测试 | root 查询真实失败后改用原 spec 子图读取通过；schema 契约27通过、8 skip；隔离PG19 source-only矩阵5通过；编译/diff通过 | 将 root pending ToolJob 精确绑定动态 child schema/namespace，读取及事务复核 child pending model/tool 原件，完成真实 OS 强杀恢复与不重发、不重放；C nested end-to-end 和 A1/A2/A3/B/D/E/F其余验收继续开放 | 本节与代码/测试同一提交 |

@@ -192,5 +192,60 @@ async def test_deepagents_task_subagent_persists_child_tooljob_native_identity(c
             cur.execute(f"DROP TABLE IF EXISTS {h.settings.database.postgres_tool_job_table}")
 
 
+@pytest.mark.asyncio
+async def test_interrupted_task_stores_child_state_in_dynamic_namespace():
+    from deepagents import create_deep_agent
+    from deepagents.backends import StateBackend
+    from deepagents.middleware import SubAgentMiddleware
+    from deepagents.middleware.subagents import create_sub_agent
+    from langchain_core.tools import tool
+    from langgraph.constants import CONFIG_KEY_CHECKPOINTER
+    from langgraph.types import interrupt
+
+    @tool
+    def wait_for_review(value: str) -> str:
+        """Pause the child graph with its original tool input."""
+        return interrupt({"review_value": value})
+
+    child_spec = {
+        "name": "code-review-researcher",
+        "description": "Run a bounded child check",
+        "system_prompt": "Call wait_for_review once.",
+        "model": PositionModel(responses=[AIMessage(id="child-pending-source", content="", tool_calls=[{
+            "name": "wait_for_review", "args": {"value": "checkpoint"}, "id": "child-pending-call"}])]),
+        "tools": [wait_for_review],
+    }
+    model = PositionModel(responses=[
+        AIMessage(id="parent-pending-source", content="", tool_calls=[{
+            "name": "task", "args": {"description": "Check the fixed value",
+                "subagent_type": "code-review-researcher"}, "id": "parent-pending-call"}]),
+        AIMessage(id="parent-pending-answer", content="done"),
+    ])
+    saver = ObservedMemorySaver()
+    agent = create_deep_agent(model=model, tools=[], checkpointer=saver,
+        middleware=[SubAgentMiddleware(backend=StateBackend(), subagents=[child_spec])])
+    config = {"configurable": {"thread_id": "nested-interrupt-native-state"}}
+
+    await agent.ainvoke({"messages": [("user", "inspect")]}, config, durability="sync")
+    snapshot = await agent.aget_state(config, subgraphs=True)
+
+    assert snapshot.next == ("tools",)
+    parent_task, = snapshot.tasks
+    assert parent_task.name == "tools"
+    assert parent_task.interrupts
+    child_namespace = f"tools:{parent_task.id}"
+    with pytest.raises(ValueError, match="Subgraph tools not found"):
+        await agent.aget_state({"configurable": {"thread_id": config["configurable"]["thread_id"],
+            "checkpoint_ns": child_namespace}}, subgraphs=True)
+    child_graph = create_sub_agent(child_spec)
+    child_config = {"configurable": {"thread_id": config["configurable"]["thread_id"],
+        "checkpoint_ns": child_namespace, CONFIG_KEY_CHECKPOINTER: saver}}
+    child_snapshot = await child_graph.aget_state(child_config, subgraphs=True)
+    assert child_snapshot.next == ("tools",)
+    assert child_snapshot.tasks and child_snapshot.tasks[0].interrupts
+    assert child_snapshot.config["configurable"]["checkpoint_ns"] == child_namespace
+    assert child_snapshot.values["messages"][-1].id == "child-pending-source"
+
+
 def config_for_binding(binding):
     return {"configurable": {"thread_id": binding.thread_id}}

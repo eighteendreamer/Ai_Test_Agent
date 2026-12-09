@@ -159,11 +159,7 @@ class DeepAgentRuntimeAdapter:
         original = _native_schema_input(graph_input, source)
         flags = original.feature_flags
         model = _native_schema_model()
-        harness_options = dict(read_only_filesystem_enabled=flags["read_only_filesystem"], read_only_max_file_size_mb=10,
-            cognitive_planning_enabled=flags["cognitive_planning"], cognitive_subagents_enabled=flags["cognitive_subagents"])
-        if original.harness_settings is not None:
-            harness_options.update(original.harness_settings.adapter_options())
-        options, _ = self._configure_harness(model, context=original.context, _schema_only=True, **harness_options)
+        options = self._native_harness_options(original, model)
         from langchain.agents.middleware import HumanInTheLoopMiddleware
 
         interrupt_on = {key: {"allowed_decisions": ["approve", "reject"]} for key in original.interrupt_tool_keys}
@@ -182,6 +178,29 @@ class DeepAgentRuntimeAdapter:
         return create_deep_agent(model=model, tools=[], system_prompt=original.system_prompt,
             checkpointer=saver, interrupt_on=interrupt_on or None,
             **_structured_output_options(flags.get("structured_output_version")), **options)
+
+    def native_subagent_schema(self, graph_input, *, source, subagent_type):
+        """Rebuild a declared child graph for source-only native checkpoint reads."""
+        from deepagents.middleware.subagents import create_sub_agent
+
+        original = _native_schema_input(graph_input, source)
+        if not original.feature_flags["cognitive_subagents"]:
+            raise DeepAgentRuntimeError("Native subagent reader is unavailable for this frozen topology")
+        model = _native_schema_model()
+        options = self._native_harness_options(original, model)
+        spec = next((item for item in options.get("subagents", []) if item["name"] == subagent_type), None)
+        if spec is None:
+            raise DeepAgentRuntimeError("Native subagent reader does not recognize the frozen child identity")
+        return create_sub_agent(spec)
+
+    def _native_harness_options(self, original, model):
+        flags = original.feature_flags
+        harness_options = dict(read_only_filesystem_enabled=flags["read_only_filesystem"], read_only_max_file_size_mb=10,
+            cognitive_planning_enabled=flags["cognitive_planning"], cognitive_subagents_enabled=flags["cognitive_subagents"])
+        if original.harness_settings is not None:
+            harness_options.update(original.harness_settings.adapter_options())
+        options, _ = self._configure_harness(model, context=original.context, _schema_only=True, **harness_options)
+        return options
 
     async def _execute(
         self, request: DeepAgentRuntimeRequest, *, checkpointer: Any, execution_owner: Any,
