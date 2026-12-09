@@ -62,6 +62,20 @@ def executing_tool_task(binding, runtime, identity):
         thread_id=info.thread_id, binding_fingerprint=binding.fingerprint)
 
 
+def executing_tool_task_path(runtime) -> str:
+    """Read the fixed SDK task path from the current tool RunnableConfig metadata."""
+    from langgraph.pregel._algo import task_path_str
+
+    metadata = runtime.config.get("metadata", {}) if isinstance(runtime.config, dict) else {}
+    path = metadata.get("langgraph_path")
+    if not isinstance(path, (list, tuple)) or not path:
+        raise FrameworkApprovalRecoveryRequired("Executing native task has no SDK task path")
+    try:
+        return task_path_str(tuple(path))
+    except (TypeError, ValueError) as exc:
+        raise FrameworkApprovalRecoveryRequired("Executing native task has an invalid SDK task path") from exc
+
+
 def _pending_tool_tasks(state):
     for task in state.tasks:
         if isinstance(task.state, StateSnapshot):

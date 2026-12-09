@@ -41487,3 +41487,13 @@ TDD 结果：新增/调整 identity 透传契约后，`test_framework_child_exec
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1149 | 执行态/审批态 task identity 边界诊断；错误接入已撤回 | 红测捕获 AttributeError；撤回后13通过、8 skip；编译检查通过 | 固定 SDK task position 到普通 nested ToolJob 的安全透传、真实强杀恢复及 child reader 准入 | 本节与记录同一提交 |
+
+## 1150. v4 C §6.2/§10.1/§15：读取固定 SDK 执行 task path 原件（2026-12-09）
+
+承接 §1149，核对固定 LangGraph 1.2.12 源码：`ExecutionInfo` 没有 `task_path`，但 `_algo.py` 在每个执行 task 的 `RunnableConfig.metadata["langgraph_path"]` 写入原生 path；官方 `task_path_str` 负责其稳定字符串格式。新增 `executing_tool_task_path`，只读取该 metadata 并交给官方 `task_path_str`，缺失或格式错误直接抛出 `FrameworkApprovalRecoveryRequired`，不从工具名、task ID 或数组位置推导。
+
+TDD 首轮错误样本把格式臆造为 `push~agent~2`，与官方实际 `~push, ~agent, 0000000002` 不符；按固定 SDK 实现修正后，`test_framework_child_execution_identity.py` 与 `test_framework_native_interrupts.py` **10 passed、14 skipped**。skip 是真实 PG/Redis harness 未启用；当前 helper 尚未改变 `FrameworkNativeToolTask` 公共 schema，也未宣称 nested ToolJob 强杀恢复完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1150 | `executing_tool_task_path` 读取固定 SDK `langgraph_path` 原件 | 10通过、14 skip；编译与 diff 检查待提交前复核 | 将 path 原件与执行态 native identity 原子绑定，并完成真实 nested ToolJob/强杀恢复；summary reader、自然租约及 A1/A2/A3/B/D/E/F 发布门仍待 | 本节与源码/测试同一提交 |

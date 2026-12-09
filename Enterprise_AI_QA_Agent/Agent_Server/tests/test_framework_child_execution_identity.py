@@ -75,6 +75,16 @@ def test_nested_native_interrupt_projects_domain_identity_and_root_does_not():
         root, thread_id="thread-1", binding_fingerprint="a" * 64) is None
 
 
+def test_execution_task_path_reads_fixed_sdk_metadata_only():
+    from types import SimpleNamespace
+    from src.application.deep_agents.native_interrupts import executing_tool_task_path
+
+    runtime = SimpleNamespace(config={"metadata": {"langgraph_path": ("push", ("agent",), 2)}})
+    assert executing_tool_task_path(runtime) == "~push, ~agent, 0000000002"
+    with pytest.raises(Exception, match="no SDK task path"):
+        executing_tool_task_path(SimpleNamespace(config={"metadata": {}}))
+
+
 def test_malformed_child_metadata_is_rejected_at_job_decode_boundary():
     from src.runtime.postgres_tool_job_store import _job_from_row
 
