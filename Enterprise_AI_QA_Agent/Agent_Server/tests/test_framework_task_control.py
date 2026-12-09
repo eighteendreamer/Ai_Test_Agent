@@ -190,12 +190,15 @@ def _run_framework_worker(
 
                 model_calls.prepare_evidence_upload = prepare_upload_then_pause
             if recovery_mode == "settled-summary-continue":
-                invoke_original = model_policy.invoke
+                from src.application.deep_agents import model_call_middleware
 
-                async def invoke_summary(**kwargs):
-                    return await invoke_original(**{**kwargs, "purpose": "summary"})
+                summary_defaults = model_call_middleware.compute_summarization_defaults
 
-                model_policy.invoke = invoke_summary
+                def small_summary_context(model):
+                    return {**summary_defaults(model), "trigger": ("messages", 2),
+                        "keep": ("messages", 1), "truncate_args_settings": None}
+
+                model_call_middleware.compute_summarization_defaults = small_summary_context
             invoke_model = model_policy.invoke
 
             async def model_settled_then_pause(**kwargs):
@@ -214,9 +217,10 @@ def _run_framework_worker(
                 restored = await invoke_model(
                     **{key: value for key, value in kwargs.items() if key not in {"send", "ready_call"}},
                     completed_response=call, send=forbidden_send)
-                assert restored == result and await model_calls.snapshot(binding) == settled
+                original_messages = result.result if hasattr(result, "result") else [result]
+                assert restored.result == original_messages and await model_calls.snapshot(binding) == settled
                 await redis.set(f"{prefix}:settled-model-consumed", "original-response")
-                await redis.set(f"{prefix}:settled-model-oracle", json.dumps(messages_to_dict(result.result)))
+                await redis.set(f"{prefix}:settled-model-oracle", json.dumps(messages_to_dict(original_messages)))
                 await pause()
                 return result
 

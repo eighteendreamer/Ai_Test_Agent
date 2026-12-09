@@ -7,10 +7,11 @@ import asyncio
 import hashlib
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from langchain_core.messages import HumanMessage, ToolMessage, messages_to_dict
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_to_dict
 from langchain_core.tools import tool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
@@ -216,6 +217,54 @@ def history(request):
     return replace(request, messages=[{"role": "user", "content": "old fixture question"},
         {"role": "assistant", "content": "old fixture answer"},
         {"role": "user", "content": "review the latest fixture"}])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response_messages", [
+    [AIMessage(content="  frozen summary  ")],
+    [AIMessage(content=" \n ")],
+    [AIMessage(content="first"), AIMessage(content="second")],
+], ids=["original", "empty", "multiple"])
+async def test_summary_callback_consumes_only_one_original_model_message(monkeypatch, response_messages):
+    from langchain.agents.middleware.types import ModelResponse
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from src.application.deep_agents import model_call_middleware as middleware
+    from src.application.models.framework_model_call_policy import graph_model_logical_call_id
+
+    execution = SimpleNamespace(checkpoint_ns="model:original", task_id="original")
+    monkeypatch.setattr(middleware, "get_runtime", lambda: SimpleNamespace(execution_info=execution))
+    binding = SimpleNamespace(binding_id="binding")
+    selected = SimpleNamespace(intent=SimpleNamespace(
+        purpose="summary", branch_id="root",
+        logical_call_id=graph_model_logical_call_id(binding, branch_id="root",
+            checkpoint_namespace=execution.checkpoint_ns, task_id=execution.task_id, purpose="summary")))
+    owner = SimpleNamespace(binding=binding)
+    model = FakeListChatModel(responses=["unexpected send"])
+    policy = SimpleNamespace(
+        invoke=AsyncMock(return_value=ModelResponse(result=response_messages)),
+    )
+    source = [HumanMessage(content="original source")]
+    configured = middleware.configure_model_policy({"middleware": []}, policy=policy, owner=owner, model=model,
+        model_key="model", completed_response=selected)
+    summary = configured["middleware"][0]
+    graph_call = configured["middleware"][1]
+    assert graph_call._completed_response is None
+
+    if len(response_messages) == 1 and response_messages[0].text.strip():
+        assert await summary._acreate_summary(source) == "frozen summary"
+    else:
+        with pytest.raises(DeepAgentRuntimeError, match="empty summary|one AI message"):
+            await summary._acreate_summary(source)
+    policy.invoke.assert_awaited_once()
+    restored = policy.invoke.await_args.kwargs
+    with pytest.raises(DeepAgentRuntimeError, match="cannot send"):
+        await restored["send"]()
+    assert restored["owner"] is owner and restored["completed_response"] is selected
+    assert restored["execution_info"] is execution and restored["purpose"] == "summary"
+    assert restored["branch_name"] is None and restored["tools"] == [] and restored["options"] == {}
+    request, = restored["messages"]
+    assert isinstance(request, HumanMessage) and "original source" in request.text
 
 
 @pytest.mark.asyncio

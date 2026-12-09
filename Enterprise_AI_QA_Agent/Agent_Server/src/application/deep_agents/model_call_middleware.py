@@ -4,13 +4,14 @@ from __future__ import annotations
 import logging
 
 from langchain.agents.middleware.internal_call_transformer import internal_call_metadata
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.messages.utils import get_buffer_string
 from langgraph.runtime import get_runtime
 from deepagents.backends import StateBackend
 from src.application.deep_agents.result_projection import DeepAgentRuntimeError
 # Keep the existing import path for installed readers and callers.
 from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+from src.application.models.framework_model_call_policy import graph_model_logical_call_id
 from src.application.models.framework_model_observation import observe_framework_model
 from deepagents.middleware.summarization import (
     DEEPAGENTS_DEFAULT_SUMMARY_PROMPT, SummarizationMiddleware, compute_summarization_defaults,
@@ -20,25 +21,43 @@ from deepagents.middleware.summarization import (
 logger = logging.getLogger(__name__)
 
 
-def governed_summarization(*, policy, owner, model, model_key, backend, branch_name=None):
+def governed_summarization(*, policy, owner, model, model_key, backend, branch_name=None,
+                           completed_response=None):
     """Replace the official same-name slot using its custom summarizer API.
 
     LangChain 1.4.6 defaults to model.with_retry inside summarization. A custom
     callable receives the officially trimmed history and owns each actual
     request explicitly, avoiding that implicit retry loop.
     """
+    selected_consumed = False
+
     async def summarize(messages):
+        nonlocal selected_consumed
         prompt = DEEPAGENTS_DEFAULT_SUMMARY_PROMPT.format(messages=get_buffer_string(messages, format="xml"))
         request_messages = [HumanMessage(content=prompt)]
         execution_info = get_runtime().execution_info
-        async with observe_framework_model(model,
-                logical_call_id=f"summary:{owner.task_id}:{execution_info.checkpoint_ns}",
-                transport=policy.model_transport(model_key)) as observed_model:
-            result = await policy.invoke(owner=owner, model=observed_model, model_key=model_key,
-                execution_info=execution_info, branch_name=branch_name, purpose="summary",
-                messages=request_messages, tools=[], options={},
-                send=lambda: observed_model.ainvoke(request_messages,
-                    config={"metadata": {"lc_source": "summarization", **internal_call_metadata()}}))
+        arguments = dict(owner=owner, model_key=model_key, execution_info=execution_info,
+            branch_name=branch_name, purpose="summary", messages=request_messages, tools=[], options={})
+        if completed_response is not None and (not selected_consumed
+            or graph_model_logical_call_id(owner.binding, branch_id="root",
+                checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id,
+                purpose="summary") == completed_response.intent.logical_call_id):
+            async def forbid_send():
+                raise DeepAgentRuntimeError("A selected summary response cannot send a new model request.")
+
+            result = await policy.invoke(completed_response=completed_response, model=model, **arguments,
+                send=forbid_send)
+            if (len(result.result) != 1 or not isinstance(result.result[0], AIMessage)
+                or result.structured_response is not None):
+                raise DeepAgentRuntimeError("Restored Deep Agents summary requires one AI message.")
+            result = result.result[0]
+        else:
+            async with observe_framework_model(model,
+                    logical_call_id=f"summary:{owner.task_id}:{execution_info.checkpoint_ns}",
+                    transport=policy.model_transport(model_key)) as observed_model:
+                result = await policy.invoke(model=observed_model, **arguments,
+                    send=lambda: observed_model.ainvoke(request_messages,
+                        config={"metadata": {"lc_source": "summarization", **internal_call_metadata()}}))
         summary = result.text.strip()
         if not summary:
             # The upstream custom-summarizer contract accepts empty strings.
@@ -46,6 +65,8 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
             logger.warning("framework_summary_empty", extra={"binding_id": owner.binding.binding_id,
                 "model_key": model_key, "branch_name": branch_name, "source_message_count": len(messages)})
             raise DeepAgentRuntimeError("Deep Agents summarization returned an empty summary.")
+        if completed_response is not None:
+            selected_consumed = True
         return summary
 
     defaults = compute_summarization_defaults(model)
@@ -56,10 +77,16 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
 def configure_model_policy(kwargs, *, policy, owner, model, model_key, completed_response=None, ready_call=None):
     """Explicitly wire every exposed model branch; do not assume inheritance."""
     backend = kwargs.get("backend") or StateBackend()
+    summary_response = None
+    if completed_response is not None and completed_response.intent.purpose == "summary":
+        if ready_call is not None or completed_response.intent.branch_id != "root":
+            raise DeepAgentRuntimeError("A restored summary requires an exclusive root model selection.")
+        summary_response, completed_response = completed_response, None
 
     def middleware(existing, branch_name=None, branch_model=model):
         return [*existing, governed_summarization(policy=policy, owner=owner, model=branch_model,
-            model_key=model_key, backend=backend, branch_name=branch_name),
+            model_key=model_key, backend=backend, branch_name=branch_name,
+            completed_response=summary_response if branch_name is None else None),
             FrameworkModelCallMiddleware(policy=policy, owner=owner, model_key=model_key, branch_name=branch_name,
                 completed_response=completed_response if branch_name is None else None,
                 ready_call=ready_call if branch_name is None else None)]

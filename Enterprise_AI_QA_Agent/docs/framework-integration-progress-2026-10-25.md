@@ -41353,3 +41353,17 @@ JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3；§10.1/H06、§15 | §1137 | `test_live_vector_rebuild_task_pipeline.py` 原八格矩阵 | 隔离 PG19 / 已核对 pgvector 0.8.6 二进制 / RediSearch，8通过 | A3 其它补偿与资源清理、C summary／子图、供应商、跨主机及正式发布门 | 本节与证据映射同一提交 |
+
+## 1138. v4 C §6.2/§10.1：摘要回调复用已结算模型响应（2026-12-09）
+
+先以失败测试固定缺口：`governed_summarization` 只有 `policy.invoke` 发送路径，`configure_model_policy` 也只把 `completed_response` 传给普通 root model middleware；一个已结算的 `purpose="summary"` 调用无法进入摘要回调，因此恢复只能拒绝或误发。新增测试先得到 **3 failed**（`governed_summarization()` 不接受选定响应），随后最小接线：摘要分支把独占 root summary 选定响应传入统一 `policy.invoke(completed_response=...)`，禁止 provider handler；校验恢复结果必须恰好一个非空 `AIMessage`，并在同 logical position 的后续摘要回调只读 ACK，不重复消费。普通 root `completed_response` 仍交给原 middleware；summary 误配 branch/ready 组合 fail closed。
+
+真实摘要与普通调用的区分也已修正测试 Worker：原 §1134 fixture 将普通模型调用强制改写为 `purpose="summary"`，没有经过 Deep Agents 的官方摘要裁剪/回调。现在 fixture 使用固定 `trigger=("messages", 2)`、`keep=("messages", 1)` 的官方 `SummarizationMiddleware` 配置；未改变历史失败记录。
+
+测试证据：模型策略摘要单测首轮 **3 failed**；接线后 `tests/test_framework_model_policy.py -k 'summary_callback_consumes or automatic_summary_and_main_request_share_root_ledger or empty_native_summary or failed_summary'` 在独立 PG19 临时数据目录、Redis DB12、项目表初始化后 **13 passed、30 deselected、27.05秒**，无 failure/error/skip。JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1138/summary2.xml` SHA256 `B0E749AC84363B79B2BFBD13A0FF602E8ABC8D251BE6BACF7D5892D55190D519`。临时 PG 数据目录与回环转发已停止并删除，共享 PG main 未动。
+
+本步只证明“已选中的 summary response 能沿统一 policy 读回并阻止重发”；`read_pending_message` 仍拒绝 §1134 的真实 summary pending producer，原摘要裁剪输入、checkpoint/task namespace 与业务 owner lineage 尚未形成可持久化证明。因此 C summary 跨 Worker 恢复仍未完成，不能把本步 13 项通过外推为恢复准入或全系统完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1、§15 | §1138 | 摘要 callback 选定 response 接线；官方摘要 fixture 修正；新失败测试 | 3失败后13通过，0 skip；真实 summary reader 拒绝仍保留 | summary 原始裁剪/请求持久来源、reader 准入、子代理 nested identity、自然租约及A1/A2/A3/B/D/E/F发布门 | 本节与源码/测试同一提交 |
