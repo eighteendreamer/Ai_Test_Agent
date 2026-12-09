@@ -117,6 +117,51 @@ async def begin(h):
     await h.tasks.begin(h.task, resource_id="model-call-test", fencing_token=1)
 
 
+@pytest.mark.asyncio
+async def test_child_pending_model_reader_requires_subagent_position(model_calls_harness):
+    from types import SimpleNamespace
+    from src.runtime.framework_message_pending_reader import require_settled_pending_subagent_model_call
+    from src.application.models.framework_model_call_policy import (
+        graph_branch_lineage, graph_model_logical_call_id,
+    )
+
+    h = model_calls_harness
+    await h.calls.freeze(h.owner, policy(h))
+    await begin(h)
+    child_namespace = "tools:root-task|model:child-task"
+    root = await h.calls.prepare(h.owner, intent(position_version=1))
+    branch_id, parent_branch_id = graph_branch_lineage(
+        branch_name="code-review-researcher", checkpoint_namespace=child_namespace)
+    logical_call_id = graph_model_logical_call_id(h.binding, branch_id=branch_id,
+        checkpoint_namespace=child_namespace, task_id="child-task", purpose="subagent")
+    child_intent = intent(
+        position_version=1, branch_id=branch_id, parent_branch_id=parent_branch_id,
+        purpose="subagent", model_key="researcher", model_config_fingerprint="researcher-fingerprint",
+        logical_call_id=logical_call_id,
+        checkpoint_namespace=child_namespace,
+    )
+    child = await h.calls.prepare(h.owner, child_intent)
+    budget = await h.calls.snapshot(h.binding)
+    pending = SimpleNamespace(execution_authority=False, checkpoint_namespace="tools:root-task")
+    source = SimpleNamespace(task_id=h.owner.task_id, attempt_id=h.owner.attempt_id,
+        owner_epoch=h.owner.owner_epoch)
+
+    assert require_settled_pending_subagent_model_call(
+        h.binding, source, pending, budget, model_task_id="child-task",
+        branch_name="code-review-researcher", checkpoint_namespace=child_namespace,
+        allow_ready=True) == child
+
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    root_intent = intent(branch_id="root", purpose="agent",
+        checkpoint_namespace=child_namespace)
+    corrupted = child.model_copy(update={"intent": root_intent})
+    corrupted_budget = budget.model_copy(update={"calls": [root, corrupted]})
+    with pytest.raises(FrameworkMessageStageRecoveryRequired):
+        require_settled_pending_subagent_model_call(
+            h.binding, source, pending, corrupted_budget, model_task_id="child-task",
+            branch_name="code-review-researcher", checkpoint_namespace=child_namespace, allow_ready=True)
+
+
 def reserve_in_process(settings_data, owner_data, intent_data, gate):
     from redis import Redis
     from src.core.config import Settings

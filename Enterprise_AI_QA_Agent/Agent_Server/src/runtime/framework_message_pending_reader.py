@@ -142,6 +142,54 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
     return call
 
 
+def require_settled_pending_subagent_model_call(
+        binding, source, child_pending, budget, *,
+        model_task_id: str, branch_name: str, checkpoint_namespace: str,
+        allow_ready: bool = False, require_settled: bool = True):
+    """Identify one exact child model call without granting continuation."""
+    from src.application.models.framework_model_call_policy import (
+        graph_branch_lineage, graph_model_checkpoint_namespace, graph_model_logical_call_id,
+    )
+
+    _require(child_pending.execution_authority is False
+        and child_pending.checkpoint_namespace == graph_model_checkpoint_namespace(
+            checkpoint_namespace=checkpoint_namespace, task_id=model_task_id),
+        "Child model pending position is not bound to its graph namespace")
+    branch_id, parent_branch_id = graph_branch_lineage(
+        branch_name=branch_name, checkpoint_namespace=checkpoint_namespace)
+    logical = graph_model_logical_call_id(binding, branch_id=branch_id,
+        checkpoint_namespace=checkpoint_namespace, task_id=model_task_id, purpose="subagent")
+    matching = [call for call in budget.calls if call.intent.logical_call_id == logical]
+    _require(len(matching) == 1, "Child model ledger has no unique attempt for its native position")
+    call, = matching
+    intent = call.intent
+    ready = allow_ready and call.phase == "ready"
+    source_owner = (source.task_id, source.attempt_id, source.owner_epoch)
+    call_owner = (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
+    _require(call.binding_id == binding.binding_id and (call.phase == "completed" or ready)
+        and call_owner == source_owner
+        and intent.position_version == 1 and intent.branch_id == branch_id
+        and intent.purpose == "subagent" and intent.parent_branch_id == parent_branch_id
+        and intent.checkpoint_namespace == checkpoint_namespace
+        and intent.logical_call_id == logical
+        and budget.policy.model_config_fingerprints.get(intent.model_key) == intent.model_config_fingerprint
+        and (ready or call.request is not None) and (ready or call.settled_response_id is not None),
+        "Child model response has no exact completed native producer")
+    if require_settled and not ready:
+        _require(call.settled_response_id is not None,
+            "Child model response has no selected settled response")
+    if ready:
+        from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+
+        PostgresFrameworkModelCalls._require_unsent_reservation(call)
+        return call
+    selected = [item for item in call.response_observations
+        if item.observation_id == call.settled_response_id]
+    _require(len(selected) == 1 and selected[0].response_kind == "langchain_messages",
+        "Child model response has no unique selected graph response")
+    return call
+
+
 def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, native, *,
                                     allow_recovery_predecessor=False):
     current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,

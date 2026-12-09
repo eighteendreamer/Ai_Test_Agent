@@ -469,6 +469,7 @@ async def test_subagent_model_ledger_position_maps_to_postgres_child_writes(harn
     from langgraph.types import interrupt
     from src.application.models.framework_model_call_policy import graph_model_checkpoint_namespace
     from src.application.deep_agents.model_call_middleware import FrameworkModelCallMiddleware
+    from src.runtime.framework_message_pending_reader import require_settled_pending_subagent_model_call
     from src.runtime.execution_context import framework_owner_scope
     from tests.test_framework_chat_models import _config, _provider, _tool_reply
     from tests.test_framework_model_policy import governed
@@ -537,6 +538,15 @@ async def test_subagent_model_ledger_position_maps_to_postgres_child_writes(harn
                     assert graph_model_checkpoint_namespace(
                         checkpoint_namespace=child_call.intent.checkpoint_namespace,
                         task_id=model_task_id) == child_namespace
+                    selected_child_call = require_settled_pending_subagent_model_call(
+                        h.binding,
+                        SimpleNamespace(task_id=h.owner.runtime_owner.task_id,
+                            attempt_id=h.owner.runtime_owner.attempt_id,
+                            owner_epoch=h.owner.runtime_owner.owner_epoch),
+                        SimpleNamespace(execution_authority=False, checkpoint_namespace=child_namespace),
+                        snapshot, model_task_id=model_task_id, branch_name="code-review-researcher",
+                        checkpoint_namespace=child_call.intent.checkpoint_namespace)
+                    assert selected_child_call == child_call
                     settled_response, = [item for item in child_call.response_observations
                         if item.observation_id == child_call.settled_response_id]
                     response_payload = await h.evidence.read_response(

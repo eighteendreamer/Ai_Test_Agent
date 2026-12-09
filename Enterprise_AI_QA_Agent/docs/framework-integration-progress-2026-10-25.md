@@ -41653,3 +41653,17 @@ TDD 与查证：§1158 已保留固定 SDK 反例——root 图直接读动态 c
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1162 | governed 子代理 ledger/evidence 与 child checkpoint/writes 三方核对测试 | 夹具失败2次均有明确根因并修正；真实PG19样本1通过0 skip；邻接契约7通过；编译/diff通过 | child model pending reader 与 recovery digest/准入、OS强杀 continuation、不重发模型/不重放 ToolJob/事件；A1/A2/A3/B/C/D/E/F其余出口继续开放 | 本节与测试同一提交 |
+
+## 1163. v4 C §6.2/§10.1/§15：child settled model call 的严格 ledger 位置选择器
+
+在 §1162 已证实正常 settled 子代理模型调用能与 child checkpoint/writes 对应后，为后续 pending reader 增加 `require_settled_pending_subagent_model_call`。它由固定 child checkpoint namespace、model task ID 和声明的具名 subagent 重算 branch lineage/logical call ID；要求 child pending namespace 与去掉末尾 `|model:<task-id>` 后的 graph namespace 相等，ledger 中该位置必须恰有一个 attempt，且 binding、当前 owner、branch/purpose/parent lineage、原生 namespace、模型配置指纹及 response phase/selected response 都匹配。retry 造成同 logical position 多 attempt 时当前规则拒绝，待明确原调用重试链契约后再支持；该函数只读筛选 ledger 事实，不签发 Worker continuation。
+
+TDD：首轮纯账本测试未建 root branch 事实，官方账本拒绝 child intent（`Model branch must reference an existing parent branch`）；补入 root call 后发现测试 intent 仍用随机 logical ID/默认模型身份，严格选择器拒绝；测试改为用生产 `graph_branch_lineage` 与 `graph_model_logical_call_id`、固定 model fingerprint 构造原生位置。集成测试另遇两个夹具准备缺口：重复提交到已有 pending Session 被拒绝；不接 evidence 时 settled record 没有 `settled_response_id`；改用标准 `governed` fixture 和 `wire_evidence` 后正常样本通过。
+
+固定 Agent Python live 回归命令覆盖 child ledger selector、P0 summary-position 强杀恢复及真实子代理模型三方核对：**2 passed、1 skipped**。skip 是 P0 case 需要 RustFS 和 fixture-owned object；因此本轮不能将其算为 P0 当前重新验收。child 模型真实 PG19／现有 Redis 子代理样本通过，账本 selector 对 root-agent 伪装为 child purpose 的负例被拒绝。JUnit `.codex-logs/c1163-ledger-root-regression.xml` SHA256 `E98DC0B740E7D26A776DCDD55DB4143BB63B1E547F5B4D430E577DF0C4EED0E9`。临时 PostgreSQL 已停止并清理 UUID 目录，共享 PG19 仅 `main:5432 online`；未拉镜像、修改共享库或调用真实供应商。
+
+本步尚未把 settled child selector 接入 `FrameworkMessagePendingRead`，也没有在一次原生 source-reader/事务中把 ledger settled response 与 child pending state/messages/writes 一起冻结并复核。OS 强杀空窗、不可重发与 ToolJob/事件不重放仍未实现/验收。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1163 | `require_settled_pending_subagent_model_call` 唯一精确位置选择；root identity 伪装负例；真实 child ledger/checkpoint 交叉样本 | root lineage/测试 logical 首轮失败并按契约修正；真实 child 样本通过；合并2通过1 skip（P0 skip需RustFS）；编译/diff待本提交前确认 | 将 selector、原响应读回与 NativeSubagentPendingRead 原件并入统一 source reader和事务复核；digest/admission、OS强杀续接、不重发/不重放以及全部其余阶段仍开放 | 本节与代码/测试同一提交 |
