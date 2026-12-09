@@ -41313,3 +41313,17 @@ TDD：最初 `-k summary-position` **1失败／59.42秒**，Worker fixture仍套
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1、§15 | §1134 | summary真实checkpoint强杀负例、root消息索引不假设创建时间顺序 | 相关矩阵8通过／1根因已定位的fixture断言失败后修正；最终summary 1通过 | summary输入持久来源、子代理nested checkpoint/domain identity、自然租约、A3/B/D/E/F与全套发布门 | 测试与记录同一提交 |
+
+## 1135. v4 A3（Memory 派生向量副本）依赖核验：复用 bigdata-major Redis（2026-12-09）
+
+先前关于容器内不存在 RediSearch 动态库的判断已由当前环境证据推翻：`bigdata-major` 使用 Redis 8.12.0，`/opt/software/redis/redisearch.so` 存在，`MODULE LIST` 显示 `search` 版本 21020，且 `FT.CREATE`、`FT.SEARCH`、`FT._LIST` 均可用。此前 `redis-cli` 不在 PATH；使用实际二进制 `/opt/software/redis/bin/redis-cli` 后核实。无需拉镜像或新建容器。
+
+参考位置→问题→采用：既有 `tests/isolated_live_services.py` 将 DB0 限定为专用 vector Redis 容器；A3 live vector store 的 `RedisVectorStore.create_index` 明确拒绝非 DB0。先试 DB15 的真实激活验收，得到 `Redis vector indexes require logical database 0; configured db is 15`，因此按代码契约改用 bigdata-major 的 DB0。已有用例 `tests/test_live_redis_vector_activation.py::test_live_vector_validation_switch_and_rollback` 为每次运行生成随机索引名和键前缀，并在 `finally` 删除自身索引、文档和激活键；没有 FLUSHDB。DB0 起始有22个key、RediSearch索引为0。
+
+实际验证：固定 Agent 环境运行 `DATABASE__REDIS_URL=redis://127.0.0.1:6379/15 RUN_LIVE_REDIS_VECTOR_TESTS=1 python -m pytest tests/test_live_redis_vector_activation.py -q`，**1 failed**，失败由 DB0 限制导致；保留该真实失败证据。随后以 DB0 运行同一测试，**1 passed／0.70秒**。测试后 DB0 仍为22个key，`FT._LIST` 为空，RediSearch 索引统计为0，确认测试清理完成。JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1135/redis-vector-db0.xml` SHA256 `FFA361182C26A91576DD4197197E7F850A8F4E266DA06C9D82E66B098EEDC015`。
+
+本步仅验证现有 Redis 向量索引创建、数据校验、激活切换与回退，不是 A3 的重建取消／恢复验收。A3 完整故障恢复用例还依赖独立 PG19；本机未发现项目要求的 `aiqa-v4-pg19-test` 容器，故未运行依赖 PostgreSQL 的真实 Outbox／独立 Worker 矩阵，也未连接或操作共享 PostgreSQL。未修改产品代码、Redis 持久配置或依赖；v4 契约未变，无需修改方案正文。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3；§10.1/H06、§15 | §1135 | 复用 bigdata-major RediSearch；现有真实 Redis 向量切换／回退用例 | DB15契约失败1次后DB0通过1；DB0 key数和索引数前后核验 | A3重建取消／恢复、独立PG19 Outbox／Worker验收、清理矩阵及A1/A2/B/C/D/E/F和完整发布门 | 本节与证据映射同一提交 |
