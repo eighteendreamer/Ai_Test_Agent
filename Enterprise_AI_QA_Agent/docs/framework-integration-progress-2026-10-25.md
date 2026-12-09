@@ -41249,3 +41249,17 @@ TDD 留证：`-k transferred-settled` 首次 1 失败、77 筛除（67.44秒）�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1130 | 转移后的 response 来源认证，第5版 ready → 第4版 completed 证明推进，Stage59 旧 Worker 门 | 最终 37 项通过；两个响应强杀位置通过 | 更长恢复链、summary／子图、自然租约及全系统发布门 | 本节与源码同一提交，ID 见 Git 历史 |
+
+## 1132. v4 C §6.2/§10.1：连续两次 owner 转移后结算响应恢复（2026-12-09）
+
+续接 §1131／生产提交 `3eb1d0210`。本步扩展真实恢复矩阵：同一 ready 调用经历两名接管 Worker，每名都持久转移预算 owner；第一名在发送前被强杀，第二名唯一发送并结算后在节点结果写入前被强杀。Stage59 原实现沿连续 transfer 链重建绑定前 ready 摘要并校验最后结算 owner；新冷 Worker消费同一响应，不再发送。真实归档 Stage58 Worker 对三段恢复 stream 延后领取，当前 Worker完成；原预算槽、请求对象、完整消息／usage、工具任务与终态重投均核对。
+
+新双转移场首次选择运行 1 失败、78 筛除（53.64 秒），失败是测试变量使用顺序（`transferred_call` 尚未赋值），无运行时执行；修正夹具后首次目标 1 失败、78 筛除（68.75 秒），归档Worker能力断言错误地预期Stage57而实际新格式要求Stage58。调整为真实的归档Stage58制品后 `-k transferred-settled-twice` **1 passed、78 deselected／98.69秒**。
+
+与相邻两个已结算强杀场、 pending摘要／阶段消费回归一并运行：`tests/test_framework_message_pending_recovery.py tests/test_framework_message_pending_reader.py tests/test_framework_message_stages.py -k 'transferred-settled or before-reserve-settled or pending_recovery_hash_versions or test_framework_message_stages' -q -rs --tb=short --basetemp=C:/qa-1132-regression` 首轮**18 passed、1 failed、80 deselected／225.46秒**。唯一失败为`transferred-settled`的一次转移场断言期待两次；独立实际链路只有一次 owner 改变。修正分场景计数后原命令重跑（basetemp `C:/qa-1132-regression2`）**19 passed、80 deselected／204.09秒**，0 skip。该回归选择器未覆盖完整pending／stage模块，其余80项不计通过；自然租约和既有settled-tools wall clock红场未执行。
+
+证据目录`C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1132/`。red.xml SHA256 `9CB93EC3538014217D2265E73B6D55CBF84DACB37B14DB42304F473C166D5A58`，target2.xml `5DD5F433C4281B320F6851FE45BCA81D2F214BB8F1D962E930C0404F4C0F03AF`，regression2.xml `96BAEF2E70AB6D221FD655A64CBA3781DA0FF7D90EDF303E45B2D09D465D6AE2`。本步是测试与契约进度更新，无生产代码变化。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1132 | 双转移强杀及Stage58旧制品领取前兼容回归、精确转移数断言 | 目标1通过；相邻回归19通过／首轮断言错误保留 | 已结算节点后再写checkpoint的窗口、summary／子图、自然租约及完整v4发布门 | 本节与测试同一提交，ID见Git历史 |

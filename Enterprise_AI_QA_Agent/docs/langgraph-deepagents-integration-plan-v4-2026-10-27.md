@@ -701,4 +701,4 @@ Worker 在 claim 前核对 runtime kind/version、operation、binding/command/st
 
 本次文档交付仅校验文档结构、链接、引用与变更范围；不运行后端／前端测试，不启动 PostgreSQL／Redis／Docker，不做依赖／schema／开关变更，不修复现有审批回归，不替完整实施目标标记完成。当前原生终态草稿及旧文档的八个既有变更保持原样，不纳入本次文档提交。
 
-Stage59 支持 ready 调用经有效预算转移后完成模型结算、但节点输出未保存时再次失租。复核 Stage57 admission 对应的绑定前 ready 记录、请求上传及连续转移，再以第 4 版材料冻结唯一 completed 响应；不重新调用供应商。Stage58 Worker 在领取前延后。见实施记录 §1130。
+Stage59 支持 ready 调用经有效预算转移后完成模型结算、但节点输出未保存时再次失租。复核 Stage57 admission 对应的绑定前 ready 记录、请求上传及完整连续转移链，再以第 4 版材料冻结唯一 completed 响应；不重新调用供应商。Stage58 Worker 在领取前延后。实际验证覆盖连续两次 owner 转移后结算，见实施记录 §1130–§1132。

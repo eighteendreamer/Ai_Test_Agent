@@ -896,7 +896,7 @@ def ordinary_followup_tool_provider(monkeypatch):
     *((transport, "unsaved") for transport in TRANSPORTS),
     *(("openai_chat_completions", mode) for mode in (
         "unsaved-old-reader", "unsaved-attached", "unattached-upload", "before-reserve", "before-reserve-repeated",
-        "before-reserve-settled", "transferred-settled",
+        "before-reserve-settled", "transferred-settled", "transferred-settled-twice",
         "reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
 ], indirect=["root_budget_provider"])
 async def test_killed_worker_unsent_model_reservation_continues_without_a_second_slot(
@@ -921,7 +921,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
     transport, (url, requests) = root_budget_provider
     unstored = mode.startswith("unsaved") or mode == "unattached-upload"
     unreserved = mode.startswith("before-reserve")
-    settled_after_recovery = mode in {"before-reserve-settled", "transferred-settled"}
+    settled_after_recovery = mode in {"before-reserve-settled", "transferred-settled", "transferred-settled-twice"}
     reserve_after_recovery = mode in {"before-reserve-repeated", "before-reserve-settled"}
     reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
     h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:unsent-model:v2"
@@ -1013,8 +1013,35 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             resumed = await h.tasks.ensure_framework_message_recovery(failed.id, native_reader=reader)
             assert resumed is not None and await h.tasks.get(failed.id) == failed
         assert await h.outbox.relay_once(queue) == 1
-        if mode in {"transferred", "unsaved-attached", "transferred-settled"} or reserve_after_recovery:
+        if mode in {"transferred", "unsaved-attached", "transferred-settled",
+                    "transferred-settled-twice"} or reserve_after_recovery:
             worker.close()
+            if mode == "transferred-settled-twice":
+                worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+                    args=(h.settings, h.prefix, h.binding, "before_model_send", "settled-model-continue",
+                        "inspect_value", True, transport, url, "unsent-model-transfer-twice"))
+                worker.start()
+                await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
+                pre_settle = await h.calls.snapshot(h.binding)
+                pre_settle_call, = [call for call in pre_settle.calls
+                    if call.intent.attempt_id == ready.intent.attempt_id]
+                assert pre_settle_call.phase == "ready" and len(pre_settle_call.reservation_transfers) == 1
+                assert len(requests) == 1 and pre_settle.reserved_calls == before.reserved_calls
+                intermediate = await h.tasks.get(resumed.id)
+                worker.terminate()
+                await asyncio.to_thread(worker.join, 10)
+                assert worker.exitcode not in {None, 0}
+                intermediate_lost = await expire(h, intermediate)
+                slot = await h.resources.get(resource_type="agent", resource_id=intermediate.resource_id)
+                if slot is not None:
+                    assert slot["attempt_id"] == intermediate.attempt_id and slot["worker_id"] == intermediate.worker_id
+                    material = {field.name: slot.get(field.name) for field in fields(ResourceLease)}
+                    material["lease_expire_at"] = datetime.fromtimestamp(slot["lease_expire_at_ms"] / 1000, timezone.utc)
+                    assert await h.resources.retire(ResourceLease(**material))
+                resumed = await h.tasks.ensure_framework_message_recovery(intermediate_lost.id, native_reader=reader)
+                assert resumed is not None
+                assert await h.outbox.relay_once(queue) == 1
+                worker.close()
             worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
                 args=(h.settings, h.prefix, h.binding,
                     "after_model_settlement" if settled_after_recovery else "before_model_send", "settled-model-continue",
@@ -1025,7 +1052,8 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             original_ids = {call.intent.attempt_id for call in before.calls if call.phase == "completed"}
             transferred_call, = [call for call in transferred.calls if call.intent.attempt_id not in original_ids]
             assert transferred_call.phase == ("completed" if settled_after_recovery else "ready")
-            assert len(transferred_call.reservation_transfers) == (0 if reserve_after_recovery else 1)
+            assert len(transferred_call.reservation_transfers) == (
+                2 if mode == "transferred-settled-twice" else 0 if reserve_after_recovery else 1)
             assert transferred_call.request is not None
             assert transferred_call.request.sha256 == transferred_call.intent.request_sha256
             if not reserve_after_recovery:
@@ -1100,20 +1128,23 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
 
             release_store = tmp_path / "previous-release"
             reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], release_store,
-                revision="0c4ac68bb" if mode == "transferred-settled" else
+                revision="0c4ac68bb" if mode in {"transferred-settled", "transferred-settled-twice"} else
                 "b1cc6d504" if settled_after_recovery else "b3bbf4eab" if reserve_after_recovery else
                 "28bea4076" if unreserved else "58db9db45" if unstored else "4497a4f99")
             source = tmp_path / "previous-source"
             manifest = restore_release(release_store, reference, source)
             assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == (
-                58 if mode == "transferred-settled" else 57 if settled_after_recovery else 56 if reserve_after_recovery else 55 if unreserved else 54 if unstored else 53)
+                58 if mode in {"transferred-settled", "transferred-settled-twice"}
+                else 57 if settled_after_recovery else 56 if reserve_after_recovery else
+                55 if unreserved else 54 if unstored else 53)
             assert manifest.environment["worker_capabilities"]["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
             h.settings.deep_agents.enabled = h.settings.deep_agents.checkpoint_enabled = True
             state_before_old, entries = database_state(h), await h.redis.xrange(queue.stream)
             old = await run_worker(h, (release_store, {"old": (source, reference, manifest)}), "old",
                 consumer="stage53-ready-reader", group=queue.group)
             assert old["processed"] == old["executions"] == 0
-            assert len(entries) == (3 if reserve_after_recovery or settled_after_recovery else 2)
+            assert len(entries) == (4 if mode == "transferred-settled-twice" else
+                3 if reserve_after_recovery or settled_after_recovery else 2)
             assert old["seen"] == 2
             assert old["message_id"] == entries[-1][0]
             assert json.loads(entries[-1][1]["payload"])["task_id"] == resumed.id
@@ -1150,7 +1181,9 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             assert saved.request == ready.request
         if not unreserved:
             assert saved.intent == ready.intent and saved.created_at == ready.created_at
-        expected_transfers = int(reserve_after_recovery and not settled_after_recovery) if unreserved else 2 if mode in {"transferred", "unsaved-attached"} else 1
+        expected_transfers = (2 if mode == "transferred-settled-twice" else
+            int(reserve_after_recovery and not settled_after_recovery) if unreserved else
+            2 if mode in {"transferred", "unsaved-attached"} else 1)
         assert saved.phase == "completed"
         if settled_after_recovery:
             assert after == transferred and saved == transferred_call
