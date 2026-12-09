@@ -41465,3 +41465,13 @@ TDD 结果：新增/调整 identity 透传契约后，`test_framework_child_exec
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1147 | `prepare_framework_approval` 透传 `framework_child_execution`；native-to-child 投影测试 | 13通过、35 skip；真实审批投影1 skip；编译与 diff 检查通过 | 真实 nested ToolJob 强杀/恢复、child reader 明确准入、summary native reader、自然租约及 A1/A2/A3/B/D/E/F 发布门 | 本节与源码/测试同一提交 |
+
+## 1148. v4 C §6.2/§10.1/§15：root pending reader 拒绝 nested domain identity（2026-12-09）
+
+承接 §1147，root `require_pending_tool_originals` 已通过 `FrameworkNativeToolTask.checkpoint_namespace == ""` 保持 root-only；本步补充真实失败样本形状：在原 settled pending ToolJob 上注入合法但非 root 的 `framework_child_execution`，入口必须拒绝，不能把 domain metadata 当作 nested recovery 准入。未新增第二套恢复门卫，复用现有 root 原生身份核对。
+
+实际验证：`tests/test_framework_message_pending_reader.py` 当前完整 fixture **5 skipped**，原因是本轮未启用真实 PG/Redis harness；因此本节只证明负例已纳入测试契约，不能报告该真实 reader 回归通过。历史 `root-only` 实现与失败证据保留。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1148 | `test_framework_message_pending_reader.py` 增加 nested domain identity 负例 | 完整 reader 5 skip；未宣称真实 PG/Redis 通过 | child reader 明确准入与 nested 强杀恢复、summary native reader、自然租约及 A1/A2/A3/B/C/D/E/F 发布门 | 本节与测试同一提交 |

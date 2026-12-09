@@ -38,7 +38,7 @@ async def test_original_settled_wait_has_exact_read_material_without_execution(o
     # not a different idealised graph or name/index-based task mapping.
     rejected = []
     for changed in ("missing_position", "wrong_task", "wrong_source", "wrong_arguments", "wrong_binding",
-                    "unknown_format", "unknown_effect", "missing_terminal_time", "missing_job", "native_error",
+                    "unknown_format", "nested_domain_identity", "unknown_effect", "missing_terminal_time", "missing_job", "native_error",
                     "native_interrupt", "nested_task", "non_tool_task", "missing_sibling_result"):
         jobs = deepcopy(read.tool_jobs)
         native = deepcopy(read.native_read)
@@ -50,6 +50,14 @@ async def test_original_settled_wait_has_exact_read_material_without_execution(o
                 "wrong_arguments": ("arguments", {"value": "foreign"}), "wrong_binding": ("binding_fingerprint", "f" * 64),
                 "unknown_format": ("format_version", "future")}[changed]
             selected.metadata["framework_native_task"][key] = value
+        elif changed == "nested_domain_identity":
+            selected.metadata["framework_child_execution"] = {
+                "checkpoint_namespace": "agent:research|tools:task",
+                "graph_task_id": "task",
+                "task_path": "tools",
+                "thread_id": h.binding.thread_id,
+                "binding_fingerprint": h.binding.fingerprint,
+            }
         elif changed == "unknown_effect":
             from src.schemas.tool_job import ToolJobStatus
             selected.status = ToolJobStatus.running
@@ -79,7 +87,7 @@ async def test_original_settled_wait_has_exact_read_material_without_execution(o
             require_pending_tool_originals(read.graph_input_asset, h.binding, native, jobs,
                 event_log=read.event_log, projected_outputs=read.projected_outputs)
         rejected.append(changed)
-    assert len(rejected) == 14
+    assert len(rejected) == 15
     assert h.pending_stages.get(h.owner.id, h.session_id) == stage
     assert await h.tasks.get(h.owner.id) == h.expired
     assert [job.model_dump(mode="json") for job in await h.jobs.list_jobs(h.session_id)] == h.pending_original_jobs
