@@ -13,6 +13,7 @@ import logging
 from typing import Literal
 
 from langgraph.channels import UntrackedValue
+from langgraph.constants import CONFIG_KEY_CHECKPOINTER
 from langgraph.types import StateSnapshot
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -44,6 +45,20 @@ class NativePendingProof(BaseModel):
 
 
 @dataclass(frozen=True)
+class NativeSubagentPendingRead:
+    root_checkpoint_id: str
+    root_task_id: str
+    checkpoint_namespace: str
+    subagent_type: str
+    checkpoint_id: str
+    checkpoint_sha256: str
+    snapshot_sha256: str
+    pending_writes_sha256: str
+    snapshot: StateSnapshot
+    execution_authority: Literal[False] = False
+
+
+@dataclass(frozen=True)
 class NativePendingRead:
     proof: NativePendingProof
     snapshot: StateSnapshot
@@ -62,6 +77,127 @@ def _snapshot_material(snapshot):
         tasks.append(value)
     material["tasks"] = tasks
     return material
+
+
+async def collect_native_subagent_pending(agent, saver, root_config, root_pending):
+    """Read an interrupted dynamic task child through its frozen child schema."""
+    source = _require_native_subagent_root(saver, root_config, agent, root_pending)
+    namespace, subagent_type, child_graph = _native_subagent_position(agent, root_pending)
+    child_config = {"configurable": {"thread_id": source.binding.thread_id,
+        "checkpoint_ns": namespace, CONFIG_KEY_CHECKPOINTER: saver}}
+    snapshot = await child_graph.aget_state(child_config, subgraphs=True)
+    original = await saver.aget_tuple(snapshot.config)
+    read = _native_subagent_pending_material(root_pending, saver, namespace, subagent_type, snapshot, original)
+    logger.info("framework_native_subagent_pending_read", extra={
+        "binding_id": source.binding.binding_id, "task_id": source.task_id,
+        "root_checkpoint_id": read.root_checkpoint_id, "child_checkpoint_id": read.checkpoint_id,
+        "checkpoint_namespace": read.checkpoint_namespace, "subagent_type": read.subagent_type,
+        "child_task_count": len(read.snapshot.tasks)})
+    return read
+
+
+def _native_subagent_pending_material(root_pending, saver, namespace, subagent_type, snapshot, original):
+    source = saver.runtime_source
+    exact = (snapshot.config or {}).get("configurable", {})
+    _require(exact.get("thread_id") == source.binding.thread_id
+        and exact.get("checkpoint_ns") == namespace and exact.get("checkpoint_id"),
+        "Native child snapshot differs from its dynamic task namespace")
+    _require(original is not None and original.checkpoint.get("id") == exact["checkpoint_id"]
+        and original.config.get("configurable", {}).get("checkpoint_id") == exact["checkpoint_id"],
+        "Native child pending has no matching original checkpoint")
+    _require(snapshot.next and snapshot.tasks,
+        "Native child checkpoint is not pending")
+    return NativeSubagentPendingRead(root_checkpoint_id=root_pending.proof.checkpoint_id,
+        root_task_id=root_pending.snapshot.tasks[0].id, checkpoint_namespace=namespace,
+        subagent_type=subagent_type, checkpoint_id=exact["checkpoint_id"],
+        checkpoint_sha256=_native_hash(saver.serde, original.checkpoint),
+        snapshot_sha256=_native_hash(saver.serde, _snapshot_material(snapshot)),
+        pending_writes_sha256=_native_hash(saver.serde, original.pending_writes),
+        snapshot=deepcopy(snapshot))
+
+
+def _require_native_subagent_root(saver, root_config, agent, root_pending):
+    source = getattr(saver, "runtime_source", None)
+    _require(source is not None, "Native subagent inspection requires a bound saver")
+    configurable = (root_config or {}).get("configurable", {})
+    _require(configurable.get("thread_id") == source.binding.thread_id
+        and not configurable.get("checkpoint_ns"),
+        "Native subagent inspection requires its bound root thread")
+    _require(root_pending.proof.checkpoint_namespace == ""
+        and root_pending.snapshot.config.get("configurable", {}).get("checkpoint_id")
+        == root_pending.proof.checkpoint_id,
+        "Native subagent inspection has no exact root pending proof")
+    return source
+
+
+def _native_subagent_position(agent, root_pending):
+    from langchain_core.messages import AIMessage
+
+    root = root_pending.snapshot
+    _require(len(root.tasks) == 1 and root.tasks[0].name == "tools"
+        and root.tasks[0].error is None,
+        "Native subagent inspection requires one unresolved root task-tool call")
+    parent_task = root.tasks[0]
+    messages = root.values.get("messages", [])
+    source_message = next((item for item in reversed(messages) if isinstance(item, AIMessage)), None)
+    _require(source_message is not None and source_message.id and not source_message.invalid_tool_calls
+        and len(source_message.tool_calls) == 1,
+        "Unresolved root task has no unique original model tool call")
+    call, = source_message.tool_calls
+    _require(call.get("name") == "task" and call.get("id")
+        and isinstance(call.get("args"), dict),
+        "Unresolved root task does not match a Deep Agents task call")
+    subagent_type = call["args"].get("subagent_type")
+    _require(isinstance(subagent_type, str) and subagent_type,
+        "Unresolved task call has no declared subagent type")
+    schema_factory = getattr(agent, "native_subagent_schema", None)
+    _require(callable(schema_factory), "Frozen native schema has no dynamic subagent selector")
+    namespace = f"tools:{parent_task.id}"
+    return namespace, subagent_type, schema_factory(subagent_type)
+
+
+def read_native_subagent_pending_original(cur, settings, source, root_proof, expected, preparation):
+    """Recheck the dynamic child head with the same frozen schema and transaction."""
+    from src.application.runtime.framework_native_schema import native_source_graph
+
+    try:
+        proof = NativePendingProof.model_validate(root_proof.model_dump(mode="json")
+            if isinstance(root_proof, NativePendingProof) else root_proof)
+        _require(proof.binding_fingerprint == source.binding.fingerprint
+            and proof.thread_id == source.binding.thread_id and proof.checkpoint_namespace == "",
+            "Original native subagent proof differs from its bound root")
+        config = {"configurable": {"thread_id": source.binding.thread_id,
+            "checkpoint_id": proof.checkpoint_id}}
+        with native_source_graph(cur, settings, source, preparation) as (graph, reader):
+            root_snapshot = graph.get_state(_pending_config(reader, config), subgraphs=True)
+            root_tuple = reader.get_tuple(root_snapshot.config)
+            root_read = _pending_read(graph, reader, config, root_snapshot, root_tuple)
+            _require(root_read.proof == proof,
+                "Original native root pending changed before child recheck")
+            namespace, subagent_type, child_graph = _native_subagent_position(graph, root_read)
+            child_config = {"configurable": {"thread_id": source.binding.thread_id,
+                "checkpoint_ns": namespace}}
+            child_snapshot = child_graph.get_state({
+                "configurable": {**child_config["configurable"],
+                    CONFIG_KEY_CHECKPOINTER: reader}}, subgraphs=True)
+            child_tuple = reader.get_tuple(child_snapshot.config)
+            current = _native_subagent_pending_material(
+                root_read, reader, namespace, subagent_type, child_snapshot, child_tuple)
+            _require(current == expected,
+                "Original native child head, tasks or writes changed before recheck")
+    except (FrameworkMessageStageRecoveryRequired, ValueError) as exc:
+        logger.warning("framework_native_subagent_pending_original_rejected", extra={
+            "binding_id": source.binding.binding_id, "task_id": source.task_id,
+            "error_type": type(exc).__name__})
+        if isinstance(exc, ValueError):
+            raise FrameworkMessageStageRecoveryRequired(
+                "Original native subagent proof or schema is unsupported") from exc
+        raise
+    logger.info("framework_native_subagent_pending_original_read", extra={
+        "binding_id": source.binding.binding_id, "task_id": source.task_id,
+        "root_checkpoint_id": proof.checkpoint_id, "child_checkpoint_id": expected.checkpoint_id,
+        "checkpoint_namespace": expected.checkpoint_namespace})
+    return current
 
 
 def _pending_config(saver, config):

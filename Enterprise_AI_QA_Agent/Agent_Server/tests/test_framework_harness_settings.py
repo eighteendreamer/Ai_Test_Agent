@@ -244,6 +244,22 @@ def test_native_subagent_schema_rebuilds_only_the_frozen_child_topology():
         adapter.native_subagent_schema(original, source=source, subagent_type="foreign-agent")
 
 
+def test_native_root_schema_exposes_only_its_frozen_child_schema_factory():
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    original = parse_graph_input_asset(rehash(original_asset(cognitive=True)))
+    source = RuntimeCheckpointSource(binding=original.runtime_preparation.identity.binding, owner_epoch=1,
+        task_id="task", attempt_id="attempt", worker_id="worker")
+    graph = DeepAgentRuntimeAdapter(model_resolver=None).native_schema(
+        original, source=source, saver=None)
+    child_factory = getattr(graph, "native_subagent_schema", None)
+
+    assert callable(child_factory), "The pending reader needs the original dynamic-child schema selector"
+    child = child_factory("code-review-researcher")
+    assert "model" in child.get_graph().nodes and "tools" in child.get_graph().nodes
+
+
 def test_native_schema_rebuilds_the_original_framework_pause_topology():
     from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
     from src.runtime.framework_message_stages import validate_message_stage

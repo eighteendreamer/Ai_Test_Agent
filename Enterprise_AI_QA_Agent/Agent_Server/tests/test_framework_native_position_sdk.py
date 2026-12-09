@@ -193,7 +193,7 @@ async def test_deepagents_task_subagent_persists_child_tooljob_native_identity(c
 
 
 @pytest.mark.asyncio
-async def test_interrupted_task_stores_child_state_in_dynamic_namespace():
+async def test_interrupted_task_stores_child_state_in_dynamic_namespace(monkeypatch):
     from deepagents import create_deep_agent
     from deepagents.backends import StateBackend
     from deepagents.middleware import SubAgentMiddleware
@@ -201,6 +201,10 @@ async def test_interrupted_task_stores_child_state_in_dynamic_namespace():
     from langchain_core.tools import tool
     from langgraph.constants import CONFIG_KEY_CHECKPOINTER
     from langgraph.types import interrupt
+    from src.application.deep_agents.native_pending import (
+        collect_native_pending, collect_native_subagent_pending,
+    )
+    from tests.test_runtime_binding_persistence import make_binding
 
     @tool
     def wait_for_review(value: str) -> str:
@@ -245,6 +249,129 @@ async def test_interrupted_task_stores_child_state_in_dynamic_namespace():
     assert child_snapshot.tasks and child_snapshot.tasks[0].interrupts
     assert child_snapshot.config["configurable"]["checkpoint_ns"] == child_namespace
     assert child_snapshot.values["messages"][-1].id == "child-pending-source"
+    binding = make_binding("nested-interrupt-native-state", "nested-interrupt-turn")
+    binding = binding.model_copy(update={"thread_id": config["configurable"]["thread_id"]})
+
+    class BoundMemoryReader:
+        runtime_source = SimpleNamespace(binding=binding, task_id="original-task")
+
+        def __getattr__(self, name):
+            return getattr(saver, name)
+
+    reader = BoundMemoryReader()
+    agent.native_subagent_schema = lambda selected: (
+        create_sub_agent(child_spec) if selected == child_spec["name"] else pytest.fail(
+            "pending root selected a different frozen child"))
+    root_pending = await collect_native_pending(agent, reader, config)
+    child_pending = await collect_native_subagent_pending(agent, reader, config, root_pending)
+    assert await collect_native_subagent_pending(agent, reader, config, root_pending) == child_pending
+    assert child_pending.root_checkpoint_id == root_pending.proof.checkpoint_id
+    assert child_pending.root_task_id == parent_task.id
+    assert child_pending.checkpoint_namespace == child_namespace
+    assert child_pending.subagent_type == child_spec["name"]
+    assert child_pending.checkpoint_id == child_snapshot.config["configurable"]["checkpoint_id"]
+    assert child_pending.snapshot == child_snapshot and child_pending.snapshot_sha256
+    assert child_pending.checkpoint_sha256 and child_pending.pending_writes_sha256
+    assert child_pending.execution_authority is False
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="bound root thread"):
+        await collect_native_subagent_pending(agent, reader,
+            {"configurable": {"thread_id": "foreign-thread"}}, root_pending)
+
+    from contextlib import contextmanager
+    from src.application.deep_agents import native_pending as pending_module
+
+    @contextmanager
+    def original_source_graph(_cur, _settings, _source, _preparation):
+        yield agent, reader
+
+    with monkeypatch.context() as patch:
+        patch.setattr("src.application.runtime.framework_native_schema.native_source_graph",
+            original_source_graph)
+        checked = pending_module.read_native_subagent_pending_original(
+            object(), object(), reader.runtime_source, root_pending.proof, child_pending, object())
+    assert checked == child_pending
+
+
+@pytest.mark.asyncio
+async def test_source_reader_rechecks_interrupted_task_child_with_postgres(checkpoint_harness, tmp_path):
+    from deepagents import create_deep_agent
+    from deepagents.backends import StateBackend
+    from deepagents.middleware import SubAgentMiddleware
+    from langchain_core.tools import tool
+    from langgraph.types import interrupt
+    from src.application.deep_agents.native_pending import (
+        collect_native_pending, collect_native_subagent_pending, read_native_subagent_pending_original,
+    )
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
+    from src.schemas.framework_graph_input import parse_graph_input_asset
+    from src.schemas.framework_harness_settings import FrameworkHarnessSettings, HARNESS_SETTINGS_KEY
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+    from tests.test_framework_approval_graph_input import rehash
+    from tests.test_framework_checkpoint_fencing import start
+    from tests.test_framework_graph_input_asset import prepared_graph_input
+
+    h = checkpoint_harness
+    @tool
+    def wait_for_review(value: str) -> str:
+        """Pause the child graph with its original tool input."""
+        return interrupt({"review_value": value})
+
+    parent_model = PositionModel(responses=[AIMessage(id="pg-parent-source", content="", tool_calls=[{
+        "name": "task", "args": {"description": "Inspect the fixed value",
+            "subagent_type": "code-review-researcher"}, "id": "pg-parent-call"}])])
+    child_model = PositionModel(responses=[AIMessage(id="pg-child-source", content="", tool_calls=[{
+        "name": "wait_for_review", "args": {"value": "pg-child"}, "id": "pg-child-call"}])])
+    context = {"project_root": str(tmp_path)}
+    settings = FrameworkHarnessSettings(pilot_stage="DA-E4", read_only_filesystem_enabled=True,
+        read_only_max_file_size_mb=10, read_only_max_output_chars=120000, cognitive_planning_enabled=False,
+        cognitive_subagents_enabled=True, max_subagent_calls_per_turn=1,
+        subagent_model_call_limit=6, subagent_tool_call_limit=12)
+    raw = prepared_graph_input(h.binding, h.owner.trace_id).model_dump(mode="json")
+    raw["context"].update(context)
+    raw["context"][HARNESS_SETTINGS_KEY] = settings.model_dump(mode="json")
+    raw["runtime_preparation"]["initial_state"]["context_bundle"].update(context)
+    raw["runtime_preparation"]["initial_state"]["context_bundle"][HARNESS_SETTINGS_KEY] = settings.model_dump(mode="json")
+    raw["feature_flags"].update(harness_settings_version=1, read_only_filesystem=True,
+        cognitive_planning=False, cognitive_subagents=True, governed_tools=True)
+    preparation = parse_graph_input_asset(rehash(raw))
+    source = RuntimeCheckpointSource.model_validate(h.owner.runtime_owner.model_dump(exclude={"owner_token"}))
+    adapter = DeepAgentRuntimeAdapter(model_resolver=None)
+    options, cleanup = adapter._configure_harness(parent_model, read_only_filesystem_enabled=True,
+        read_only_max_file_size_mb=10, context=context, cognitive_subagents_enabled=True)
+    options["subagents"] = [{
+        "name": "code-review-researcher", "description": "Inspect the fixed value",
+        "system_prompt": "Call wait_for_review once.", "model": child_model, "tools": [wait_for_review],
+    }]
+
+    await start(h)
+    try:
+        async with h.provider.open(owner=h.owner.runtime_owner) as writer:
+            agent = create_deep_agent(model=parent_model, tools=[], checkpointer=writer,
+                middleware=[SubAgentMiddleware(backend=options["backend"], subagents=options["subagents"])])
+            with framework_owner_scope(h.owner.runtime_owner):
+                await agent.ainvoke({"messages": [("user", "delegate")]},
+                    {"configurable": {"thread_id": h.binding.thread_id}}, durability="sync")
+        async with h.provider.open(source=source) as reader:
+            graph = adapter.native_schema(preparation, source=source, saver=reader)
+            root_config = {"configurable": {"thread_id": h.binding.thread_id}}
+            root_pending = await collect_native_pending(graph, reader, root_config)
+            child_pending = await collect_native_subagent_pending(graph, reader, root_config, root_pending)
+            assert child_pending.subagent_type == "code-review-researcher"
+            assert child_pending.snapshot.values["messages"][-1].id == "pg-child-source"
+            assert child_pending.execution_authority is False
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            configure_runtime_owner_transaction(cur, h.settings)
+            checked = read_native_subagent_pending_original(
+                cur, h.settings, source, root_pending.proof, child_pending, preparation)
+        assert checked == child_pending
+    finally:
+        if cleanup is not None:
+            cleanup()
 
 
 def config_for_binding(binding):

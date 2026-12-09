@@ -175,9 +175,13 @@ class DeepAgentRuntimeAdapter:
         # Use the same official graph builder, not a projection of channel
         # names or a second Delta/reducer implementation. Model methods fail
         # closed and the source-only saver rejects every write.
-        return create_deep_agent(model=model, tools=[], system_prompt=original.system_prompt,
+        graph = create_deep_agent(model=model, tools=[], system_prompt=original.system_prompt,
             checkpointer=saver, interrupt_on=interrupt_on or None,
             **_structured_output_options(flags.get("structured_output_version")), **options)
+        if flags["cognitive_subagents"]:
+            graph.native_subagent_schema = lambda subagent_type: self.native_subagent_schema(
+                original, source=source, subagent_type=subagent_type)
+        return graph
 
     def native_subagent_schema(self, graph_input, *, source, subagent_type):
         """Rebuild a declared child graph for source-only native checkpoint reads."""

@@ -41605,3 +41605,15 @@ TDD/验证：首个 SDK 样本错误假设 child snapshot 会嵌在 root `task.s
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1158 | `DeepAgentRuntimeAdapter.native_subagent_schema`、共享 frozen harness builder；固定 SDK dynamic namespace 对照测试 | root 查询真实失败后改用原 spec 子图读取通过；schema 契约27通过、8 skip；隔离PG19 source-only矩阵5通过；编译/diff通过 | 将 root pending ToolJob 精确绑定动态 child schema/namespace，读取及事务复核 child pending model/tool 原件，完成真实 OS 强杀恢复与不重发、不重放；C nested end-to-end 和 A1/A2/A3/B/D/E/F其余验收继续开放 | 本节与代码/测试同一提交 |
+
+## 1159. v4 C §6.2/§10.1/§15：动态 task child pending 的只读采集与事务复核（2026-12-09）
+
+承接 §1158 的冻结 `native_subagent_schema` 入口，本步在 `native_pending.py` 增加 child pending 只读事实：要求 root proof 精确绑定当前 thread/head；root pending 必须是唯一 `task` 工具的 unresolved `tools` task；按原始 AI tool call 的 `subagent_type` 调用 root schema 附带的冻结 child selector；namespace 从原 root task ID 组合为 `tools:<task-id>`，并通过固定 SDK 子图 schema 与同一 bound saver 读取 child checkpoint。读取材料同时冻结 root checkpoint ID、root task ID、child namespace/type/checkpoint ID、SDK `StateSnapshot` 的完整 hash、checkpoint hash 和 pending writes hash；该对象标记 `execution_authority=False`。async 初读和事务内复核共用同一个 child material validator，事务路径先重新读取并核对 root proof，再按冻结 schema重新读取 child head 并要求材料逐字段相等。
+
+TDD 与查证：§1158 已保留固定 SDK 反例——root 图直接读动态 child namespace 报 `Subgraph tools not found`，以同一 `create_sub_agent` schema 查询则能读 child snapshot。新增 root schema child selector 契约时，旧 builder 实际 **1 failed**（没有 `native_subagent_schema`），接线后通过。内存 SDK 样本覆盖 root/child 绑定、原 checkpoint/hash 稳定及 foreign thread 拒绝。另在 `bigdata-major` 内独立临时 PG19／现有 Redis DB12 上，真实 child interrupt 经 source-only reader 读取，并通过同一 PostgreSQL transaction 重读 root 与 child pending 原件，**1 passed、0 skip**。首轮真实命令只因测试导入路径拼错而失败，纠正路径后通过；不属于产品逻辑失败。扩展跨层命令 `tests/test_framework_native_position_sdk.py tests/test_framework_native_pending.py` **10 passed、0 skip**；纯模块组 `test_framework_native_position_sdk.py test_framework_native_pending.py test_framework_harness_settings.py` **34 passed、11 skipped**（这些 skip 是未启用 PG/Redis 的既有 fixture）。收尾三项纯契约 **3 passed**；`compileall` 与 `git diff --check` 通过。JUnit `.codex-logs/c1159-child-pending-live-regression.xml` SHA256 `CDA570579C32158134B409A0D57E566D2238B5956C907A28E39800C0B5D76164`。临时 PG 已停止并清除本轮 UUID 目录，共享 PG19 仅 `main:5432 online`；没有拉镜像、重启或改共享库。
+
+范围边界：child 读者当前为独立只读原件采集及事务复核，尚未纳入 `FrameworkMessagePendingRead`／pending recovery digest，也未和模型 ledger、父 task ToolJob、业务副作用及必需子代理事件建立完整可准入证明。因此它不能为 `read_pending_message`、Worker continuation 或重放授权；真实 OS 强杀续接、不重发模型／工具与不重放效果仍未实现/验收，不能将本步描述为 C nested recovery 完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1159 | `collect_native_subagent_pending`、`read_native_subagent_pending_original`、冻结 child schema selector、原生位置与 child hashes；`test_framework_native_position_sdk.py` | 旧 root selector契约1失败；真实 SDK 只读样本通过；隔离PG19事务内 root＋child 原件复核1通过；扩展 live 10通过0 skip；纯组34通过11 skip；编译/diff通过 | 将 child read 与 message pending reader/digest 统一绑定；校验 parent model ledger、ToolJob与子代理事件；真实 OS 强杀 continuation及不重发、不重放；A1/A2/A3/B/D/E/F、H07与跨主机/发布门仍开放 | 本节与代码/测试同一提交 |
