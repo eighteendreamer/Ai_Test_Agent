@@ -41263,3 +41263,15 @@ TDD 留证：`-k transferred-settled` 首次 1 失败、77 筛除（67.44秒）�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1132 | 双转移强杀及Stage58旧制品领取前兼容回归、精确转移数断言 | 目标1通过；相邻回归19通过／首轮断言错误保留 | 已结算节点后再写checkpoint的窗口、summary／子图、自然租约及完整v4发布门 | 本节与测试同一提交，ID见Git历史 |
+
+## 1132. v4 C §6.2/§10.1：连续两次预算 owner 转移后结算原响应（2026-12-09）
+
+承接 Stage59 生产实现 `3eb1d0210`。扩展真实故障链：原 Worker 保存ready预留后失租；第一个冷接管 Worker将同一attempt转移给自身并在发送前再次强杀；第二个冷Worker再沿已有位置完成第二次转移、唯一发送并结算，在节点结果尚未写入checkpoint前再次强杀；第三个冷Worker消费原响应。request object、attempt、预算槽、完整原消息／usage、Job和终态幂等均保留。归档Stage58 Worker对该多后继stream读取且零领取／零执行，当前Worker完成。
+
+TDD：扩展selector `transferred-settled-twice` 首轮 **1 failed、78 deselected／53.64秒**，首因是新增fixture引用尚未建立的局部变量；修复后仍 **1 failed、78 deselected／68.75秒**，精确发现归档读者stage capability期望值误设为57、真实制品为Stage58。修正fixture身份／投递数量后，目标`--basetemp=C:/qa-1132-target2` **1 passed、78 deselected／98.69秒**。与之前单次转移及无转移的已结算场、阶段契约相邻回归合并后首轮 **18 passed、1 failed、80 deselected／225.46秒**，唯一失败是单次转移场的expected transfer count被本双转移扩展误设为2；实际ledger显示其独立路径只发生一次所有权改变。按分支确认各场预期后，原矩阵`--basetemp=C:/qa-1132-regression2` **19 passed、80 deselected／204.09秒**。未运行自然租约及全套发布验收；80项筛除不计通过。
+
+证据在`C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1132/`。red.xml SHA256 `9CB93EC3538014217D2265E73B6D55CBF84DACB37B14DB42304F473C166D5A58`；target2.xml `5DD5F433C4281B320F6851FE45BCA81D2F214BB8F1D962E930C0404F4C0F03AF`；regression2.xml `96BAEF2E70AB6D221FD655A64CBA3781DA0FF7D90EDF303E45B2D09D465D6AE2`。本节只新增测试、plan和进度映射，生产实现保持在`3eb1d0210`。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1132 | 双次转移完成后强杀恢复矩阵、Stage58兼容与投递断言 | 目标1通过；相邻矩阵19通过，首次计数断言失败保留 | 已结算模型后新的checkpoint写入窗口、summary／子图、自然租约、其余A/B/D/E/F与完整发布门 | 本节、测试与plan同步同一提交 |
