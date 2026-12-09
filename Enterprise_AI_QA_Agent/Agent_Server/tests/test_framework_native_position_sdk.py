@@ -535,9 +535,10 @@ async def test_subagent_model_ledger_position_maps_to_postgres_child_writes(harn
                     assert child_call.intent.checkpoint_namespace is not None
                     model_task_id = child_call.intent.checkpoint_namespace.rsplit("|model:", 1)[-1]
                     assert child_call.intent.checkpoint_namespace == f"{child_namespace}|model:{model_task_id}"
-                    assert graph_model_checkpoint_namespace(
+                    model_node_namespace = graph_model_checkpoint_namespace(
                         checkpoint_namespace=child_call.intent.checkpoint_namespace,
-                        task_id=model_task_id) == child_namespace
+                        task_id=model_task_id)
+                    assert model_node_namespace == child_namespace
                     selected_child_call = require_settled_pending_subagent_model_call(
                         h.binding,
                         SimpleNamespace(task_id=h.owner.runtime_owner.task_id,
@@ -551,16 +552,27 @@ async def test_subagent_model_ledger_position_maps_to_postgres_child_writes(harn
                         if item.observation_id == child_call.settled_response_id]
                     response_payload = await h.evidence.read_response(
                         h.binding, child_call.intent, settled_response.response)
-                    response_messages = messages_from_dict(response_payload["data"]["messages"])
-                    native_messages = [item for item in child_snapshot.values["messages"]
-                        if isinstance(item, AIMessage)]
-                    assert response_messages == [native_messages[-1]]
+                    assert response_payload["kind"] == "langchain_messages"
                     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
-                        cur.execute(f"SELECT checkpoint_ns FROM {h.settings.deep_agents.checkpoint_schema}.checkpoint_writes "
-                            "WHERE thread_id=%s AND task_id=%s", (h.binding.thread_id, model_task_id))
+                        cur.execute(f"SELECT checkpoint_ns,checkpoint_id,type,blob FROM "
+                            f"{h.settings.deep_agents.checkpoint_schema}.checkpoint_writes "
+                            "WHERE thread_id=%s AND task_id=%s AND channel='messages'",
+                            (h.binding.thread_id, model_task_id))
                         writes = cur.fetchall()
                     assert writes and {row["checkpoint_ns"] for row in writes} == {
                         h.binding.checkpoint_namespace + "|" + child_namespace}
+                    write_messages = []
+                    for row in writes:
+                        checkpoint = await saver.aget_tuple({"configurable": {
+                            "thread_id": h.binding.thread_id,
+                            "checkpoint_ns": model_node_namespace,
+                            "checkpoint_id": row["checkpoint_id"]}})
+                        assert checkpoint is not None
+                        value = saver.serde.loads_typed((row["type"], bytes(row["blob"])))
+                        write_messages.extend(value if isinstance(value, list) else [value])
+                    native_messages = [message for message in write_messages if isinstance(message, AIMessage)]
+                    assert len(native_messages) == 1
+                    assert native_messages == messages_from_dict(response_payload["data"]["messages"])
                     assert len(requests) == 2
                     assert len(snapshot.calls) == 2 and all(item.phase == "completed" for item in snapshot.calls)
             finally:

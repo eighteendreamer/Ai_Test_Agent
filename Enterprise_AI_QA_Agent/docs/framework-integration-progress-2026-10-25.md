@@ -41667,3 +41667,15 @@ TDD：首轮纯账本测试未建 root branch 事实，官方账本拒绝 child 
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1163 | `require_settled_pending_subagent_model_call` 唯一精确位置选择；root identity 伪装负例；真实 child ledger/checkpoint 交叉样本 | root lineage/测试 logical 首轮失败并按契约修正；真实 child 样本通过；合并2通过1 skip（P0 skip需RustFS）；编译/diff待本提交前确认 | 将 selector、原响应读回与 NativeSubagentPendingRead 原件并入统一 source reader和事务复核；digest/admission、OS强杀续接、不重发/不重放以及全部其余阶段仍开放 | 本节与代码/测试同一提交 |
+
+## 1164. v4 C §6.2/§10.1/§15：settled child response 与官方 messages writes 原件比较
+
+沿 §1163 已筛出的唯一 settled child model call，扩展固定本地 provider mock 的真实 Deep Agents 子代理样本：由 `FrameworkModelEvidence.read_response` 按 ledger observation 原始 object 引用读出 LangChain message envelope；再从官方 `checkpoint_writes` 读取同一 model task ID 的 `messages` 写入，验证其 namespace 是 binding prefix 加 child graph namespace，且 `JsonPlusSerializer.loads_typed` 解码后的 AIMessage 与原 settled response message 完整相等。测试同时确认 child checkpoint 已因下游工具 interrupt 推进；因此目前这是执行完成后的三方原件核对，不是 model node settle/checkpoint-write 空窗强杀模拟。
+
+TDD/验证：首轮 live 样本发现测试接线 indentation error（pytest collection 阶段失败），修正后再运行，当前隔离 PostgreSQL 19＋现有 Redis 下 **1 passed、0 skip**。使用 `bigdata-major` 内既有 PG19 二进制、唯一临时 `/tmp/aiqa-v4-step1155-*` data directory、随机测试 DB 与 loopback bridge；结束后已停止并清理该精确目录，共享 PG19 仍 `main:5432 online`，未拉镜像、未改共享配置或调用供应商。JUnit `.codex-logs/c1164-child-response-write-originals.xml` SHA256 `E1165F93FF31A8557C25EAAAB7B3064F991E3BD79C05D37D8F7514E0A4334041`。
+
+本步只证明已结算 child response 与持久 `messages` write 的内容相等；`checkpoint_writes` task ID/namespace 与 response 对照尚未在 source-only 同一 PostgreSQL admission transaction 内复核，也未覆盖 settling→checkpoint write 间的独立 Worker 强杀、ready reservation continuation、模型不重发或工具副作用不重放。根 summary P0 对照在同一回归组因 RustFS fixture 缺失 skip，沿用 §1155 历史 evidence 不宣称本轮重新通过。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1164 | `test_subagent_model_ledger_position_maps_to_postgres_child_writes` 增加 settled response object 与 child model task `checkpoint_writes.messages` 原件比较 | 首次 collection indentation error保留；修复后隔离PG19/Redis实测1通过0 skip；JUnit SHA256见上 | 把 child ledger、response object、model-task writes、root/child pending snapshot 合并到同一 source-reader transaction/proof；真实强杀续接与不重发/不重放及全系统其他阶段仍开放 | 本节与测试同一提交 |
