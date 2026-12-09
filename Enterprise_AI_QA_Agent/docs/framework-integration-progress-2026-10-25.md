@@ -41749,3 +41749,19 @@ TDD：先从真实固定 SDK interrupt 图扩展测试，要求 `validate_native
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§11 | §1169 | `validate_native_subagent_callback_position`：对照 paused lifecycle、原 parent tool call、root task path、动态 child namespace 与共享 interrupt ID；固定 SDK 正例和七类漂移负例 | 固定SDK/InMemorySaver对照与原native pending动态namespace测试6通过3 skip；数据库持久化未运行 | 持久事件读取、统一pending read/digest/admission、child强杀续接/不重发/不重放与A1/A2/A3/B/C/D/E/F剩余目标 | 本节与代码/测试同一提交 |
+
+## 1170. v4 C §6.2/§10.1：同事务重读 root/child proof 与 paused ACK event prefix
+
+新增只读 `FrameworkPausedSubagentOriginalRead` 及 `read_paused_subagent_pending_original`。调用方提供早先读取的 root pending、child pending 和冻结 GraphInput；函数在调用者已有 PostgreSQL cursor 上先调用既有 `read_native_subagent_pending_original`，重读并比较 root/child checkpoint、task 与 pending writes；随后用同一 cursor 调用 `read_checkpoint_event_prefix`，经 ACK event references 从 event store 读取原事件行，并通过固定 `project_deep_agent_checkpoint_callback_facts` 提取已投影 callback。仅筛选精确 child namespace 的生命周期 pair，交给 §1169 原生 task/interrupt 对照器；在事件行读取和投影之后，再同事务重读 root/child 原件并要求 child proof 完全相等，避免先前 checkpoint 读取与随后 ACK event 读取期间发生 head 漂移。返回值摘要绑定 binding/source、root proof、child checkpoint/snapshot/pending-write hashes、完整 checkpoint event prefix、event row references、event log hash 与 verified callback originals，`execution_authority=False`。缺少 paused/start、callback 不在原 checkpoint ACK prefix、身份漂移或 checkpoint/event 原件变化都会拒绝；不补事件、不写状态。
+
+依据来源 → 采用方式：现有 `read_checkpoint_event_prefix` 已在单一 caller cursor 中验证 producer、原 checkpoint、ACK event row hash、序列与 invocation boundary；现有 `read_native_subagent_pending_original` 已在同一 cursor 复核动态 child → 新 reader 顺序复用这两个既有验证端口，再把 verified event prefix 接到同一个 root/child 原件 compare，不新增 event storage 或恢复调度层。
+
+TDD/限制：实际固定 SDK + InMemorySaver interrupt 状态作为 root/child 对照样本；reader composition 测试将 source-transaction 的两个既有端口及 callback projector 替身化，验证已检查的 paused pair、事件引用和摘要被组合返回，并验证 projector 缺失 callback 及第二次 native recheck 发现 child checkpoint 漂移时拒绝。为确认负例能抓到缺陷，临时绕过原生 task-position validator 后运行同一测试，得到 `DID NOT RAISE FrameworkMessageStageRecoveryRequired`；恢复 validator 后定向样本 **1 passed**。两次首轮失败属于测试构造：`RuntimeCheckpointSource` 拒绝 thread_id 与 turn_id 不同的伪造 binding；修为合法 binding 后，missing callback 负例错误匹配了通用身份错误文本，按真实 `FrameworkMessageStageRecoveryRequired` 原因修正断言后通过。该测试不冒充真实数据库 event prefix。
+
+验证：`E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_native_position_sdk.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py -q --tb=short`：**176 passed、9 skipped**。9 skip 包括需真实 PostgreSQL/Redis 的夹具，本轮未运行 source-reader PG transaction、Durable event row 或真实 `FrameworkMessageRecovery.ensure` admission。`compileall` 与限定 `git diff --check` 待提交前执行。
+
+这一步仍未将 `FrameworkPausedSubagentOriginalRead` 接入 `read_pending_message` 返回契约、`pending_recovery_sha256` 或 stage recovery link；没有创建 successor、claim 或恢复图。下一子步必须沿现有 admission 事务纳入该类型及 child-specific digest 版本，并对现有/legacy stage 读者做 claim 前兼容；随后在隔离 PG19/Redis 及独立 Worker 做真实 paused prefix、冷启动续接、模型不重发和副作用不重放。A1/A2/A3/B/C/D/E/F 全量与 P0 当前矩阵仍未因此关闭。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§11 | §1170 | `read_paused_subagent_pending_original` 同 cursor 重核 root/child proof 与 checkpoint ACK event row，并生成非执行性原件摘要 | 三模块176通过9 skip；事务组合单测使用 source/event reader 替身，PG真实事务未跑；编译/diff待提交前验证 | 接入主 pending reader/digest/admission与兼容能力门；隔离PG/Redis持久化及冷Worker child恢复、不重发/不重放；完整v4继续active | 本节与代码/测试同一提交 |

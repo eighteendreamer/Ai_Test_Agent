@@ -407,6 +407,10 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
         collect_native_pending, collect_native_subagent_pending, validate_native_subagent_callback_position,
     )
     from src.application.deep_agents.runtime_adapter import DEEP_AGENT_RUN_NAME, _invoke_with_subagent_events
+    from src.runtime.framework_message_pending_reader import read_paused_subagent_pending_original
+    from src.schemas.framework_approval import approval_value_hash
+    from src.runtime.framework_event_completion import RuntimeCheckpointEventPrefix, RuntimeEventReference
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
     from tests.test_runtime_binding_persistence import make_binding
 
     @tool
@@ -439,8 +443,7 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
     assert snapshot.tasks[0].interrupts
     assert [item["type"] for item in events] == ["started", "paused"], events
     assert events[0]["run_id"] == events[1]["run_id"]
-    binding = make_binding("callback-paused-child-thread", "callback-paused-child-turn").model_copy(
-        update={"thread_id": config["configurable"]["thread_id"]})
+    binding = make_binding("callback-paused-child-thread", config["configurable"]["thread_id"])
 
     class BoundMemoryReader:
         runtime_source = SimpleNamespace(binding=binding, task_id="original-task")
@@ -457,7 +460,84 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
     checked_events = validate_native_subagent_callback_position(binding, root_pending, child_pending, events)
     assert checked_events == tuple(events)
 
+    source = RuntimeCheckpointSource(binding=binding, owner_epoch=1, task_id="original-task",
+        attempt_id="original-attempt", worker_id="original-worker")
     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+    initial_event = {"id": "initial", "timestamp": "2026-12-09T00:00:00+00:00",
+        "type": "runtime.turn_started", "payload": {"turn_id": binding.turn_id, "step": 1}}
+    callback_log = [
+        {"id": f"callback-{index}", "timestamp": f"2026-12-09T00:00:0{index}+00:00",
+            "type": "graph.subagent_" + item["type"],
+            "payload": {"turn_id": binding.turn_id, "step": index + 2, "subagent_event": item}}
+        for index, item in enumerate(events)
+    ]
+    references = [RuntimeEventReference(event_id=item["id"], timestamp=item["timestamp"],
+        event_sequence=index + 1, intent_sha256=approval_value_hash(item),
+        row_sha256=f"{index + 1:064x}") for index, item in enumerate([initial_event, *callback_log])]
+    prefix_values = {
+        "schema_version": 1,
+        "scope": "checkpoint_graph_event_prefix_only",
+        "binding_fingerprint": binding.fingerprint,
+        "graph_input_sha256": "a" * 64,
+        "task_id": source.task_id,
+        "attempt_id": source.attempt_id,
+        "owner_epoch": source.owner_epoch,
+        "worker_id": source.worker_id,
+        "checkpoint_id": root_pending.proof.checkpoint_id,
+        "checkpoint_sha256": root_pending.proof.checkpoint_sha256,
+        "checkpoint_timestamp": root_pending.checkpoint_timestamp,
+        "returned_event_offset": 1,
+        "events": [item.model_dump(mode="json") for item in references],
+    }
+    prefix_values["prefix_sha256"] = approval_value_hash(prefix_values)
+    prefix = RuntimeCheckpointEventPrefix.model_validate(prefix_values)
+    from dataclasses import replace
+
+    root_pending = replace(root_pending, checkpoint_event_prefix=prefix.model_dump(mode="json"))
+    from src.application.deep_agents import native_pending as native_pending_module
+    from src.runtime import framework_message_pending_reader as pending_reader_module
+
+    preparation = SimpleNamespace(runtime_preparation=object())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(native_pending_module, "read_native_subagent_pending_original",
+            lambda _cur, _settings, _source, _proof, expected, _preparation: expected)
+        patch.setattr(pending_reader_module, "read_checkpoint_event_prefix",
+            lambda _cur, _settings, _source, _preparation, _native: [initial_event, *callback_log])
+        patch.setattr("src.application.runtime.turn_projection.project_deep_agent_checkpoint_callback_facts",
+            lambda _preparation, *, event_log, returned_event_offset:
+                SimpleNamespace(subagent_events=tuple(item["payload"]["subagent_event"]
+                    for item in event_log[returned_event_offset:])))
+        paused_read = read_paused_subagent_pending_original(
+            object(), SimpleNamespace(_settings=object()), source, root_pending, child_pending, preparation)
+    assert paused_read.subagent_events == tuple(events)
+    assert paused_read.event_references == tuple(references)
+    assert paused_read.execution_authority is False and paused_read.original_sha256
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(native_pending_module, "read_native_subagent_pending_original",
+            lambda _cur, _settings, _source, _proof, expected, _preparation: expected)
+        patch.setattr(pending_reader_module, "read_checkpoint_event_prefix",
+            lambda _cur, _settings, _source, _preparation, _native: [initial_event, *callback_log])
+        patch.setattr("src.application.runtime.turn_projection.project_deep_agent_checkpoint_callback_facts",
+            lambda _preparation, *, event_log, returned_event_offset: SimpleNamespace(subagent_events=()))
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="lifecycle is incomplete"):
+            read_paused_subagent_pending_original(
+                object(), SimpleNamespace(_settings=object()), source, root_pending, child_pending, preparation)
+
+    child_reads = iter((child_pending, replace(child_pending, checkpoint_sha256="b" * 64)))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(native_pending_module, "read_native_subagent_pending_original",
+            lambda *_args: next(child_reads))
+        patch.setattr(pending_reader_module, "read_checkpoint_event_prefix",
+            lambda _cur, _settings, _source, _preparation, _native: [initial_event, *callback_log])
+        patch.setattr("src.application.runtime.turn_projection.project_deep_agent_checkpoint_callback_facts",
+            lambda _preparation, *, event_log, returned_event_offset:
+                SimpleNamespace(subagent_events=tuple(item["payload"]["subagent_event"]
+                    for item in event_log[returned_event_offset:])))
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="changed while verifying"):
+            read_paused_subagent_pending_original(
+                object(), SimpleNamespace(_settings=object()), source, root_pending, child_pending, preparation)
 
     for index, field in ((0, "tool_call_id"), (0, "checkpoint_namespace"),
         (0, "task_path"), (0, "name"), (0, "parent_run_id"), (1, "run_id"), (1, "type")):

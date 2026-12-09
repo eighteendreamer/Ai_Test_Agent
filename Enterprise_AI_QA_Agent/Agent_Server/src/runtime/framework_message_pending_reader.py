@@ -8,6 +8,7 @@ reuse the original input, ACK prefix, budget and tool projection verifiers.
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 import hashlib
 import json
 from dataclasses import dataclass, field, replace
@@ -195,6 +196,68 @@ class FrameworkSettledSubagentModelRead:
     model_task_id: str
     native_message_sha256: str
     execution_authority: Literal[False] = False
+
+
+@dataclass(frozen=True)
+class FrameworkPausedSubagentOriginalRead:
+    root_native_read: NativePendingRead
+    child_pending: Any
+    checkpoint_event_prefix: RuntimeCheckpointEventPrefix
+    event_log: tuple[dict[str, Any], ...]
+    event_references: tuple[RuntimeEventReference, ...]
+    subagent_events: tuple[dict[str, Any], ...]
+    original_sha256: str
+    execution_authority: Literal[False] = False
+
+
+def read_paused_subagent_pending_original(
+        cur, tasks, source, root_pending, child_pending, preparation):
+    """Read root/child checkpoints and their durable paused callback in one transaction."""
+    from src.application.deep_agents.native_pending import (
+        read_native_subagent_pending_original, validate_native_subagent_callback_position,
+    )
+    from src.application.runtime.turn_projection import project_deep_agent_checkpoint_callback_facts
+
+    settings = tasks._settings
+    checked_child = read_native_subagent_pending_original(
+        cur, settings, source, root_pending.proof, child_pending, preparation)
+    event_log = read_checkpoint_event_prefix(cur, settings, source, preparation, root_pending)
+    prefix = RuntimeCheckpointEventPrefix.model_validate(root_pending.checkpoint_event_prefix)
+    facts = project_deep_agent_checkpoint_callback_facts(preparation.runtime_preparation,
+        event_log=event_log, returned_event_offset=prefix.returned_event_offset)
+    callbacks = tuple(item for item in facts.subagent_events
+        if item.get("checkpoint_namespace") == checked_child.checkpoint_namespace)
+    checked_callbacks = validate_native_subagent_callback_position(
+        source.binding, root_pending, checked_child, callbacks)
+    rechecked_child = read_native_subagent_pending_original(
+        cur, settings, source, root_pending.proof, checked_child, preparation)
+    _require(rechecked_child == checked_child,
+        "Native child checkpoint changed while verifying its original paused callback")
+    event_references = tuple(prefix.events)
+    original_sha256 = approval_value_hash({
+        "scope": "paused_subagent_checkpoint_callback_original",
+        "binding": source.binding.model_dump(mode="json"),
+        "source": source.model_dump(mode="json"),
+        "root_pending": root_pending.proof.model_dump(mode="json"),
+        "child_checkpoint_id": checked_child.checkpoint_id,
+        "child_checkpoint_sha256": checked_child.checkpoint_sha256,
+        "child_snapshot_sha256": checked_child.snapshot_sha256,
+        "child_pending_writes_sha256": checked_child.pending_writes_sha256,
+        "checkpoint_event_prefix": prefix.model_dump(mode="json"),
+        "event_references": [item.model_dump(mode="json") for item in event_references],
+        "event_log_sha256": approval_value_hash(event_log),
+        "subagent_events": list(checked_callbacks),
+    })
+    logger.info("framework_paused_subagent_original_read", extra={
+        "binding_id": source.binding.binding_id, "task_id": source.task_id,
+        "root_checkpoint_id": root_pending.proof.checkpoint_id,
+        "child_checkpoint_id": checked_child.checkpoint_id,
+        "checkpoint_namespace": checked_child.checkpoint_namespace,
+        "callback_count": len(checked_callbacks)})
+    return FrameworkPausedSubagentOriginalRead(root_native_read=root_pending,
+        child_pending=checked_child, checkpoint_event_prefix=prefix, event_log=tuple(deepcopy(event_log)),
+        event_references=event_references, subagent_events=checked_callbacks,
+        original_sha256=original_sha256)
 
 
 async def read_settled_pending_subagent_original(
