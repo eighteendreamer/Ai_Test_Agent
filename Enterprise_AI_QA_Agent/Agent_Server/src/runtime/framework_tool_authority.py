@@ -12,7 +12,7 @@ import logging
 from src.runtime.execution_context import current_framework_owner
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
 from src.runtime.store import ContinuationLeaseLostError
-from src.schemas.framework_native_task import NATIVE_TASK_KEY
+from src.schemas.framework_native_task import CHILD_EXECUTION_KEY, NATIVE_TASK_KEY
 
 
 logger = logging.getLogger(__name__)
@@ -36,11 +36,19 @@ def assert_tool_scope(value, owner):
 
 def require_native_task_metadata(previous, metadata, *, replacement=False):
     """Preserve the original optional fact; updates cannot invent old positions."""
-    if (previous is not None and (replacement or NATIVE_TASK_KEY in metadata)
-        and previous["metadata"].get(NATIVE_TASK_KEY) != metadata.get(NATIVE_TASK_KEY)):
+    if previous is not None:
+        keys = (NATIVE_TASK_KEY, CHILD_EXECUTION_KEY)
+        changed = any(
+            (replacement or key in metadata)
+            and previous["metadata"].get(key) != metadata.get(key)
+            for key in keys
+        )
+    else:
+        changed = False
+    if changed:
         logger.warning("framework_native_tool_task_write_rejected", extra={"tool_job_id": previous["id"],
             "binding_id": previous["metadata"].get("framework_binding_id")})
-        raise ContinuationLeaseLostError("ToolJob replacement would change its original native task")
+        raise ContinuationLeaseLostError("ToolJob replacement would change its original native task identity")
 
 
 def lock_tool_authority(cur, settings, job_id, *, candidate=None, owner=None, check_execution=True):

@@ -41507,3 +41507,13 @@ TDD：固定 SDK path 首轮格式反例已修正；`test_framework_child_execut
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1151 | `FrameworkNativeToolTask.task_path`；执行态 native → child metadata 投影 | 16通过、11 skip；相关组4通过、23 skip；编译检查通过 | 真实 nested ToolJob 强杀/恢复、child reader 明确准入、summary native reader、自然租约及 A1/A2/A3/B/D/E/F 发布门 | 本节与源码/测试同一提交 |
+
+## 1152. v4 C §6.2/§10.1/§15：冻结 ToolJob nested identity 原始材料（2026-12-09）
+
+承接 §1151，`framework_tool_authority.require_native_task_metadata` 原先只冻结 `framework_native_task`；新增的 `framework_child_execution` 若不纳入同一 CAS/owner 边界，后续 replacement 可能篡改 namespace 或 task path。现两个身份材料一起做不可变核对：已投影 child Job 改写任一字段直接抛出 `ContinuationLeaseLostError`，无 child 字段的历史 Job 保持兼容。
+
+TDD：先加入改写 child `task_path` 的失败样本，确认旧实现会漏过；最小修改后 authority 契约与 native task/tool bridge/replay 回归 **20 passed、19 skipped**。`compileall`、`git diff --check` 通过。skip 是真实 PG/Redis harness 未启用；仍未宣称跨 Worker nested 强杀恢复。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1152 | authority 同时冻结 native 与 child identity；新增 `test_framework_tool_authority.py` | 20通过、19 skip；编译与 diff 检查通过 | 真实 nested ToolJob 强杀/恢复、child reader 明确准入、summary native reader、自然租约及 A1/A2/A3/B/D/E/F 发布门 | 本节与源码/测试同一提交 |
