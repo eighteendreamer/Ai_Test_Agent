@@ -471,8 +471,13 @@ async def test_subagent_model_ledger_position_maps_to_postgres_child_writes(harn
     from src.application.deep_agents.model_call_middleware import FrameworkModelCallMiddleware
     from src.runtime.framework_message_pending_reader import require_settled_pending_subagent_model_call
     from src.runtime.execution_context import framework_owner_scope
+    from src.schemas.framework_graph_input import parse_graph_input_asset
+    from src.schemas.framework_harness_settings import FrameworkHarnessSettings, HARNESS_SETTINGS_KEY
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
     from tests.test_framework_chat_models import _config, _provider, _tool_reply
     from tests.test_framework_model_policy import governed
+    from tests.test_framework_approval_graph_input import rehash
+    from tests.test_framework_graph_input_asset import prepared_graph_input
     from tests.test_framework_model_result_import import wire_evidence
 
     @tool
@@ -502,6 +507,22 @@ async def test_subagent_model_ledger_position_maps_to_postgres_child_writes(harn
             wire_evidence(h, monkeypatch)
             model = await h.models.resolve_langchain_chat_model(config.key)
             context = {"project_root": str(tmp_path)}
+            harness_settings = FrameworkHarnessSettings(pilot_stage="DA-E4",
+                read_only_filesystem_enabled=True, read_only_max_file_size_mb=10,
+                read_only_max_output_chars=120000, cognitive_planning_enabled=False,
+                cognitive_subagents_enabled=True, max_subagent_calls_per_turn=1,
+                subagent_model_call_limit=6, subagent_tool_call_limit=12)
+            raw = prepared_graph_input(h.binding, h.owner.trace_id).model_dump(mode="json")
+            raw["context"].update(context)
+            raw["context"][HARNESS_SETTINGS_KEY] = harness_settings.model_dump(mode="json")
+            raw["runtime_preparation"]["initial_state"]["context_bundle"].update(context)
+            raw["runtime_preparation"]["initial_state"]["context_bundle"][HARNESS_SETTINGS_KEY] = (
+                harness_settings.model_dump(mode="json"))
+            raw["feature_flags"].update(harness_settings_version=1, read_only_filesystem=True,
+                cognitive_planning=False, cognitive_subagents=True, governed_tools=True)
+            preparation = parse_graph_input_asset(rehash(raw))
+            source = RuntimeCheckpointSource.model_validate(
+                h.owner.runtime_owner.model_dump(exclude={"owner_token"}))
             options, cleanup = h.adapter._configure_harness(model, read_only_filesystem_enabled=True,
                 read_only_max_file_size_mb=10, context=context, cognitive_subagents_enabled=True)
             options["subagents"] = [{
@@ -575,6 +596,22 @@ async def test_subagent_model_ledger_position_maps_to_postgres_child_writes(harn
                     assert native_messages == messages_from_dict(response_payload["data"]["messages"])
                     assert len(requests) == 2
                     assert len(snapshot.calls) == 2 and all(item.phase == "completed" for item in snapshot.calls)
+                from src.application.deep_agents.native_pending import (
+                    collect_native_pending, collect_native_subagent_pending,
+                )
+                from src.runtime.framework_message_pending_reader import read_settled_pending_subagent_original
+
+                async with h.provider.open(source=source) as reader:
+                    graph = h.adapter.native_schema(preparation, source=source, saver=reader)
+                    root_config = {"configurable": {"thread_id": h.binding.thread_id}}
+                    root_pending = await collect_native_pending(graph, reader, root_config)
+                    child_pending = await collect_native_subagent_pending(
+                        graph, reader, root_config, root_pending)
+                original = await read_settled_pending_subagent_original(
+                    h.tasks, h.binding, source, root_pending.proof, child_pending, preparation,
+                    model_task_id=model_task_id, branch_name="code-review-researcher",
+                    checkpoint_namespace=child_call.intent.checkpoint_namespace, evidence=h.evidence)
+                assert original.model_call == child_call and original.execution_authority is False
             finally:
                 if cleanup is not None:
                     cleanup()

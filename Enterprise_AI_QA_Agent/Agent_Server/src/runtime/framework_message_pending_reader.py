@@ -145,7 +145,7 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
 def require_settled_pending_subagent_model_call(
         binding, source, child_pending, budget, *,
         model_task_id: str, branch_name: str, checkpoint_namespace: str,
-        allow_ready: bool = False, require_settled: bool = True):
+        allow_ready: bool = False):
     """Identify one exact child model call without granting continuation."""
     from src.application.models.framework_model_call_policy import (
         graph_branch_lineage, graph_model_checkpoint_namespace, graph_model_logical_call_id,
@@ -175,9 +175,6 @@ def require_settled_pending_subagent_model_call(
         and budget.policy.model_config_fingerprints.get(intent.model_key) == intent.model_config_fingerprint
         and (ready or call.request is not None) and (ready or call.settled_response_id is not None),
         "Child model response has no exact completed native producer")
-    if require_settled and not ready:
-        _require(call.settled_response_id is not None,
-            "Child model response has no selected settled response")
     if ready:
         from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 
@@ -188,6 +185,109 @@ def require_settled_pending_subagent_model_call(
     _require(len(selected) == 1 and selected[0].response_kind == "langchain_messages",
         "Child model response has no unique selected graph response")
     return call
+
+
+@dataclass(frozen=True)
+class FrameworkSettledSubagentModelRead:
+    model_call: FrameworkModelCallRecord
+    response: ModelResponse = field(repr=False)
+    checkpoint_namespace: str
+    model_task_id: str
+    native_message_sha256: str
+    execution_authority: Literal[False] = False
+
+
+async def read_settled_pending_subagent_original(
+        tasks, binding, source, root_proof, child_pending, preparation, *,
+        model_task_id: str, branch_name: str, checkpoint_namespace: str, evidence):
+    """Read one completed child response and recheck it against original child writes.
+
+    No upstream counterpart (checked: pinned LangGraph task writes, model-call
+    evidence reader, v4 §8.2/§10.1): the selected provider response is an
+    application asset, while model-task writes live under the child graph's
+    parent namespace. Both must resolve to the same native task identity.
+    """
+    from src.application.models.framework_model_call_policy import (
+        canonical_model_input, decode_completed_graph_response, graph_model_checkpoint_namespace,
+    )
+
+    _require(graph_model_checkpoint_namespace(checkpoint_namespace=checkpoint_namespace,
+        task_id=model_task_id) == child_pending.checkpoint_namespace,
+        "Child model task does not belong to the pending graph namespace")
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+
+    ledger = PostgresFrameworkModelCalls(tasks._settings)
+    before = await ledger.snapshot(binding)
+    candidate = require_settled_pending_subagent_model_call(
+        binding, source, child_pending, before, model_task_id=model_task_id,
+        branch_name=branch_name, checkpoint_namespace=checkpoint_namespace)
+    if candidate.phase != "completed" or candidate.request is None or candidate.settled_response_id is None:
+        raise FrameworkMessageStageRecoveryRequired("Child model has no settled original request and response")
+    request_payload = await evidence.read(candidate.request)
+    _require(hashlib.sha256(canonical_model_input(request_payload)).hexdigest()
+        == candidate.intent.request_sha256
+        and isinstance(request_payload, dict)
+        and request_payload.get("configuration_fingerprint") == candidate.intent.model_config_fingerprint
+        and isinstance(request_payload.get("messages"), list)
+        and isinstance(request_payload.get("tools"), list)
+        and isinstance(request_payload.get("options"), dict),
+        "Child model request evidence differs from its original intent")
+    selected, = [item for item in candidate.response_observations
+        if item.observation_id == candidate.settled_response_id]
+    payload = await evidence.read_response(binding, candidate.intent, selected.response)
+    response = decode_completed_graph_response(payload, candidate.usage)
+    response_ai_messages = [message for message in response.result if isinstance(message, AIMessage)]
+    _require(response_ai_messages, "Child settled model response has no AI message")
+
+    from psycopg import sql
+    from src.application.deep_agents.native_pending import (
+        read_native_subagent_pending_original,
+    )
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
+
+    settings = tasks._settings
+    with postgres_connect(settings) as connection, connection.cursor() as cur:
+        configure_runtime_owner_transaction(cur, settings)
+        checked_child = read_native_subagent_pending_original(
+            cur, settings, source, root_proof, child_pending, preparation)
+        checked_budget = ledger._snapshot(cur, binding)
+        checked_call = require_settled_pending_subagent_model_call(
+            binding, source, checked_child, checked_budget,
+            model_task_id=model_task_id, branch_name=branch_name,
+            checkpoint_namespace=checkpoint_namespace)
+        _require(checked_child == child_pending and checked_call == candidate,
+            "Child model ledger or native checkpoint changed while reading evidence")
+        writes = sql.Identifier(settings.deep_agents.checkpoint_schema, "checkpoint_writes")
+        cur.execute(sql.SQL("SELECT checkpoint_ns,checkpoint_id,type,blob FROM {} "
+            "WHERE thread_id=%s AND task_id=%s AND channel='messages' "
+            "ORDER BY checkpoint_id,idx").format(writes),
+            (binding.thread_id, model_task_id))
+        rows = cur.fetchall()
+        expected_namespace = binding.checkpoint_namespace + "|" + child_pending.checkpoint_namespace
+        _require(rows and all(row["checkpoint_ns"] == expected_namespace for row in rows),
+            "Child model writes are missing or stored outside their original graph namespace")
+        native_messages = []
+        from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
+
+        serde = checkpoint_serializer()
+        for row in rows:
+            message_values = serde.loads_typed((row["type"], bytes(row["blob"])))
+            native_messages.extend(message_values if isinstance(message_values, list) else [message_values])
+        native_ai_messages = [message for message in native_messages if isinstance(message, AIMessage)]
+        current_child_ai_messages = [message for message in child_pending.snapshot.values.get("messages", [])
+            if isinstance(message, AIMessage)]
+        _require(native_ai_messages[-len(response_ai_messages):] == response_ai_messages
+            and current_child_ai_messages[-len(response_ai_messages):] == response_ai_messages,
+            "Settled child response differs from original model writes or child state")
+        digest = approval_value_hash(messages_to_dict(response_ai_messages))
+    logger.info("framework_child_model_original_read", extra={
+        "binding_id": binding.binding_id, "model_attempt_id": candidate.intent.attempt_id,
+        "checkpoint_namespace": checkpoint_namespace, "model_task_id": model_task_id,
+        "child_checkpoint_id": child_pending.checkpoint_id})
+    return FrameworkSettledSubagentModelRead(model_call=candidate, response=response,
+        checkpoint_namespace=checkpoint_namespace, model_task_id=model_task_id,
+        native_message_sha256=digest)
 
 
 def _assemble_settled_model_originals(cur, tasks, binding, task_id, before, native, *,

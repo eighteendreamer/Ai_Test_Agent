@@ -41679,3 +41679,17 @@ TDD/验证：首轮 live 样本发现测试接线 indentation error（pytest col
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1164 | `test_subagent_model_ledger_position_maps_to_postgres_child_writes` 增加 settled response object 与 child model task `checkpoint_writes.messages` 原件比较 | 首次 collection indentation error保留；修复后隔离PG19/Redis实测1通过0 skip；JUnit SHA256见上 | 把 child ledger、response object、model-task writes、root/child pending snapshot 合并到同一 source-reader transaction/proof；真实强杀续接与不重发/不重放及全系统其他阶段仍开放 | 本节与测试同一提交 |
+
+## 1165. v4 C §6.2/§10.1/§15：settled child model 原件在 source transaction 内统一复核
+
+新增只读 `read_settled_pending_subagent_original`，以 §1159 `NativeSubagentPendingRead`、root `NativePendingProof` 与冻结 child graph input 为锚点。它先按 §1163 selector 从 durable ledger 唯一选择 branch/namespace/task 对应的 completed child model call，验证原 request asset 的 digest/config fingerprint 及 request envelope 形状，再从 ledger selected response observation 读取并解码原 response。随后在同一 PostgreSQL source-reader transaction 中再次读取 root/child native pending proof、ledger snapshot 和同一 model call；按精确 model task ID 查询 pinned checkpoint saver 的 `messages` writes，确认所有行都位于 binding prefix + child graph namespace；使用官方 checkpoint serializer 解码，并要求 selected response AI messages 同时等于原 model task writes 和 child snapshot 的 AI message 后缀。返回值只有账本记录、原始 `ModelResponse` 与消息摘要，`execution_authority=False`；不将它接入 Worker continuation。
+
+TDD/查证：首次 live 验证暴露本地实现把 `messages_to_dict` 单条消息当作列表参数，出现原生 `BaseMessage` 被迭代为字段 tuple 的失败；改为对完整 AI message sequence 编码后，端到端样本通过。另一次失败是测试调用 `RuntimeCheckpointSource` 的导入落在相邻用例而非目标样本；纠正导入后继续。固定本地 provider mock 的真实 Deep Agents 子代理 + evidence object + isolated PG19/Redis DB12 执行 **1 passed、0 skip**。root settled-summary P0 recovery 对照在另一组回归矩阵 **1 skipped**，明确原因是 RustFS fixture 缺失，未把它记为本轮通过。最终 JUnit `.codex-logs/c1165-child-model-source-reader.xml` SHA256 `42FB2980C2816E7950F2DE5775B0812CFA6FE3FACD05DE50B99F096A9977CD3F`。临时 PG 停止并清理精确 UUID 目录；共享 PG19 仍只有 `main:5432 online`，未拉镜像、修改共享库或调用真实供应商。
+
+纯契约邻接回归 **7 passed、1 skipped**；skip 是未启用真实 PG/Redis 的 model-call fixture。`compileall`、`git diff --check` 通过。
+
+该 source reader 是证据读取与 compare-only transaction recheck，不证明 OS 强杀后统一 recovery admission/digest、安全 resumption、模型不重发或 ToolJob/事件副作用不重放；也未把 child 原件并入 `FrameworkMessagePendingRead` 或 stage recovery proof。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1165 | `read_settled_pending_subagent_original`：冻结 child proof、exact ledger selector、原 response evidence、checkpoint_writes 和 child StateSnapshot 同事务核对 | 真实隔离PG19 child source reader1通过0 skip；root P0 summary对照1 skip(RustFS缺失)；邻接契约7通过1 skip；编译/diff通过 | 将 child model/tool/job/event 原件统一接入 pending digest与stage admission，设计并实测 child 强杀续接/不重发/不重放；A1/A2/A3/B/C/D/E/F与跨主机部署出口仍开放 | 本节与代码/测试同一提交 |
