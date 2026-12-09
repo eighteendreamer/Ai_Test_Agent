@@ -41795,3 +41795,17 @@ TDD：先添加 digest 与 RecoveryLink 合约测试。实现前分别得到 `pe
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§11；§14.1兼容 | §1172 | paused child专属 digest v8、RecoveryLink版本、Stage61 exact source/proof/event schema；Worker读取上限保持60 | digest/格式红测先失败后通过；当前Worker拒领Stage61；整体模块／skip明细与编译/diff待收尾补全 | child ledger/effect完整性、同事务admission+claim、能力制品、冷Worker child resume/不重发不重放；完整v4仍active | 本节与代码/测试同一提交 |
+
+## 1173. v4 C §10.1／§11：暂停原件摘要重新计算，拒绝嵌套事件漂移（2026-12-10）
+
+查证 §1172 当前源码发现实际缺陷：`FrameworkPausedSubagentOriginalRead` 虽是 frozen dataclass，内部 `event_log`／`subagent_events` 仍含可变字典；v8 matcher 直接使用缓存 `original_sha256`。在固定 Deep Agents SDK 实际 interrupt 生成的 root/child 与生命周期样本上，深拷贝 reader 返回值并修改原事件 type，原 matcher 仍返回 True，定向红测 **1 failed**，断言为 `AssertionError: event_log / assert not True`。测试的 SDK 状态是真实 InMemorySaver；数据库与事件读取端口依旧是组合替身，不作为数据库验收。
+
+根因修复：把既有原件摘要构造提取为唯一 `_paused_subagent_original_sha256`，source reader 和 v8 consumer 共用；消费时从当前材料重算，并同时要求重算值、原 reader 缓存值和 link 值相等。返回生命周期字典另作深拷贝，避免保留 projector 可变对象的别名。维持既有 v8 字段及 hash 序列化，不修改 v1–v7；补齐原类型注解缺失的 `Any` import。没有新格式写入、未提高 Worker max60、没有撤掉 paused `ensure` 隔离。
+
+实际验证（工作目录 Agent_Server）：`E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_native_position_sdk.py tests/test_framework_message_pending_recovery.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=.codex-logs/c1173-paused-digest.xml`：**745 passed、84 skipped**，其中42项 PostgreSQL/Redis、42项 RustFS 前置未启用。JUnit SHA256 `8CCD3005B7849AEEAA2AC7E309545FD490FF7202DB6E8A8DA29C0D8A122FC805`。`compileall` 和限定 `git diff --check` 通过。旧 v8 fixture 改为显式独立构造原格式预期摘要，未以任意缓存字符串冒充 digest；新增缓存本身漂移拒绝断言。
+
+P0 状态核对：v4 §2 已记录 Delta/messages 顺序根因收敛，§54／§1092 与 §1155 为历史修复及 live 证据；本组三模块没有重新执行 P0 全矩阵，不能以745通过代替它。后续继续领域账本与制品原件、child admission/claim/resume 和独立 Worker 不重发／不重放；整体 A1/A2/A3/B/C/D/E/F 尚未完成。bigdata-major 正在运行，G盘约59.8 GiB可用；本步未启动新容器、未拉镜像、未改共享数据库、未调用供应商。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1/§11 | §1173 | v8 原件唯一重算器，事件／callback／缓存漂移测试 | 真实SDK组合样本先红后绿；745通过84 skip；编译/diff通过 | 领域效果映射、PG真实paused事件与事务、admission/claim/resume、强杀不重放及全量阶段 | 本节与代码测试同一提交 |

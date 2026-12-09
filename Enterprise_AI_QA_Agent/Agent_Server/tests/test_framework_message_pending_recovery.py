@@ -89,25 +89,41 @@ def test_legacy_recovery_link_does_not_acquire_a_null_event_inheritance_field():
 
 
 def test_paused_subagent_pending_has_a_distinct_recovery_digest_version():
+    from dataclasses import replace
     from src.runtime.framework_message_pending_reader import (
         FrameworkPausedSubagentOriginalRead, pending_recovery_digest_version,
         pending_recovery_sha256, pending_recovery_sha256_matches,
     )
 
-    source = SimpleNamespace(source_id="paused-source")
+    sample = _pending_digest_sample()
+    source = sample.source
     native_proof = {"checkpoint_id": "root", "next_nodes": ["tools"]}
     event_reference = SimpleNamespace(model_dump=lambda mode="json": {"event_id": "paused"})
     read = FrameworkPausedSubagentOriginalRead(root_native_read=SimpleNamespace(
         proof=SimpleNamespace(model_dump=lambda mode="json": native_proof)),
-        child_pending=SimpleNamespace(checkpoint_id="child"),
+        child_pending=SimpleNamespace(checkpoint_id="child", checkpoint_sha256="c" * 64,
+            snapshot_sha256="s" * 64, pending_writes_sha256="w" * 64),
         checkpoint_event_prefix=SimpleNamespace(model_dump=lambda mode="json": {"prefix": "original"}),
         event_log=({"type": "graph.subagent_paused"},), event_references=(event_reference,),
         subagent_events=({"type": "paused"},), original_sha256="a" * 64,
         source=source)
 
+    expected_hash = approval_value_hash({
+        "scope": "paused_subagent_checkpoint_callback_original",
+        "binding": source.binding.model_dump(mode="json"),
+        "source": source.model_dump(mode="json"),
+        "root_pending": native_proof,
+        "child_checkpoint_id": "child", "child_checkpoint_sha256": "c" * 64,
+        "child_snapshot_sha256": "s" * 64, "child_pending_writes_sha256": "w" * 64,
+        "checkpoint_event_prefix": {"prefix": "original"},
+        "event_references": [{"event_id": "paused"}],
+        "event_log_sha256": approval_value_hash(list(read.event_log)),
+        "subagent_events": [{"type": "paused"}],
+    })
+    read = replace(read, original_sha256=expected_hash)
     assert pending_recovery_digest_version(read) == 8
-    assert pending_recovery_sha256(read, version=8) == "a" * 64
-    link = SimpleNamespace(pending_sha256_version=8, pending_sha256="a" * 64,
+    assert pending_recovery_sha256(read, version=8) == expected_hash
+    link = SimpleNamespace(pending_sha256_version=8, pending_sha256=expected_hash,
         pending_source=source, native_pending_proof=native_proof,
         native_event_references=[{"event_id": "paused"}])
     assert pending_recovery_sha256_matches(read, link, stage_schema_version=61)
@@ -117,6 +133,8 @@ def test_paused_subagent_pending_has_a_distinct_recovery_digest_version():
     assert not pending_recovery_sha256_matches(read,
         SimpleNamespace(**{**vars(link), "native_pending_proof": {"checkpoint_id": "foreign"}}),
         stage_schema_version=61)
+    assert not pending_recovery_sha256_matches(
+        replace(read, original_sha256="a" * 64), link, stage_schema_version=61)
     with pytest.raises(ValueError, match="Paused subagent"):
         pending_recovery_sha256(_pending_digest_sample(), version=8)
 

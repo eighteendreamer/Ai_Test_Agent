@@ -13,7 +13,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field, replace
 import logging
-from typing import Literal
+from typing import Any, Literal
 
 from langchain.agents.middleware.types import ModelResponse
 from langchain_core.messages import AIMessage, ToolMessage, messages_from_dict, messages_to_dict
@@ -235,30 +235,38 @@ def read_paused_subagent_pending_original(
     _require(rechecked_child == checked_child,
         "Native child checkpoint changed while verifying its original paused callback")
     event_references = tuple(prefix.events)
-    original_sha256 = approval_value_hash({
-        "scope": "paused_subagent_checkpoint_callback_original",
-        "binding": source.binding.model_dump(mode="json"),
-        "source": source.model_dump(mode="json"),
-        "root_pending": root_pending.proof.model_dump(mode="json"),
-        "child_checkpoint_id": checked_child.checkpoint_id,
-        "child_checkpoint_sha256": checked_child.checkpoint_sha256,
-        "child_snapshot_sha256": checked_child.snapshot_sha256,
-        "child_pending_writes_sha256": checked_child.pending_writes_sha256,
-        "checkpoint_event_prefix": prefix.model_dump(mode="json"),
-        "event_references": [item.model_dump(mode="json") for item in event_references],
-        "event_log_sha256": approval_value_hash(event_log),
-        "subagent_events": list(checked_callbacks),
-    })
+    read = FrameworkPausedSubagentOriginalRead(root_native_read=root_pending,
+        child_pending=checked_child, checkpoint_event_prefix=prefix, event_log=tuple(deepcopy(event_log)),
+        event_references=event_references, subagent_events=deepcopy(checked_callbacks),
+        original_sha256="", source=source)
+    original_sha256 = _paused_subagent_original_sha256(read)
     logger.info("framework_paused_subagent_original_read", extra={
         "binding_id": source.binding.binding_id, "task_id": source.task_id,
         "root_checkpoint_id": root_pending.proof.checkpoint_id,
         "child_checkpoint_id": checked_child.checkpoint_id,
         "checkpoint_namespace": checked_child.checkpoint_namespace,
         "callback_count": len(checked_callbacks)})
-    return FrameworkPausedSubagentOriginalRead(root_native_read=root_pending,
-        child_pending=checked_child, checkpoint_event_prefix=prefix, event_log=tuple(deepcopy(event_log)),
-        event_references=event_references, subagent_events=checked_callbacks,
-        original_sha256=original_sha256, source=source)
+    return replace(read, original_sha256=original_sha256)
+
+
+def _paused_subagent_original_sha256(read):
+    """Rebuild the original digest; frozen dataclasses can contain mutable payloads."""
+    source = read.source
+    child = read.child_pending
+    return approval_value_hash({
+        "scope": "paused_subagent_checkpoint_callback_original",
+        "binding": source.binding.model_dump(mode="json"),
+        "source": source.model_dump(mode="json"),
+        "root_pending": read.root_native_read.proof.model_dump(mode="json"),
+        "child_checkpoint_id": child.checkpoint_id,
+        "child_checkpoint_sha256": child.checkpoint_sha256,
+        "child_snapshot_sha256": child.snapshot_sha256,
+        "child_pending_writes_sha256": child.pending_writes_sha256,
+        "checkpoint_event_prefix": read.checkpoint_event_prefix.model_dump(mode="json"),
+        "event_references": [item.model_dump(mode="json") for item in read.event_references],
+        "event_log_sha256": approval_value_hash(list(read.event_log)),
+        "subagent_events": list(read.subagent_events),
+    })
 
 
 async def read_settled_pending_subagent_original(
@@ -664,7 +672,7 @@ def pending_recovery_sha256(read, *, version):
             or pending_recovery_digest_version(read) != 8 or read.source is None
             or read.execution_authority is not False):
             raise ValueError("Paused subagent digest requires exact non-authoritative original materials")
-        return read.original_sha256
+        return _paused_subagent_original_sha256(read)
     if version == 7:
         if pending_recovery_digest_version(read) != 7:
             raise ValueError("Unreserved model digest requires an exact model checkpoint without a reservation")
@@ -702,7 +710,7 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
             or read.root_native_read.proof.model_dump(mode="json") != link.native_pending_proof
             or [item.model_dump(mode="json") for item in read.event_references] != link.native_event_references):
             return False
-        return pending_recovery_sha256(read, version=8) == link.pending_sha256
+        return pending_recovery_sha256(read, version=8) == read.original_sha256 == link.pending_sha256
     if link.pending_sha256_version == 7:
         if stage_schema_version < 56 or read.source != link.pending_source:
             return False

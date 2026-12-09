@@ -517,6 +517,17 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
     assert paused_read.subagent_events == tuple(events)
     assert paused_read.event_references == tuple(references)
     assert paused_read.execution_authority is False and paused_read.original_sha256
+    paused_link = SimpleNamespace(pending_sha256_version=8,
+        pending_sha256=paused_read.original_sha256, pending_source=source,
+        native_pending_proof=root_pending.proof.model_dump(mode="json"),
+        native_event_references=[item.model_dump(mode="json") for item in references])
+    assert pending_reader_module.pending_recovery_sha256_matches(
+        paused_read, paused_link, stage_schema_version=61)
+    for field in ("event_log", "subagent_events"):
+        changed_read = deepcopy(paused_read)
+        getattr(changed_read, field)[-1]["type"] = "foreign"
+        assert not pending_reader_module.pending_recovery_sha256_matches(
+            changed_read, paused_link, stage_schema_version=61), field
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(pending_reader_module, "_pending_originals", lambda *_args, **_kwargs: (preparation, source))
