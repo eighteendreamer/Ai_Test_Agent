@@ -98,3 +98,39 @@ def test_malformed_child_metadata_is_rejected_at_job_decode_boundary():
     }
     with pytest.raises(ValidationError):
         _job_from_row(row)
+
+
+@pytest.mark.parametrize("child_material", [identity(), {}, None])
+def test_root_pending_originals_reject_child_metadata_before_projection(monkeypatch, child_material):
+    from types import SimpleNamespace
+    from langchain_core.messages import AIMessage
+    from src.runtime import framework_message_pending_reader as reader
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from src.schemas.framework_approval import framework_tool_call_id
+    from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
+    from src.schemas.tool_job import ToolJobStatus
+
+    binding = SimpleNamespace(binding_id="binding", turn_id="turn", session_id="session",
+        fingerprint="a" * 64, thread_id="thread")
+    position = FrameworkNativeToolTask(checkpoint_namespace="", source_message_id="source",
+        tool_call_id="call", tool_name="inspect", arguments={}, graph_task_id="task",
+        thread_id=binding.thread_id, binding_fingerprint=binding.fingerprint)
+    task = SimpleNamespace(id="task", name="tools", error=None, interrupts=(), state=None, result=None)
+    native = SimpleNamespace(snapshot=SimpleNamespace(next=("tools",), tasks=(task,), interrupts=(),
+        values={"messages": [AIMessage(id="source", content="", tool_calls=[
+            {"id": "call", "name": "inspect", "args": {}}])]}))
+    job = SimpleNamespace(id="job", session_id="session", turn_id="turn",
+        status=ToolJobStatus.completed, completed_at=True, tool_key="inspect", input_payload={},
+        call_id=framework_tool_call_id(binding, position),
+        metadata={"framework_binding_id": "binding", NATIVE_TASK_KEY: position.model_dump(mode="json")})
+    projected = []
+    monkeypatch.setattr(reader, "read_unapproved_tool_materials",
+        lambda *args, **kwargs: projected.append(True) or [])
+    assert reader.require_pending_tool_originals(None, binding, native, [job],
+        event_log=[], projected_outputs=[]) == ()
+    assert projected == [True]
+    job.metadata[CHILD_EXECUTION_KEY] = child_material
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="root"):
+        reader.require_pending_tool_originals(None, binding, native, [job],
+            event_log=[], projected_outputs=[])
+    assert projected == [True]

@@ -36,7 +36,7 @@ from src.runtime.framework_tool_materials import read_projected_job_outputs, rea
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.schemas.framework_approval import framework_tool_call_id, approval_value_hash
 from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
-from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
+from src.schemas.framework_native_task import CHILD_EXECUTION_KEY, FrameworkNativeToolTask, NATIVE_TASK_KEY
 from src.schemas.framework_model_call import FrameworkModelCallRecord, FrameworkModelEvidenceUpload
 from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
 from src.schemas.runtime_binding import RuntimeCheckpointSource
@@ -305,6 +305,8 @@ def require_pending_tool_originals(original, binding, native, jobs, *, event_log
             if material.binding_fingerprint == binding.fingerprint:
                 represented[material.record.job_id] = message
     for job in jobs:
+        _require(CHILD_EXECUTION_KEY not in job.metadata,
+            "Ordinary root pending ToolJob cannot carry a nested execution identity")
         _require(job.metadata.get("framework_binding_id") == binding.binding_id
             and (job.session_id, job.turn_id) == (binding.session_id, binding.turn_id)
             and job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None,

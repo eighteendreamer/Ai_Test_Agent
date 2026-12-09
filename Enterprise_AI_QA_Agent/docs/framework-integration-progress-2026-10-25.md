@@ -41527,3 +41527,21 @@ TDD：先加入改写 child `task_path` 的失败样本，确认旧实现会漏�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1153 | 恢复原 authority 集成测试，保留两条 child identity 新断言 | 2通过、25 skip | §1152 nested identity authority 行为仍需真实 PG/Redis 与强杀恢复验收 | 本节与测试同一提交 |
+
+## 1154. v4 C §6.2/§10.1/§15：实际 SDK path 对照与 root reader 身份冲突修复（2026-12-09）
+
+当前基线 `e49803504`。复核发现 §1148 的结论过强：root reader 只检查 `framework_native_task.checkpoint_namespace`，不会检查额外 `framework_child_execution`；所以该节加入的负例在真实 fixture 启用后会失败。保留历史记录，此处更正：此前该负例只有 skip 证据，不能据此称边界已实现。
+
+先补直接调用生产 `require_pending_tool_originals` 的三种反例（完整 child metadata、空对象、null），同一 root Job 无 child 字段时可通过并进入后续材料投影；添加 child 字段后旧代码均报 `DID NOT RAISE`，实际 **3 failed、10 deselected**。最小修复在原 Job 核对链要求 root Job 不得带 child identity；没有另建恢复链。单元测试仅替换后续材料投影，不能代表数据库或原件完整性验收。
+
+同时新增 `test_framework_native_position_sdk.py`：实际运行固定 Deep Agents 0.7.13／LangGraph 1.2.12、项目 `LangChainToolAdapter`、官方 `InMemorySaver`，分别执行 root 和嵌套图。按捕获的 graph task ID 对照官方实际 `put_writes` 中的 namespace/path 与 ToolMessage，**2 passed，无 skip**。仅模型为固定响应替身；使用真实框架与内存 checkpoint，不冒充 PostgreSQL、供应商或独立 Worker。
+
+合并回归实际命令（在 Agent_Server，固定 Agent Python）：
+`python -X utf8 -m pytest tests/test_framework_native_position_sdk.py tests/test_framework_child_execution_identity.py tests/test_framework_tool_authority.py tests/test_framework_native_tool_task.py tests/test_framework_message_pending_reader.py tests/test_framework_tool_bridge.py tests/test_deep_agent_tool_replay.py -q -rs --tb=short --junitxml=.codex-logs/c1154-native-position-regression.xml`
+结果 **35 passed、49 skipped／15.17 秒**；skip 均为未启用真实 PostgreSQL/Redis fixture。没有启动容器、重启共享服务或发供应商请求。
+
+P0 消费方当前复核：`python -X utf8 -m pytest tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_message_result_reconstruction.py -q -rs --tb=short --junitxml=.codex-logs/c1154-p0-regression.xml`，**9 passed、48 skipped／12.22 秒**。这次只有纯契约实际执行，不得沿用 §1133 的57通过代表当前环境全通过；原并行 Delta 顺序缺陷的历史根因仍见 §54／§1092，当前数据库强杀验收未运行。限定 compileall 和本轮文件 diff 检查通过。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1154；纠正§1148 | 生产 root reader 核对 child 字段；实际 SDK root/nested writes 对照；三项生产入口反例 | 旧代码3失败；修复后合并35通过、49 skip，JUnit见上 | 真实 PG/Redis 原件与完整 P0复验、nested 强杀恢复、父task领域身份与child reader、summary准入及A1/A2/A3/B/D/E/F全量出口仍待 | 本节与源码/测试同一提交 |
