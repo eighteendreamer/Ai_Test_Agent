@@ -348,6 +348,60 @@ async def test_failed_summary_has_no_implicit_middleware_retry(harness, monkeypa
             assert snapshot.calls[0].intent.purpose == "summary"
 
 
+@pytest.mark.parametrize("selection_attribute", ["completed_response", "ready_call"])
+def test_configure_model_policy_routes_selected_subagent_model_call_only_to_child_middleware(selection_attribute):
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from src.application.deep_agents.model_call_middleware import configure_model_policy
+
+    selected = SimpleNamespace(intent=SimpleNamespace(purpose="subagent", branch_id="subagent-abc"))
+    selection = {selection_attribute: selected}
+    configured = configure_model_policy({
+        "middleware": [],
+        "subagents": [{"name": "code-review-researcher", "middleware": []}],
+    }, policy=SimpleNamespace(), owner=object(), model=FakeListChatModel(responses=["unused"]),
+        model_key="test-model", **selection)
+
+    root_call = configured["middleware"][-1]
+    child_call = configured["subagents"][0]["middleware"][-1]
+    assert getattr(root_call, "_" + selection_attribute) is None
+    assert getattr(child_call, "_" + selection_attribute) is selected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("selection_attribute", ["completed_response", "ready_call"])
+@pytest.mark.parametrize("same_position", [False, True])
+async def test_selected_subagent_model_call_is_scoped_to_its_native_graph_position(same_position, selection_attribute):
+    from langchain.agents.middleware.types import ModelRequest, ModelResponse
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from langchain_core.messages import AIMessage
+    from src.application.models.framework_model_call_policy import graph_branch_lineage, graph_model_logical_call_id
+    from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+
+    binding = SimpleNamespace(binding_id="binding")
+    execution = SimpleNamespace(thread_id="thread", task_id="child-task", checkpoint_ns="tools:parent|model:child")
+    branch_id, _ = graph_branch_lineage(branch_name="code-review-researcher",
+        checkpoint_namespace=execution.checkpoint_ns)
+    intent = SimpleNamespace(logical_call_id=graph_model_logical_call_id(binding, branch_id=branch_id,
+        checkpoint_namespace=execution.checkpoint_ns if same_position else "tools:other|model:child",
+        task_id=execution.task_id, purpose="subagent"))
+    selected = SimpleNamespace(intent=intent)
+    observed = {}
+
+    async def invoke(**kwargs):
+        observed.update(kwargs)
+        return ModelResponse(result=[AIMessage(content="selected")])
+
+    policy = SimpleNamespace(invoke=invoke, model_transport=lambda _model_key: None)
+    model = FakeListChatModel(responses=["unused"])
+    middleware = FrameworkModelCallMiddleware(policy=policy, owner=SimpleNamespace(binding=binding, task_id="owner-task"),
+        model_key="test-model", branch_name="code-review-researcher", **{selection_attribute: selected})
+    request = ModelRequest(model=model, messages=[HumanMessage(content="question")], tools=[],
+        tool_choice=None, model_settings={}, runtime=SimpleNamespace(execution_info=execution))
+    await middleware.awrap_model_call(request, lambda _request: pytest.fail("test policy owns invocation"))
+
+    assert observed.get(selection_attribute) is (selected if same_position else None)
+
+
 @pytest.mark.asyncio
 async def test_named_subagent_uses_explicit_root_policy(harness, tmp_path):
     reply = _tool_reply("openai_chat_completions")

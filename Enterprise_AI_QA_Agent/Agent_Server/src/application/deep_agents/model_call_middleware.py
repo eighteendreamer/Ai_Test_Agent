@@ -93,14 +93,24 @@ def configure_model_policy(kwargs, *, policy, owner, model, model_key, completed
         if ready_call is not None or completed_response.intent.branch_id != "root":
             raise DeepAgentRuntimeError("A restored summary requires an exclusive root model selection.")
         summary_response, completed_response = completed_response, None
+    subagent_response = None
+    subagent_ready_call = None
+    if completed_response is not None and completed_response.intent.purpose == "subagent":
+        subagent_response, completed_response = completed_response, None
+    elif completed_response is not None and completed_response.intent.purpose != "agent":
+        raise DeepAgentRuntimeError("A restored graph response has an unsupported model purpose.")
+    if ready_call is not None and ready_call.intent.purpose == "subagent":
+        subagent_ready_call, ready_call = ready_call, None
+    elif ready_call is not None and ready_call.intent.purpose != "agent":
+        raise DeepAgentRuntimeError("A restored graph reservation has an unsupported model purpose.")
 
     def middleware(existing, branch_name=None, branch_model=model):
         return [*existing, governed_summarization(policy=policy, owner=owner, model=branch_model,
             model_key=model_key, backend=backend, branch_name=branch_name,
             completed_response=summary_response if branch_name is None else None),
             FrameworkModelCallMiddleware(policy=policy, owner=owner, model_key=model_key, branch_name=branch_name,
-                completed_response=completed_response if branch_name is None else None,
-                ready_call=ready_call if branch_name is None else None)]
+                completed_response=(subagent_response if branch_name is not None else completed_response),
+                ready_call=(subagent_ready_call if branch_name is not None else ready_call))]
 
     result = {**kwargs, "middleware": middleware(list(kwargs.get("middleware") or []))}
     if kwargs.get("subagents"):

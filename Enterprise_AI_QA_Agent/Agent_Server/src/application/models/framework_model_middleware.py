@@ -6,6 +6,9 @@ from langchain.agents.structured_output import AutoStrategy, ProviderStrategy, T
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from src.application.models.framework_model_observation import observe_framework_model
+from src.application.models.framework_model_call_policy import (
+    graph_branch_lineage, graph_model_logical_call_id,
+)
 
 
 class FrameworkModelCallMiddleware(AgentMiddleware):
@@ -15,7 +18,6 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
         self._policy, self._owner, self._model_key, self._branch_name = policy, owner, model_key, branch_name
         self._completed_response = completed_response
         self._ready_call = ready_call
-        self._selected_call_consumed = False
 
     async def awrap_model_call(self, request, handler):
         messages = ([request.system_message] if request.system_message is not None else []) + list(request.messages)
@@ -32,11 +34,12 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                     for spec in normalized.schema_specs]}
         execution_info = request.runtime.execution_info
         selected = self._ready_call if self._ready_call is not None else self._completed_response
-        if selected is not None and self._selected_call_consumed:
-            from src.application.models.framework_model_call_policy import graph_model_logical_call_id
-
-            logical = graph_model_logical_call_id(self._owner.binding, branch_id="root",
-                checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id, purpose="agent")
+        if selected is not None:
+            branch_id, _ = graph_branch_lineage(
+                branch_name=self._branch_name, checkpoint_namespace=execution_info.checkpoint_ns)
+            purpose = "subagent" if self._branch_name is not None else "agent"
+            logical = graph_model_logical_call_id(self._owner.binding, branch_id=branch_id,
+                checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id, purpose=purpose)
             if logical != selected.intent.logical_call_id:
                 selected = None
         # A parent observer can describe a different physical request. Bind one
@@ -52,6 +55,4 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                 send=lambda: handler(request),
                 **({"ready_call" if self._ready_call is not None else "completed_response": selected}
                     if selected is not None else {}))
-            if selected is not None:
-                self._selected_call_consumed = True
             return result

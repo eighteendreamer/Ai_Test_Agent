@@ -41579,3 +41579,15 @@ TDD/查证：首次实际断言失败，显示 DB 写入 namespace 是 `qa:v2|to
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1156 | `test_framework_native_position_sdk.py::test_deepagents_task_subagent_persists_child_tooljob_native_identity` | 真实 task-tool 子代理＋PG ToolJob 1通过；邻接契约15通过、1 skip；编译/diff通过；JUnit SHA256 `236B71ED6C2B695E1155C808E5EBC143BE21C5EC2EF47B3D7B4AE7C4473E8C59` | 子代理中途强杀与恢复、child pending reader准入、C summary以外的嵌套模型恢复、自然租约及其余A1/A2/A3/B/D/E/F发布门 | 本节与测试同一提交 |
+
+## 1157. v4 C §6.2/§10.1/§15：子代理已选模型事实按原生位置投递（2026-12-09）
+
+承接 §1156 的真实 task-tool 子代理身份样本与 §1155 的 summary 跨 Worker 恢复。本步沿固定 LangGraph 1.2.12 `ExecutionInfo` 及项目 `graph_model_logical_call_id` 检查恢复模型响应的消费者：`configure_model_policy` 此前无论原 intent 的 purpose 都把 completed response 配给 root middleware，而具名 subagent middleware 永远收不到它；middleware 已消费后再核对逻辑位置时又硬编码 `branch_id="root"`/`purpose="agent"`。因此 nested `purpose="subagent"` 的恢复响应无法沿自己的消费者复用，且 root 被误配到不属于 root 的已选事实。
+
+TDD 首轮新增分支路由测试，旧代码实际 **1 failed**：root middleware 收到 `purpose="subagent"` 的 response。最小修复按 intent purpose 把 completed response／ready reservation 配给具名子代理中间件，并在 middleware 内用固定 branch name、当前 checkpoint namespace、graph task ID 和 purpose 重算逻辑调用 ID；不匹配的兄弟子代理不消费此事实，继续自己的正常策略。未知 purpose 明确拒绝。该修复只完成选中事实的分支分发及位置限定，未开放 nested reader，也不构成子代理强杀恢复。
+
+验证：固定 Agent Python 的新增纯契约测试覆盖 root/child 分发，以及 completed response／ready reservation 在相同与不同 native position 下的四种组合。受影响模块命令 `tests/test_framework_model_policy.py tests/test_framework_model_result_import.py` 得 **12 passed、116 skipped**；skip 全部由默认未启用真实 PostgreSQL/Redis fixture 导致，不能算作当前集成通过。编译与 `git diff --check` 通过。另用既有 `c1155_bigdata_validation.py` 在 `bigdata-major` 内运行独立临时 PG19、复用 Redis DB12：固定供应商 HTTP mock 的具名子代理策略与真实 Deep Agents task 子代理 ToolJob 两例 **2 passed、0 skip**；这确认正常子代理路径未回归，但没有测试 nested selected-response reader/恢复。隔离 PG 已停止并清理本轮精确 `/tmp/aiqa-v4-step1155-*` 数据目录；共享 PG19 仅 `main:5432 online`，未改共享数据库或拉取镜像。JUnit `.codex-logs/c1157-live-subagent-regression.xml` SHA256 `709C9755EE4A13F8210D0A4EEBA55E62D359F1A7EC401389F0F90E86E89B6371`。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1157 | `configure_model_policy` 的 nested selection 分派；middleware 原生位置匹配；`test_framework_model_policy.py` 四种契约组合 | 旧逻辑1失败；契约回归12通过、116 skip；隔离PG19/既有Redis下真实子代理路径2通过；编译/diff通过 | nested child pending reader准入、真实 child 中途强杀续接与不重放证明、C nested reader端到端；A1/A2/A3/B/D/E/F其余发布验收、H07自然租约与跨主机/生产发布门继续开放 | 本节与代码/测试同一提交 |
