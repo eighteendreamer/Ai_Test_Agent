@@ -41275,3 +41275,13 @@ TDD：扩展selector `transferred-settled-twice` 首轮 **1 failed、78 deselect
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1132 | 双次转移完成后强杀恢复矩阵、Stage58兼容与投递断言 | 目标1通过；相邻矩阵19通过，首次计数断言失败保留 | 已结算模型后新的checkpoint写入窗口、summary／子图、自然租约、其余A/B/D/E/F与完整发布门 | 本节、测试与plan同步同一提交 |
+
+## 1133. v4 P0 §8.3／§10.1：在 C 恢复改动后复核 Delta 与原生终态（2026-12-09）
+
+在 `ee92f5ef3` 及当前Stage56–59源码上复跑 P0 的 Delta replay ordering、strict native terminal 与结果重建消费者。固定 Agent Python，使用已有 bigdata-major PostgreSQL／Redis DB12／RustFS：`tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_message_result_reconstruction.py -q -rs --tb=short --basetemp=C:/qa-1133-p0`，**57 passed／57.44秒，0 failure/error/skip/deselect**。这是 P0 相关消费者复核，原 §1092 137 项仍是此前完整Delta／审批矩阵证据；本次不替代完整审批端到端、跨制品领取或发布门。
+
+JUnit `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261209-step1133-p0.xml` SHA256 `54A3A87BD90B3E54E7730372F542C8D530D385D767E09D37D4ED1B4DC9C40DE0`。本步无产品代码变更。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3、C §10.1 | §1133 | Delta顺序／严格原生终态／结果重建消费者复核 | 57通过，0跳过 | 完整审批恢复矩阵、双制品真实领取与F排空回滚仍按§1092等原记录开放 | 本节与证据映射提交 |
