@@ -41517,3 +41517,13 @@ TDD：先加入改写 child `task_path` 的失败样本，确认旧实现会漏�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1152 | authority 同时冻结 native 与 child identity；新增 `test_framework_tool_authority.py` | 20通过、19 skip；编译与 diff 检查通过 | 真实 nested ToolJob 强杀/恢复、child reader 明确准入、summary native reader、自然租约及 A1/A2/A3/B/D/E/F 发布门 | 本节与源码/测试同一提交 |
+
+## 1153. §1152 提交范围纠正：保留原 ToolJob authority 集成测试（2026-12-09）
+
+提交后复核发现，`test_framework_tool_authority.py` 原已包含约 400 行 owner/dispatch 集成测试；§1152 提交误将它当成新文件，产生无关删除。现从该提交的父版本恢复原有测试，并只追加两条 child identity 不可变/旧 Job 兼容断言。纠正不改变 §1152 的生产源码实现。
+
+实际运行恢复后的 `tests/test_framework_tool_authority.py`：**2 passed、25 skipped**；新增纯单测通过，原集成用例因真实 PG/Redis harness 未启用而 skip。该纠正提交应与 §1152 一并审阅；不改写历史 commit。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1153 | 恢复原 authority 集成测试，保留两条 child identity 新断言 | 2通过、25 skip | §1152 nested identity authority 行为仍需真实 PG/Redis 与强杀恢复验收 | 本节与测试同一提交 |
