@@ -78,6 +78,7 @@ class FrameworkModelCallIntent(_ModelCallValue):
     logical_call_id: str = Field(min_length=1, max_length=160)
     branch_id: str = Field(min_length=1, max_length=160)
     parent_branch_id: str | None = Field(default=None, min_length=1, max_length=160)
+    checkpoint_namespace: str | None = Field(default=None, max_length=512)
     purpose: Literal["agent", "subagent", "summary"]
     model_key: str = Field(min_length=1, max_length=160)
     model_config_fingerprint: str = Field(min_length=1, max_length=128)
@@ -95,6 +96,8 @@ class FrameworkModelCallIntent(_ModelCallValue):
             raise ValueError("Model branch cannot be its own parent")
         if self.purpose == "subagent" and self.parent_branch_id is None:
             raise ValueError("Subagent call requires its parent branch")
+        if self.purpose == "subagent" and not self.checkpoint_namespace:
+            raise ValueError("Subagent call requires its native checkpoint namespace")
         if self.retry_of_attempt_id == self.attempt_id:
             raise ValueError("Model retry must have a new attempt identity")
         if self.purpose == "summary":

@@ -41425,3 +41425,13 @@ TDD 首轮测试使用错误的非嵌套 namespace 形状，1 failed；按官方
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1143 | SDK nested namespace 到 branch/parent lineage 的确定性投影 | lineage 契约1通过；真实子代理回归1 skip | 子代理 pending/domain Job 持久身份、summary reader、自然租约及全系统发布门 | 本节与源码/测试同一提交 |
+
+## 1144. v4 C §6.2/§10.1/§15：持久化子代理原生 checkpoint namespace（2026-12-09）
+
+承接 §1143：branch/parent hash 仍不足以逐字核对嵌套 checkpoint。`FrameworkModelCallIntent` 新增向后兼容字段 `checkpoint_namespace`；新 graph 调用从固定 SDK `ExecutionInfo.checkpoint_ns` 保存原值，`purpose="subagent"` 的新 intent 强制要求非空。旧历史 intent 可继续解析，但不会因缺少该字段自动获得嵌套恢复权。
+
+TDD：新增 schema 负例覆盖 subagent 缺少 native namespace；与 summary proof 契约及同 root budget reservation 组合运行，**2 passed、1 skipped、26 deselected**。skip 为真实 PG/Redis harness 未启用；`compileall` 与 `git diff --check` 通过。未修改 native reader 的 root-only 准入规则，也未把该字段当作 domain Job 或执行权。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1144 | 子代理 intent 保存原生 checkpoint namespace；缺失 proof fail closed | schema/预算组合2通过、1 skip | nested checkpoint 与 domain Job 绑定、真实子代理强杀恢复、summary reader、自然租约及全系统发布门 | 本节与源码/测试同一提交 |

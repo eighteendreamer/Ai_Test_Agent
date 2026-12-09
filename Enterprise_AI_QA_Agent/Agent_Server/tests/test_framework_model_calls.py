@@ -57,6 +57,8 @@ def intent(*, attempt_id=None, logical_call_id=None, **updates):
         branch_id="root", purpose="agent", model_key="primary",
         model_config_fingerprint="model-sha256", transport="openai_chat_completions",
         request_sha256="b" * 64, reserved_input_tokens=100, reserved_output_tokens=100)
+    if updates.get("purpose") == "subagent":
+        values["checkpoint_namespace"] = "root|task:child"
     values.update(updates)
     return FrameworkModelCallIntent(**values)
 
@@ -266,6 +268,11 @@ def test_graph_summary_intent_requires_complete_source_proof():
         intent(purpose="summary", summary_source_sha256="a" * 64)
     with pytest.raises(ValueError, match="Only summary"):
         intent(summary_source_message_ids=["m1"], summary_source_sha256="a" * 64)
+
+
+def test_subagent_intent_requires_native_checkpoint_namespace():
+    with pytest.raises(ValueError, match="native checkpoint namespace"):
+        intent(purpose="subagent", branch_id="research", parent_branch_id="root", checkpoint_namespace=None)
 
 
 @pytest.mark.asyncio

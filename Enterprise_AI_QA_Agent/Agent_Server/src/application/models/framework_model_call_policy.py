@@ -354,6 +354,7 @@ class FrameworkModelCallPolicy:
             and isinstance(value, int) and not isinstance(value, bool)])
         intent = FrameworkModelCallIntent(position_version=1, attempt_id=uuid4().hex, logical_call_id=logical,
             branch_id=branch_id, parent_branch_id=parent_branch_id,
+            checkpoint_namespace=execution_info.checkpoint_ns or None,
             purpose=purpose, model_key=model_key, model_config_fingerprint=fingerprint,
             transport=config.transport, request_sha256=request_sha256,
             # Keep the legacy estimate available; the ledger chooses the
