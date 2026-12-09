@@ -457,5 +457,106 @@ async def test_source_reader_rechecks_interrupted_task_child_with_postgres(check
             cleanup()
 
 
+@pytest.mark.asyncio
+async def test_subagent_model_ledger_position_maps_to_postgres_child_writes(harness, tmp_path, monkeypatch):
+    import json
+    from deepagents import create_deep_agent
+    from deepagents.middleware import SubAgentMiddleware
+    from deepagents.middleware.subagents import create_sub_agent
+    from langchain_core.messages import AIMessage, messages_from_dict
+    from langchain_core.tools import tool
+    from langgraph.constants import CONFIG_KEY_CHECKPOINTER
+    from langgraph.types import interrupt
+    from src.application.models.framework_model_call_policy import graph_model_checkpoint_namespace
+    from src.application.deep_agents.model_call_middleware import FrameworkModelCallMiddleware
+    from src.runtime.execution_context import framework_owner_scope
+    from tests.test_framework_chat_models import _config, _provider, _tool_reply
+    from tests.test_framework_model_policy import governed
+    from tests.test_framework_model_result_import import wire_evidence
+
+    @tool
+    def wait_for_review(value: str) -> str:
+        """Pause the child graph with its original tool input."""
+        return interrupt({"review_value": value})
+
+    task_reply = _tool_reply("openai_chat_completions")
+    task_reply["choices"][0]["message"]["tool_calls"][0]["function"] = {
+        "name": "task", "arguments": json.dumps({"description": "Inspect the fixed value",
+            "subagent_type": "code-review-researcher"})}
+    child_reply = _tool_reply("openai_chat_completions")
+    child_reply["choices"][0]["message"]["tool_calls"][0]["function"] = {
+        "name": "wait_for_review", "arguments": json.dumps({"value": "ledger-child"})}
+
+    def response_for(request_body):
+        names = {item["function"]["name"] for item in request_body.get("tools", [])}
+        if "task" in names:
+            return task_reply
+        if "wait_for_review" in names:
+            return child_reply
+        pytest.fail(f"Unexpected model tool surface: {sorted(names)}")
+
+    with _provider("openai_chat_completions", response_factory=response_for) as (url, requests):
+        config = _config("openai_chat_completions", url)
+        async with governed(harness, config) as h:
+            wire_evidence(h, monkeypatch)
+            model = await h.models.resolve_langchain_chat_model(config.key)
+            context = {"project_root": str(tmp_path)}
+            options, cleanup = h.adapter._configure_harness(model, read_only_filesystem_enabled=True,
+                read_only_max_file_size_mb=10, context=context, cognitive_subagents_enabled=True)
+            options["subagents"] = [{
+                "name": "code-review-researcher", "description": "Inspect the fixed value",
+                "system_prompt": "Call wait_for_review once.", "model": model, "tools": [wait_for_review],
+                "middleware": [FrameworkModelCallMiddleware(policy=h.policy, owner=h.owner.runtime_owner,
+                    model_key=config.key, branch_name="code-review-researcher")],
+            }]
+            try:
+                async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+                    agent = create_deep_agent(model=model, tools=[], checkpointer=saver,
+                        middleware=[
+                            FrameworkModelCallMiddleware(policy=h.policy, owner=h.owner.runtime_owner,
+                                model_key=config.key),
+                            SubAgentMiddleware(backend=options["backend"], subagents=options["subagents"]),
+                        ])
+                    with framework_owner_scope(h.owner.runtime_owner):
+                        await agent.ainvoke({"messages": [("user", "delegate")]},
+                            {"configurable": {"thread_id": h.binding.thread_id}}, durability="sync")
+                    root_snapshot = await agent.aget_state(
+                        {"configurable": {"thread_id": h.binding.thread_id}}, subgraphs=True)
+                    root_task, = root_snapshot.tasks
+                    child_namespace = f"tools:{root_task.id}"
+                    child_graph = create_sub_agent(options["subagents"][0])
+                    child_snapshot = await child_graph.aget_state({"configurable": {
+                        "thread_id": h.binding.thread_id, "checkpoint_ns": child_namespace,
+                        CONFIG_KEY_CHECKPOINTER: saver}}, subgraphs=True)
+                    snapshot = await h.calls.snapshot(h.binding)
+                    child_call, = [item for item in snapshot.calls if item.intent.purpose == "subagent"]
+                    assert child_call.phase == "completed" and child_call.settled_response_id
+                    assert child_call.intent.checkpoint_namespace is not None
+                    model_task_id = child_call.intent.checkpoint_namespace.rsplit("|model:", 1)[-1]
+                    assert child_call.intent.checkpoint_namespace == f"{child_namespace}|model:{model_task_id}"
+                    assert graph_model_checkpoint_namespace(
+                        checkpoint_namespace=child_call.intent.checkpoint_namespace,
+                        task_id=model_task_id) == child_namespace
+                    settled_response, = [item for item in child_call.response_observations
+                        if item.observation_id == child_call.settled_response_id]
+                    response_payload = await h.evidence.read_response(
+                        h.binding, child_call.intent, settled_response.response)
+                    response_messages = messages_from_dict(response_payload["data"]["messages"])
+                    native_messages = [item for item in child_snapshot.values["messages"]
+                        if isinstance(item, AIMessage)]
+                    assert response_messages == [native_messages[-1]]
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        cur.execute(f"SELECT checkpoint_ns FROM {h.settings.deep_agents.checkpoint_schema}.checkpoint_writes "
+                            "WHERE thread_id=%s AND task_id=%s", (h.binding.thread_id, model_task_id))
+                        writes = cur.fetchall()
+                    assert writes and {row["checkpoint_ns"] for row in writes} == {
+                        h.binding.checkpoint_namespace + "|" + child_namespace}
+                    assert len(requests) == 2
+                    assert len(snapshot.calls) == 2 and all(item.phase == "completed" for item in snapshot.calls)
+            finally:
+                if cleanup is not None:
+                    cleanup()
+
+
 def config_for_binding(binding):
     return {"configurable": {"thread_id": binding.thread_id}}

@@ -41641,3 +41641,15 @@ TDD 与查证：§1158 已保留固定 SDK 反例——root 图直接读动态 c
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1161 | `graph_model_checkpoint_namespace`；模型调用 native namespace 到 graph writes namespace 的固定映射与漂移拒绝 | 实际 SDK/PG 映射反例旧断言失败；修正后契约7通过；隔离PG19/既有Redis交叉样本1通过；编译/diff通过 | child model ledger 原件/唯一 settlement reader、checkpoint writes channel/message 证明、ToolJob与事件绑定、OS强杀续接与不重放；全系统其他阶段与发布门仍开放 | 本节与代码/测试同一提交 |
+
+## 1162. v4 C §6.2/§10.1/§15：子代理 settled model ledger 与 child checkpoint 三方核对（2026-12-09）
+
+在 §1161 的位置映射上，本步把真实子代理 model ledger、child checkpoint 原生消息和 PostgreSQL `checkpoint_writes` 做同一 task 的交叉核对。测试复用现有 `governed` 账本夹具和固定本地 HTTP provider mock，开启模型 evidence 以保存 settled response；Deep Agents task 子代理随后触发 child tool interrupt。核对内容包括：`purpose="subagent"` 的 ledger record 为 `completed` 且有唯一 `settled_response_id`；intent namespace 是 `tools:<root-task-id>|model:<model-task-id>`；`graph_model_checkpoint_namespace` 将其映射到 `tools:<root-task-id>`；该 model task ID 的 `checkpoint_writes` 物理 namespace 等于 binding prefix 加所属 child namespace；settled response evidence 解码出的 AI message 与 child checkpoint 的原生 AI message 完整相等。首次运行在夹具准备阶段因复用已有 pending session 失败，随后改用标准 `governed` fixture；第二次因未启用 evidence 导致 `settled_response_id=None`，按现有 `wire_evidence` 接线后通过。
+
+验证：隔离 PG19／现有 Redis DB12 的真实测试 `test_subagent_model_ledger_position_maps_to_postgres_child_writes` **1 passed、0 skip**；相邻 SDK/映射契约与漂移负例 **7 passed**；JUnit `.codex-logs/c1162-child-model-ledger-writes.xml` SHA256 `34DE30C88A01C02C626A3B4E89482FC8180726F994B9E607C072530AAFF5542E`。临时 PG 已停止并清理 UUID 数据目录，共享 PG19 仅 `main:5432 online`；未拉镜像、未改共享配置、未调用真实供应商。`compileall`、`git diff --check` 通过。
+
+本步只证明正常执行后 child model 账本和原生 checkpoint 的三方身份/内容一致，不代表 child model reader 已接入 `read_pending_message`，也没有覆盖 settled response 后 child checkpoint 写入前的 OS 强杀、owner 接管、重复发送或 ToolJob/事件副作用不重放。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§15 | §1162 | governed 子代理 ledger/evidence 与 child checkpoint/writes 三方核对测试 | 夹具失败2次均有明确根因并修正；真实PG19样本1通过0 skip；邻接契约7通过；编译/diff通过 | child model pending reader 与 recovery digest/准入、OS强杀 continuation、不重发模型/不重放 ToolJob/事件；A1/A2/A3/B/C/D/E/F其余出口继续开放 | 本节与测试同一提交 |
