@@ -41299,3 +41299,17 @@ TDD证据：首次定向运行**1 failed**，fail在 Worker fixture 错误安装
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§15 | §1134 | summary真实结算后强杀负例及root排序假设修正；v4同步边界 | summary拒绝1通过；root settled复核8通过、72筛除 | summary来源持久化、子代理nested checkpoint/domain identity，自然租约，A3/B/D/E/F及完整发布门 | 本节与测试同一提交 |
+
+## 1134. v4 C §6.2/§10.1、§15：核实 summary 与子代理恢复资格边界（2026-12-13）
+
+Stage56–59连续扩展的是根模型位置，不能外推为摘要或嵌套子代理已接入恢复。本步在真实普通消息恢复fixture上启用冻结的cognitive subagent harness，使原恢复Worker依次完成A/B工具，再完成两个root调用中的summary调用并只把该模型响应持久结算；Worker在SDK检查点仍pending的窗口强杀。原native reader拒绝该pending producer，冷Worker的recovery admission不创建续跑后继；原任务保留`recovery_required`，模型账本、工具任务、请求次数2与原事件均不变，只新增一条控制面`agent_task.recovery_required`事件。
+
+TDD：最初 `-k summary-position` **1失败／59.42秒**，Worker fixture仍套用“只能收尾”的禁执行mock，没有进入summary图；允许该实际continuation测试模式后，红样本实际到达恢复边界。首次复核 `-k 'summary-position or (settled_model_has_exact_pending_originals and openai_chat_completions)'` **7 passed、1 failed、72 deselected／187.02秒**；唯一失败揭示旧测试以SQL `created_at`顺序假设`calls[-1]`总是目标position，而本样本账本的原时间排序不保证目标position末尾。改按reader解析出的精确logical position认定response，并保留完整字段断言，同筛选 **8 passed、72 deselected／211.04秒**。最终新增直接断言 pending reader以`no exact completed pending-task producer`拒绝真实summary来源，summary场`--basetemp=C:/qa-1134-summary-final` **1 passed、79 deselected／22.09秒**。从原XML核实summary请求之前root工具循环保留，HTTP总数为2；没有再发请求。
+
+根因与边界：固定LangGraph `_algo.py` PULL任务checkpoint namespace由parent namespace、node名和task ID组成；固定Deep Agents同步SubAgentMiddleware在父`task`调用内部运行子图。项目现有图模型位置含branch/task/purpose，summary则经`governed_summarization`以`purpose="summary"`直接调共享策略。当前普通pending reader仅有root agent原件与`FrameworkMessagePendingRead`能力；没有summary裁剪prompt的冻结来源，也没有将父task/子图namespace、子代理原响应与可靠业务身份关联的持久原件。故summary及nested child checkpoint仍待对账，不能松开root检查、仅凭`purpose`相同或把通用工具Task当ToolJob恢复。需要后续先建立必要输入/父子graph身份持久契约，再逐项TDD恢复；不是已实现范围。
+
+服务复用bigdata-major PostgreSQL/Redis DB12/RustFS与回环HTTP模型替身，无新镜像、无真实供应商调用。证据 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261213-step1134/`：red.xml SHA256 `3F835DBAB50CCF07BC14B146718666C419950CA7D4079EE4FE8146717100146F`；regression2.xml `0DB2AE11F1B760D33F7D12770E7E11711EAC537141ABEEA1116F0CD2721E3C9C`；summary-final.xml `A408AE241A87A48CBB81764A8A05E44FF95A859416075EC9BC61C152497B8FA4`。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1、§15 | §1134 | summary真实checkpoint强杀负例、root消息索引不假设创建时间顺序 | 相关矩阵8通过／1根因已定位的fixture断言失败后修正；最终summary 1通过 | summary输入持久来源、子代理nested checkpoint/domain identity、自然租约、A3/B/D/E/F与全套发布门 | 测试与记录同一提交 |
