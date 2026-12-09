@@ -1,4 +1,5 @@
 """Execution identity against the pinned SDK and its checkpoint write records."""
+from copy import deepcopy
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -399,9 +400,14 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
     from deepagents import create_deep_agent
     from deepagents.backends import StateBackend
     from deepagents.middleware import SubAgentMiddleware
+    from deepagents.middleware.subagents import create_sub_agent
     from langchain_core.tools import tool
     from langgraph.types import interrupt
+    from src.application.deep_agents.native_pending import (
+        collect_native_pending, collect_native_subagent_pending, validate_native_subagent_callback_position,
+    )
     from src.application.deep_agents.runtime_adapter import DEEP_AGENT_RUN_NAME, _invoke_with_subagent_events
+    from tests.test_runtime_binding_persistence import make_binding
 
     @tool
     def pause_for_review(value: str) -> str:
@@ -433,6 +439,36 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure():
     assert snapshot.tasks[0].interrupts
     assert [item["type"] for item in events] == ["started", "paused"], events
     assert events[0]["run_id"] == events[1]["run_id"]
+    binding = make_binding("callback-paused-child-thread", "callback-paused-child-turn").model_copy(
+        update={"thread_id": config["configurable"]["thread_id"]})
+
+    class BoundMemoryReader:
+        runtime_source = SimpleNamespace(binding=binding, task_id="original-task")
+
+        def __getattr__(self, name):
+            return getattr(saver, name)
+
+    reader = BoundMemoryReader()
+    agent.native_subagent_schema = lambda selected: (
+        create_sub_agent(child_spec) if selected == child_spec["name"] else pytest.fail(
+            "pending root selected a different frozen child"))
+    root_pending = await collect_native_pending(agent, reader, config)
+    child_pending = await collect_native_subagent_pending(agent, reader, config, root_pending)
+    checked_events = validate_native_subagent_callback_position(binding, root_pending, child_pending, events)
+    assert checked_events == tuple(events)
+
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+    for index, field in ((0, "tool_call_id"), (0, "checkpoint_namespace"),
+        (0, "task_path"), (0, "name"), (0, "parent_run_id"), (1, "run_id"), (1, "type")):
+        changed = deepcopy(events)
+        changed[index][field] = "foreign" if field != "type" else "failed"
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="native task position"):
+            validate_native_subagent_callback_position(binding, root_pending, child_pending, changed)
+    changed = deepcopy(events)
+    changed[0]["untrusted"] = "extra"
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="native task position"):
+        validate_native_subagent_callback_position(binding, root_pending, child_pending, changed)
 
 
 @pytest.mark.asyncio

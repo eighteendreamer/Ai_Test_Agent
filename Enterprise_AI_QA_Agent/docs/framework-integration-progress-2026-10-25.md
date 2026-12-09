@@ -41733,3 +41733,19 @@ TDD真实红样本：构造固定 Deep Agents `task` 子代理，child 工具调
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11/§6.2 | §1168 | `runtime_adapter.py` 仅将固定 SDK `GraphInterrupt` 事件标成 paused；`runtime_service.py` 持久事件映射、`turn_projection.py` 可读性及固定图 interrupt 红测 | 原生图红测先证实 `failed`/pending interrupt 矛盾；改后3定向通过，三模块176通过9 skip | child checkpoint/task/event 同事务 reader、pending digest/admission、资源释放/重获与独立Worker强杀恢复；完整v4保持active | 本节与代码/测试同一提交 |
+
+## 1169. v4 C §6.2/§10.1：暂停事件与原生 root/child task 位置对照
+
+在 `native_pending.py` 增加 compare-only `validate_native_subagent_callback_position`：输入是已读取的 root `NativePendingRead`、动态 child `NativeSubagentPendingRead` 和 callback 原件；该 helper 自身不证明 callback 原件来自数据库，后续调用方必须在 source transaction 中提供经 ACK/event row 核验的原件。验证 root proof 对应 binding/root thread、当前 root `tools` task 与唯一原 parent AI `task` tool call；child checkpoint namespace 必须等于 `tools:<root-task-id>`，child 类型必须等于 parent tool args；root 与 child StateSnapshot 必须保有相同 interrupt ID。生命周期 callback 限定为同一 run 的 `started → paused`，其 task path 使用固定 LangGraph `task_path_str` 从原 root `StateSnapshot.tasks[0].path` 复算，并逐项比较 tool_call_id、namespace、name、parent run。字段集必须严格匹配固定原件格式。任何缺项、漂移或无法对上的 interrupt 均以 `FrameworkMessageStageRecoveryRequired` 拒绝，不补写或修复原件。
+
+依据来源 → 本项目采用方式：固定 SDK 真实 interrupt 样本和现有 `_native_subagent_position`（按 parent task/tool call 选择动态 child schema）→ 以同一个 root task id 约束 child namespace，再把回调身份与 root/child 两份 checkpoint interrupt ID 交叉验证；仅用 callback 自带字段互相比较不足以授权恢复。
+
+TDD：先从真实固定 SDK interrupt 图扩展测试，要求 `validate_native_subagent_callback_position` 返回只读 callback 原件并拒绝 tool_call_id、namespace、task path、subagent name、parent run、run id、paused type 漂移。修复前因 helper 尚不存在而 import failure；添加 helper 后，首轮负例期望了裸 `ValueError`，与项目 recovery boundary 实际使用的 `FrameworkMessageStageRecoveryRequired` 不符，随后按既有契约修正断言；又记录一次测试漏导 `deepcopy` 的 NameError，补齐测试 import 后复验。真实正例与全部七类漂移负例通过。
+
+验证：`E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_native_position_sdk.py -q --tb=short`：**6 passed、3 skipped**。3 skip 为本轮未启用的真实 PostgreSQL/Redis 夹具；此 helper 正例用固定 SDK + InMemorySaver 原生 task/child interrupt 状态，因此不能算数据库 event-prefix 已持久化或 admission 实验。`compileall` 和限定 `git diff --check` 在提交前执行。
+
+此步提供 source-only 精确位置 compare，不读取 durable event rows，不将 callback 接入 `FrameworkMessagePendingRead`、pending digest 或 stage recovery link，也不授予图继续权。下一步将从已验证 checkpoint event prefix 读取 paused 原事件，并在同一 pending source transaction 中和 root/child proofs 比对；再改造现有 admission/digest 兼容路径，完成隔离 PG/Redis 与独立 Worker 强杀验证。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§11 | §1169 | `validate_native_subagent_callback_position`：对照 paused lifecycle、原 parent tool call、root task path、动态 child namespace 与共享 interrupt ID；固定 SDK 正例和七类漂移负例 | 固定SDK/InMemorySaver对照与原native pending动态namespace测试6通过3 skip；数据库持久化未运行 | 持久事件读取、统一pending read/digest/admission、child强杀续接/不重发/不重放与A1/A2/A3/B/C/D/E/F剩余目标 | 本节与代码/测试同一提交 |

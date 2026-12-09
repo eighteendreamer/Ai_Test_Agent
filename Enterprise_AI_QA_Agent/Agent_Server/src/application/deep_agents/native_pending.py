@@ -96,6 +96,65 @@ async def collect_native_subagent_pending(agent, saver, root_config, root_pendin
     return read
 
 
+def validate_native_subagent_callback_position(binding, root_pending, child_pending, callback_events):
+    """Compare a paused callback pair to the exact native root/child task.
+
+    This does not authenticate event persistence. The caller must supply the
+    exact event rows after validating their durable ACK source.
+    """
+    from langchain_core.messages import AIMessage
+    from langgraph.pregel._algo import task_path_str
+
+    root = root_pending.snapshot
+    _require(root_pending.proof.binding_fingerprint == binding.fingerprint
+        and root_pending.proof.thread_id == binding.thread_id
+        and root_pending.proof.checkpoint_namespace == ""
+        and root.next == ("tools",) and len(root.tasks) == 1,
+        "Paused subagent callback has no exact native root task position")
+    task = root.tasks[0]
+    messages = root.values.get("messages", [])
+    source_message = next((message for message in reversed(messages) if isinstance(message, AIMessage)), None)
+    _require(task.name == "tools" and task.error is None and task.interrupts
+        and source_message is not None and not source_message.invalid_tool_calls
+        and len(source_message.tool_calls) == 1,
+        "Paused subagent callback has no matching interrupted root task call")
+    call, = source_message.tool_calls
+    expected_namespace = f"tools:{task.id}"
+    _require(call.get("name") == "task" and call.get("id")
+        and isinstance(call.get("args"), dict)
+        and call["args"].get("subagent_type") == child_pending.subagent_type
+        and child_pending.root_checkpoint_id == root_pending.proof.checkpoint_id
+        and child_pending.root_task_id == task.id
+        and child_pending.checkpoint_namespace == expected_namespace,
+        "Paused subagent callback differs from its native task or child checkpoint position")
+    child_interrupt_ids = {
+        interrupt.id
+        for child_task in child_pending.snapshot.tasks
+        for interrupt in child_task.interrupts
+    }
+    root_interrupt_ids = {interrupt.id for interrupt in task.interrupts}
+    _require(child_pending.snapshot.next and child_interrupt_ids
+        and root_interrupt_ids == child_interrupt_ids,
+        "Paused subagent callback has no matching root and child native interrupt")
+    _require(isinstance(callback_events, (list, tuple)) and len(callback_events) == 2,
+        "Paused subagent callback lifecycle is incomplete")
+    started, paused = callback_events
+    expected_fields = {"type", "name", "run_id", "parent_run_id", "tool_call_id",
+        "checkpoint_namespace", "task_path"}
+    _require(all(isinstance(item, dict) and set(item) == expected_fields
+            and all(isinstance(value, str) for value in item.values()) for item in callback_events)
+        and started.get("type") == "started" and paused.get("type") == "paused"
+        and started.get("run_id") and started.get("run_id") == paused.get("run_id")
+        and all(started.get(key) and started.get(key) == paused.get(key)
+            for key in ("name", "parent_run_id", "tool_call_id", "checkpoint_namespace", "task_path"))
+        and started.get("name") == child_pending.subagent_type
+        and started.get("tool_call_id") == call["id"]
+        and started.get("checkpoint_namespace") == expected_namespace
+        and started.get("task_path") == task_path_str(tuple(task.path)),
+        "Paused subagent callback differs from its exact native task position")
+    return tuple(deepcopy(callback_events))
+
+
 def _native_subagent_pending_material(root_pending, saver, namespace, subagent_type, snapshot, original):
     source = saver.runtime_source
     exact = (snapshot.config or {}).get("configurable", {})
