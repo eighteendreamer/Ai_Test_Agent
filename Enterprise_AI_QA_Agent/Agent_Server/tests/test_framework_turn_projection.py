@@ -385,6 +385,21 @@ def test_callback_source_rejects_native_lifecycle_without_checkpoint_namespace()
         project_deep_agent_callback_facts(events, turn_id="turn", returned_event_offset=2)
 
 
+def test_callback_source_rejects_started_completed_task_identity_drift_even_with_matching_digest():
+    from src.application.runtime.turn_projection import project_deep_agent_callback_facts
+    from src.schemas.framework_approval import approval_value_hash
+
+    events, _ = callback_collection()
+    for index, tool_call_id in ((2, "native-call"), (3, "different-call")):
+        raw = events[index]["payload"]["subagent_event"]
+        raw.update({"tool_call_id": tool_call_id, "checkpoint_namespace": "tools:task-1",
+            "task_path": "task-path-1"})
+    callbacks = [item["payload"]["subagent_event"] for item in events[2:4]]
+    events[-1]["payload"]["callback_events_sha256"] = approval_value_hash(callbacks)
+    with pytest.raises(ValueError, match="lifecycle identity"):
+        project_deep_agent_callback_facts(events, turn_id="turn", returned_event_offset=2)
+
+
 @pytest.mark.parametrize("changed", ["offset", "boolean_offset", "prefix", "boundary", "turn", "pilot_stage",
     "adapter_stage", "stage_type", "missing_stage", "missing_raw", "future", "unknown_field", "type", "value", "digest", "missing_digest"])
 def test_callback_source_rejects_missing_changed_or_unsupported_originals(changed):
@@ -419,7 +434,7 @@ def test_callback_source_rejects_missing_changed_or_unsupported_originals(change
     elif changed == "value":
         events[2]["payload"]["subagent_event"]["run_id"] = None
     elif changed == "digest":
-        events[2]["payload"]["subagent_event"]["run_id"] = "changed"
+        events[-1]["payload"]["callback_events_sha256"] = "0" * 64
     elif changed == "missing_digest":
         events[-1]["payload"].pop("callback_events_sha256")
     with pytest.raises(ValueError, match="Original Deep Agents callback"):

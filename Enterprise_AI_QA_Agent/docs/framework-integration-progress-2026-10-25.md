@@ -41707,3 +41707,15 @@ TDD/查证：续接时原红测错误要求 task callback 的 namespace 为空�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1 | §1166 | `runtime_adapter.py` 捕获 SDK 原生 task callback 位置；`turn_projection.py` 校验完整新格式并保留 legacy；固定 SDK、合成失败与投影反例测试 | 同进程 callback→`ObservedMemorySaver.put_writes` task id/path 精确匹配；运行时适配与投影模块168通过6 skip；定向测试4通过1 skip | event/task 原件接入 unified digest/admission；隔离 PostgreSQL event 持久化、child 强杀不重发/不重放及剩余全系统阶段 | 本节、上述代码与测试同一提交 |
+
+## 1167. v4 C §6.2/§10.1：校验子代理生命周期原生身份连续性
+
+仅有单条 callback 字段形状和 completion digest，并不能证明同一个 SDK run 的 started 与 completed/failed 指向同一原生 task。新增投影校验：以 `run_id` 关联生命周期；started 必须唯一，terminal 必须有尚未结案的 started，且 name、parent run、tool_call_id、checkpoint namespace 和 task path 等原身份字段逐字节等值。started 可暂时没有 terminal，覆盖图停在原生 child checkpoint 的合法中断窗口；terminal 重复、无 started、identity 漂移一律拒绝。若 run 的 started 位于本次 ACK 前缀，则从原事件前缀读取它，仅用于验证后缀 terminal，不把它重复投影。
+
+TDD：先加一个即使回调 digest 同步重算也会让同一 run 的 tool_call_id 在 started/completed 间漂移的反例；修改前测试 **1 failed**，确认当前只校验 payload hash 和字段形状、放过生命周期身份漂移。实现后，原 suffix-only 测试发现 start 在 prefix、terminal 在 suffix 的真实允许形态；将 prefix start 作为只读身份上下文后通过。原 digest 漂移负例相应改为只篡改 digest，使它仍专测摘要校验，不与 lifecycle validator 重复。错误/失败原因与修正均保留在本节。
+
+实际验证：`E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py -q --tb=short`：**169 passed、6 skipped**；6 个 skip 来自未启用的 PostgreSQL/Redis live fixture。`compileall` 与定向 `git diff --check` 通过。当前验证仅覆盖回调规则与运行时/投影替身，不等于 pending digest、真实 event-store 持久化或 child 强杀续接已完成。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1 | §1167 | `turn_projection.py` 增加跨 prefix/suffix lifecycle identity validation；回归唯一 start、terminal 配对、task identity 漂移及合法 prefix-start | 漂移反例先红后绿；运行时与投影模块169通过6 skip；编译/diff通过 | 将持久 lifecycle facts 纳入 pending source read/digest/admission，再完成 PG 实验及 child 停止恢复闭环；全系统目标继续开放 | 本节与代码/测试同一提交 |

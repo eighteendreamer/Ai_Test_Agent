@@ -161,6 +161,27 @@ def _deep_agent_callback_events(event_log, *, turn_id, returned_event_offset):
     if any(item.get("payload", {}).get("turn_id") != turn_id for item in suffix):
         raise ValueError("Original Deep Agents callback collection differs from its Turn")
     callbacks = []
+    suffix_run_ids = {
+        raw.get("run_id")
+        for item in suffix
+        if item.get("type", "").startswith("graph.subagent_")
+        and isinstance((raw := item.get("payload", {}).get("subagent_event")), dict)
+    }
+    lifecycle_context = []
+    for item in event_log[:returned_event_offset]:
+        if item.get("type") != "graph.subagent_started" or item.get("payload", {}).get("turn_id") != turn_id:
+            continue
+        raw = item.get("payload", {}).get("subagent_event")
+        if not isinstance(raw, dict) or raw.get("run_id") not in suffix_run_ids:
+            continue
+        legacy_fields = {"type", "name", "run_id", "parent_run_id"}
+        native_fields = legacy_fields | {"tool_call_id", "checkpoint_namespace", "task_path"}
+        valid_shape = frozenset(raw) in {frozenset(legacy_fields), frozenset(native_fields)}
+        if (not valid_shape or any(not isinstance(value, str) for value in raw.values())
+            or raw.get("type") != "started"
+            or (set(raw) == native_fields and not all(raw.get(key) for key in native_fields - {"type"}))):
+            raise ValueError("Original Deep Agents callback material is missing or has an unsupported format")
+        lifecycle_context.append(deepcopy(raw))
     for item in suffix:
         event_type = item.get("type", "")
         if not event_type.startswith("graph.subagent_"):
@@ -177,7 +198,25 @@ def _deep_agent_callback_events(event_log, *, turn_id, returned_event_offset):
                 "name", "run_id", "parent_run_id", "tool_call_id", "checkpoint_namespace", "task_path")))):
             raise ValueError("Original Deep Agents callback material is missing or has an unsupported format")
         callbacks.append(deepcopy(raw))
+    _validate_deep_agent_callback_lifecycle([*lifecycle_context, *callbacks])
     return callbacks
+
+
+def _validate_deep_agent_callback_lifecycle(callbacks):
+    """Require each terminal callback to close its exact original start event."""
+    active = {}
+    terminal = set()
+    for callback in callbacks:
+        run_id = callback["run_id"]
+        identity = {key: value for key, value in callback.items() if key != "type"}
+        if callback["type"] == "started":
+            if run_id in active or run_id in terminal:
+                raise ValueError("Original Deep Agents lifecycle identity has duplicate start")
+            active[run_id] = identity
+        elif run_id not in active or run_id in terminal or active[run_id] != identity:
+            raise ValueError("Original Deep Agents lifecycle identity differs from its start")
+        else:
+            terminal.add(run_id)
 
 
 def completed_deep_agent_state(
