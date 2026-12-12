@@ -42017,3 +42017,13 @@ Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。契约命令 `& $py
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/§11、F §14.1、P0 §8.3 | §1186 | RuntimeService、message_recovery/stages、PostgresAgentTaskStore、Worker/Stage、pending fixture 及回归；同步 runtime-route-controls | 契约1055通过298跳过，实服组829通过 | Stage61 实际旧制品延后与冷 Worker，子图 v8 失租窗口、供应商/逐模式与跨主机 | 本节同提交，见 git log |
+
+## 1187. v4 C §11、F §14.1 Stage61 归档读者延后及两次独立进程继续（2026-12-12）
+
+§1186 提交 `711c2a018`。本节仅扩展既有 test_settled_ordinary_wait_recovers_in_a_fresh_worker 的实服证明，无新业务行为，不重复制造红测。复用 test_framework_release_workers.run_worker 的隔离导入和 database_state 逐表摘要，增加 §1184 实际归档 `27f45cf3c82b3c3151f34c0177211ebba716c4d1`，保留 Stage49、50。旧进程只收到一次，因 framework_message_stage_unavailable 延后，未执行、未改行、重试数不增，原投递在 PEL。新冷 Worker 接管同一投递，核验暂停且未新增模型调用、资源释放。显式 submit_resume 后另一个新进程完成，重投只 ACK，合计两次受控 HTTP 模型请求、两条工具消息、原 Job 不变、无新工具效果和死信。首 owner 失租由 fixture 注入。旧版为还原的历史源码，新版为工作区启动，复用同一 Python 依赖环境，不是双机 E4。
+
+Agent_Server 使用 E:\MiniConda3\envs\Agent\python.exe，先运行同下命令仅选 `'tests/test_framework_message_pending_recovery.py::test_settled_ordinary_wait_recovers_in_a_fresh_worker[27f45cf3c82b3c3151f34c0177211ebba716c4d1-61-archived_pause-openai_chat_completions]'`，c1187-check.xml **1 passed／72.22s**，SHA256 `63742CEE32D6BAB67DA29F9E190619BA529D3BF317957F3D2C68AABE2AF1A8E6`。再运行 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; & $py -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_message_pending_recovery.py::test_settled_ordinary_wait_recovers_in_a_fresh_worker tests/test_framework_message_pending_recovery.py::test_native_recovery_keeps_pause_until_explicit_resume tests/test_framework_message_pending_recovery.py::test_inherited_pause_rejects_drift_before_execution tests/test_framework_message_pending_recovery.py::test_settled_ordinary_wait_recovers_original_graph_and_all_application_material tests/test_framework_release_workers.py::test_archived_old_consumer_defers_and_verified_reader_finishes_same_delivery_once -q -x -rs --tb=short --basetemp=.codex-logs/c1187-live-tmp --junitxml=.codex-logs/c1187-live.xml`，**10 passed、0 skipped、0 deselected／248.57s**，SHA256 `664FC50152F8E2F76707CD0E965E89377A5D5B89B8B316265D0FBB57944F2A5F`。限定 compileall、git diff --check 通过，未运行独立 lint/类型检查。两个临时实例均已核验停库、清理专属目录，main:5432 online。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、F §14.1 | §1187 | framework_pending_message_fixture、test_framework_message_pending_recovery | 目标1通过，历史读者及实服组10通过 | 子图停车投影前失租、跨主机 E4、其余 §1186 出口 | 本节同提交，见 git log |

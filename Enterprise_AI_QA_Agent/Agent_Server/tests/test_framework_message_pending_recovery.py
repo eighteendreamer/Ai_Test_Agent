@@ -333,8 +333,11 @@ async def test_settled_ordinary_wait_recovers_original_graph_and_all_application
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
-@pytest.mark.parametrize("ordinary_pending_message", ["archived_reader"], indirect=True)
-@pytest.mark.parametrize("old_revision,old_stage", [("7cb233c994ed869fef0adfe23447fd2d79455e51", 49), ("24435b225", 50)])
+@pytest.mark.parametrize("old_revision,old_stage,ordinary_pending_message", [
+    ("7cb233c994ed869fef0adfe23447fd2d79455e51", 49, "archived_reader"),
+    ("24435b225", 50, "archived_reader"),
+    ("27f45cf3c82b3c3151f34c0177211ebba716c4d1", 61, "archived_pause"),
+], indirect=["ordinary_pending_message"])
 async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(
     ordinary_pending_message, root_budget_provider, tmp_path, old_revision, old_stage,
 ):
@@ -375,7 +378,7 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(
         assert successor is not None and successor.operation == "message_recover"
         assert await h.outbox.relay_once(queue) == 1
         stage = h.pending_stages.get(h.owner.id, h.session_id)
-        assert stage.schema_version == 51
+        assert stage.schema_version == (62 if old_stage == 61 else 51)
         checkout = Path(__file__).resolve().parents[2]
         release_store = tmp_path / f"stage{old_stage}-release"
         reference = await asyncio.to_thread(archive_release, checkout, release_store,
@@ -418,6 +421,33 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(
 
         await join_worker(start_worker("execution-drain"))
         completed = await h.tasks.get(successor.id)
+        if old_stage == 61:
+            from src.schemas.agent_task import AgentTaskCommandV2
+            from src.schemas.session import ResumeSessionRequest
+
+            assert (completed.status, completed.result_status) == ("paused", "paused"), completed.error_code
+            assert completed.attempt_no == 1 and not await queue.pending()
+            assert await h.redis.xrange(queue.stream) == entries
+            assert len(requests) == 1 and await h.redis.get(f"{h.prefix}:framework-effects") is None
+            assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
+            parked = completed
+            paused_snapshot = await h.store.get_latest_snapshot(h.session_id)
+            assert paused_snapshot.stage == "paused"
+            binding, parent = await h.tasks.get_framework_pause_resume_context(h.session_id, paused_snapshot.id)
+            assert parent.id == parked.id and binding == h.binding
+            command = AgentTaskCommandV2(task_id="cold-resume", operation="manual_resume", session_id=h.session_id,
+                turn_id=binding.turn_id, request_id="continue-cold", trace_id=parent.trace_id,
+                runtime_binding=binding, parent_task_id=parent.id, reference_id=paused_snapshot.id,
+                project_id=parent.project_id)
+            resumed = await h.tasks.submit_resume(command, ResumeSessionRequest(reason="explicit continue",
+                client_request_id=command.request_id), idempotency_key=command.request_id)
+            assert await h.outbox.relay_once(queue) == 1
+            entries = await h.redis.xrange(queue.stream)
+            assert len(entries) == 2
+            await join_worker(start_worker())
+            assert await h.tasks.get(parked.id) == parked
+            completed = await h.tasks.get(resumed.id)
+            assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") == "2"
         assert completed.status == "completed" and completed.result_status == "completed"
         assert completed.attempt_no == 1
         assert not await queue.pending()
@@ -425,9 +455,9 @@ async def test_settled_ordinary_wait_recovers_in_a_fresh_worker(
         assert await h.redis.xlen(queue.stream + ":dead_letter") == 0
 
         # A duplicate stream delivery must only ACK the durable terminal task.
-        await queue.enqueue(outbox(h, successor.id)["payload"])
+        await queue.enqueue(outbox(h, completed.id)["payload"])
         await join_worker(start_worker())
-        assert await h.tasks.get(successor.id) == completed
+        assert await h.tasks.get(completed.id) == completed
 
         assert await h.tasks.get(h.owner.id) == original_task
         assert [job.model_dump(mode="json") for job in await h.jobs.list_jobs(h.session_id)] == original_jobs

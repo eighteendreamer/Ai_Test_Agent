@@ -39,7 +39,7 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
     session.status = SessionStatus.idle
     await h.store.save_session(session)
     binding_options = {'model_config_fingerprint': fingerprint}
-    if artifact_mode == 'archived_reader':
+    if artifact_mode in {'archived_reader', 'archived_pause'}:
         from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 
         binding_options['dependency_lock_sha256'] = FrameworkWorkerCapabilities.from_artifact(
@@ -162,7 +162,7 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
     h.pending_requests = requests
     h.pending_original_effects = list(h.effects)
     h.pending_original_jobs = [job.model_dump(mode='json') for job in await h.jobs.list_jobs(h.session_id)]
-    if artifact_mode == 'pause_before_expiry':
+    if artifact_mode in {'pause_before_expiry', 'archived_pause'}:
         h.settings.deep_agents.pause_requests_enabled = True
         assert await h.tasks.pause(h.session_id, reason='hold after tool settlement')
     h.expired = await expire(h, h.owner)
