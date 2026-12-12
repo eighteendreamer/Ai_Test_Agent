@@ -42055,3 +42055,13 @@ Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。契约命令 `& $py
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/§11、F §14.1、P0 §8.3 | §1189 | message_recovery、Stage/Worker、SessionService、RuntimeService、paused_subagent_live、Worker/harness/入口契约 | 契约1053通过333跳过，消费方116通过168跳过，实服组830通过 | Stage62 真实归档、子图强杀与部分事件、跨主机 E4、供应商和逐模式 | 本节同提交，见 git log |
+
+## 1190. v4 C §11、F §14.1 Stage62 归档与 Stage63 子图暂停后继交接（2026-12-13）
+
+§1189 提交 `1cad6ebc1`。只扩充验收，不改运行语义。复用 §1187 的 release archive、run_worker 与 database_state，核验真实 `0f8872f5297fd4ef439501d45842ea444ec58bb1` 的锁与 Stage62 上限。旧进程收到一次并以 framework_message_stage_unavailable 延后，未重试、未执行，逐表哈希不变，同一消息留在 PEL。独立新进程接手，原生消息及暂停位置一致、适配器调用零次、无工具效果，释放资源。显式继续后另一进程完成，同一适配器累计调用一次；第三进程重投暂停与完成任务、PEL 和死信均为空，原 Job 和两项终态未变。本地受控 HTTP 模型共四次请求。首次失租由 fixture 注入，复用同机 Python 环境，未模拟双机或真实供应商。
+
+Agent_Server 使用 E:\MiniConda3\envs\Agent\python.exe，先仅运行 `'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-cold-workers]'`，c1190-check.xml **1 passed／90.21s**，SHA256 `91CE4F1076390D40022D26F8474C803D74733527C4CFD8C4153921DD7D5F0432`。再运行 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; & $py -X utf8 .codex-logs/c1155_bigdata_validation.py 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-cold-workers]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-after-model]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-audit-drift]' tests/test_framework_release_workers.py::test_archived_old_consumer_defers_and_verified_reader_finishes_same_delivery_once tests/test_agent_v2_worker_contract.py::test_paused_child_digest_stage61_is_deferred_by_workers_that_only_read_stage60 tests/test_agent_v2_worker_contract.py::test_stage61_paused_child_continuation_requires_source_proof_and_event_references -q -x -rs --tb=short --basetemp=.codex-logs/c1190-live-tmp --junitxml=.codex-logs/c1190-live.xml`，**6 passed、0 skipped、0 deselected／185.16s**，SHA256 `203B6BAE2F7E3E8A67E2B4844EAFFD910F4732D7778720DA487AC4D52AD6AA05`。限定 compileall、git diff --check 通过。未跑独立 lint/类型检查。两次已停临时库专属目录已清理，main:5432 online。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、F §14.1 | §1190 | test_framework_paused_subagent_live | 目标1通过，含归档与再次失租组6通过 | 子图独立强杀、部分事件恢复及 §1189 其余出口 | 本节同提交，见 git log |

@@ -46,6 +46,7 @@ async def live_model_objects(projection_harness):
     pytest.param(False, False, "before_model", None, id="user-before-model"),
     pytest.param(False, False, "after_model", "unchanged", id="user-after-model"),
     pytest.param(False, False, "before_model", "audit-drift", id="user-audit-drift"),
+    pytest.param(False, False, "after_model", "cold", id="user-cold-workers"),
 ])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
@@ -115,8 +116,14 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         session = await h.store.get_session(h.session_id)
         session.status = SessionStatus.idle
         await h.store.save_session(session)
+        binding_options = {}
+        if second_loss == "cold":
+            from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+
+            binding_options["dependency_lock_sha256"] = FrameworkWorkerCapabilities.from_artifact(
+                deepagents_available=True).dependency_lock_sha256
         h.binding = make_binding(h.session_id, "paused-child-" + uuid4().hex,
-            model_config_fingerprint=model_config_fingerprint(config))
+            model_config_fingerprint=model_config_fingerprint(config), **binding_options)
         calls = PostgresFrameworkModelCalls(h.settings)
         await calls.initialize()
         h.paused_live_calls = calls
@@ -257,6 +264,9 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             from tests.test_framework_approval_recovery import run_delivery
 
             caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
+            if second_loss == "cold":
+                h.calls = calls
+                h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:park-child:v2"
             successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
                 native_reader=adapter.open_native_reader)
             assert successor is not None, [getattr(event, "reason", None) for event in caplog.records
@@ -268,6 +278,9 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             assert link.pause_request_sha256 and await h.tasks.pause_request(successor.id) == (True, "hold child " + boundary)
             assert (await h.tasks.ensure_framework_message_recovery(h.owner.id,
                 native_reader=adapter.open_native_reader)).id == successor.id
+            if second_loss == "cold":
+                await _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs)
+                return
             if second_loss:
                 claimed = await h.tasks.claim(successor.id, worker_id="lost-before-parking", expected_binding=h.binding)
                 await h.tasks.begin(claimed, resource_id="lost-before-parking", fencing_token=4)
@@ -507,3 +520,90 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         assert restored.original_sha256 == read.original_sha256
         assert transactional_read() == read
         assert len(requests) == expected_requests and h.effects == before_effects
+
+
+async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs):
+    """Exercise the archived reader and real Redis delivery without sharing the original adapter."""
+    import asyncio
+    import multiprocessing
+    from pathlib import Path
+
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.framework_release_archive import archive_release, restore_release
+    from src.schemas.agent_task import AgentTaskCommandV2
+    from src.schemas.session import ResumeSessionRequest
+    from tests.framework_worker_diagnostics import framework_worker_process
+    from tests.test_framework_approval_recovery import outbox
+    from tests.test_framework_model_reader_admission import database_state
+    from tests.test_framework_release_workers import run_worker
+
+    h.settings.deep_agents.enabled = True
+    h.settings.deep_agents.checkpoint_enabled = True
+    queue = RedisTaskQueue(h.settings.database.redis_url, stream=h.settings.orchestration.agent_task_v2_stream,
+        group="control-v2", client=h.redis)
+    await queue.connect()
+
+    async def deliver(worker_id):
+        worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, "none", "settled-model-continue",
+                "inspect_value", True, "openai_chat_completions", url, worker_id))
+        worker.start()
+        try:
+            await asyncio.to_thread(worker.join, 90)
+            assert worker.exitcode == 0, (worker_id, worker.pid, worker.exitcode)
+        finally:
+            if worker.is_alive():
+                worker.terminate()
+                await asyncio.to_thread(worker.join, 10)
+        assert not await queue.pending()
+        assert await h.redis.xlen(queue.stream + ":dead_letter") == 0
+        assert await h.redis.get(f"{h.prefix}:framework-effects") is None
+
+    try:
+        assert await h.outbox.relay_once(queue) == 1
+        entries = await h.redis.xrange(queue.stream)
+        assert len(entries) == 1
+        store, source = tmp_path / "stage62-release", tmp_path / "stage62-source"
+        reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], store,
+            revision="0f8872f5297fd4ef439501d45842ea444ec58bb1")
+        manifest = restore_release(store, reference, source)
+        capabilities = manifest.environment["worker_capabilities"]
+        assert capabilities["message_stage_max_version"] == 62
+        assert capabilities["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
+        before = database_state(h)
+        old = await run_worker(h, (store, {"old": (source, reference, manifest)}), "old",
+            consumer="stage62-reader", group=queue.group)
+        assert old["seen"] == 1 and old["processed"] == old["executions"] == old["retry_count"] == 0
+        assert old["reasons"] == ["framework_message_stage_unavailable"]
+        pending, = await queue.pending()
+        assert pending["message_id"] == old["message_id"] == entries[0][0]
+        assert pending["consumer"] == "stage62-reader" and database_state(h) == before
+        await deliver("cold-child-parking")
+        parked = await h.tasks.get(successor.id)
+        assert (parked.status, parked.result_status, parked.attempt_no) == ("paused", "paused", 1), parked.error_code
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        assert snapshot.stage == "paused" and snapshot.graph_state["pending_turn"]["native_pause"] == actual.metadata["native_pause"]
+        assert snapshot.graph_state["framework_messages"] == actual.framework_messages
+        assert await h.redis.xrange(queue.stream) == entries and len(requests) == 3
+        assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
+        assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") is None
+        binding, parent = await h.tasks.get_framework_pause_resume_context(h.session_id, snapshot.id)
+        assert parent.id == parked.id and binding == h.binding
+        command = AgentTaskCommandV2(task_id="cold-child-continue", operation="manual_resume", session_id=h.session_id,
+            turn_id=binding.turn_id, request_id="explicit-child-continue", trace_id=parent.trace_id,
+            runtime_binding=binding, parent_task_id=parent.id, reference_id=snapshot.id, project_id=parent.project_id)
+        resumed = await h.tasks.submit_resume(command, ResumeSessionRequest(reason="continue child",
+            client_request_id=command.request_id), idempotency_key=command.request_id)
+        assert await h.outbox.relay_once(queue) == 1
+        await deliver("cold-child-continue")
+        finished = await h.tasks.get(resumed.id)
+        assert (finished.status, finished.result_status) == ("completed", "completed"), finished.error_code
+        assert (await h.store.get_latest_snapshot(h.session_id)).stage == "completed"
+        await queue.enqueue(outbox(h, parked.id)["payload"])
+        await queue.enqueue(outbox(h, finished.id)["payload"])
+        await deliver("cold-child-duplicates")
+        assert await h.tasks.get(parked.id) == parked and await h.tasks.get(finished.id) == finished
+        assert len(requests) == 4 and await h.redis.get(f"{h.prefix}:framework-adapter-calls") == "1"
+        assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
+    finally:
+        await queue.close()
