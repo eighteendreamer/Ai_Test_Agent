@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import sys
@@ -34,13 +35,18 @@ def main():
         from src.infrastructure.postgres_runtime import postgres_connect
 
         settings = get_settings()
+
+        @contextmanager
+        def open_postgres_cursor():
+            with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                yield cursor
+
         with args.output.open("x", encoding="utf-8") as output:
             client = Redis.from_url(settings.database.redis_url, decode_responses=True,
                 socket_timeout=5, socket_connect_timeout=5)
             try:
-                with postgres_connect(settings) as connection, connection.cursor() as cursor:
-                    records = sample_runtime_clocks(client, cursor, output,
-                        duration_seconds=args.duration_seconds, interval_seconds=args.interval_seconds)
+                records = sample_runtime_clocks(client, open_postgres_cursor, output,
+                    duration_seconds=args.duration_seconds, interval_seconds=args.interval_seconds)
             finally:
                 client.close()
         report = summarize_clock_observations(records, tolerance_ms=args.tolerance_ms)

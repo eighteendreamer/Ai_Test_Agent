@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -116,6 +117,7 @@ def test_host_wall_clock_adjustment_is_not_reported_as_service_clock_jump():
 
 
 def test_sampling_is_read_only_and_retains_partial_output_on_service_failure():
+    from contextlib import nullcontext
     from src.runtime.runtime_clock_observations import sample_runtime_clocks
 
     original = originals()[0]
@@ -136,7 +138,7 @@ def test_sampling_is_read_only_and_retains_partial_output_on_service_failure():
 
     redis, cursor, output = Redis(), Cursor(), io.StringIO()
     with pytest.raises(RuntimeError, match="private service error"):
-        sample_runtime_clocks(redis, cursor, output, duration_seconds=1, interval_seconds=.001)
+        sample_runtime_clocks(redis, lambda: nullcontext(cursor), output, duration_seconds=1, interval_seconds=.001)
 
     row, = [json.loads(line) for line in output.getvalue().splitlines()]
     assert row["redis_time"] == original["redis_time"] and row["postgres_time"] == original["postgres_time"]
@@ -206,6 +208,117 @@ def test_cli_service_failure_keeps_raw_samples_and_renders_only_error_type(tmp_p
     assert client.closed and not output.with_suffix(".summary.json").exists()
     sample, = [json.loads(line) for line in output.read_text().splitlines()]
     assert sample["redis_time"] == original["redis_time"]
+
+
+def test_cli_releases_read_transaction_before_each_sample_wait(tmp_path, monkeypatch):
+    from contextlib import contextmanager, nullcontext
+    from types import SimpleNamespace
+    from redis import Redis
+    from src.cli.runtime_clock_observations import main
+    from src.core import config
+    from src.infrastructure import postgres_runtime
+    from src.runtime import runtime_clock_observations as clocks
+
+    original = originals()[0]
+    statements, waits = [], []
+    active = False
+
+    class Cursor:
+        def execute(self, statement):
+            assert active
+            statements.append(statement)
+
+        def fetchone(self):
+            return {"observed_at": datetime.fromisoformat(original["postgres_time"])}
+
+    @contextmanager
+    def connect(settings):
+        nonlocal active
+        assert not active
+        active = True
+        try:
+            yield SimpleNamespace(cursor=lambda: nullcontext(Cursor()))
+        finally:
+            active = False
+
+    def wait(seconds):
+        waits.append(active)
+
+    ticks = iter([0, 0, 0, 1, 2, 2, 3, 1_000_000_000])
+    monkeypatch.setattr(clocks, "perf_counter_ns", lambda: next(ticks))
+    monkeypatch.setattr(clocks, "sleep", wait)
+    client = SimpleNamespace(time=lambda: original["redis_time"], close=lambda: None)
+    monkeypatch.setattr(Redis, "from_url", lambda *a, **kw: client)
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(database=SimpleNamespace(redis_url="fixture")))
+    monkeypatch.setattr(postgres_runtime, "postgres_connect", connect)
+    output = tmp_path / "samples.jsonl"
+    monkeypatch.setattr(sys, "argv", ["clock-observations", "--output", str(output), "--duration-seconds", "1"])
+    main()
+    assert waits == [False, False]
+    assert statements == ["SET TRANSACTION READ ONLY", "SELECT clock_timestamp() AS observed_at"] * 2
+    assert len(output.read_text().splitlines()) == 2
+
+
+@pytest.mark.skipif(os.getenv("RUN_LIVE_POSTGRES_TESTS") != "1" or os.getenv("RUN_LIVE_REDIS_TESTS") != "1",
+    reason="requires isolated live PostgreSQL and Redis")
+def test_live_observer_does_not_block_concurrent_checkpoint_index(tmp_path, monkeypatch):
+    """Check the open transaction from §1194 even when the index misses the race."""
+    from contextlib import contextmanager
+    from uuid import uuid4
+    from src.cli.runtime_clock_observations import main
+    from src.core.config import get_settings
+    from src.infrastructure import postgres_runtime
+    from src.infrastructure.sqlalchemy_runtime import postgres_engine
+    from src.runtime import runtime_clock_observations as clocks
+
+    name = "clock_index_" + uuid4().hex
+    output = tmp_path / "clock.jsonl"
+    monkeypatch.setattr(sys, "argv", ["clock-observations", "--output", str(output), "--duration-seconds", "1"])
+    settings = get_settings()
+    connect = postgres_runtime.postgres_connect
+    observed_pids = []
+
+    @contextmanager
+    def identify_sampler(settings):
+        with connect(settings) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid() AS pid")
+                observed_pids.append(cursor.fetchone()["pid"])
+            connection.rollback()
+            yield connection
+
+    monkeypatch.setattr(postgres_runtime, "postgres_connect", identify_sampler)
+    with postgres_engine(settings).connect().execution_options(isolation_level="AUTOCOMMIT") as ddl:
+        ddl.exec_driver_sql(f"CREATE TABLE {name} (checkpoint_id text)")
+        try:
+            attempts = []
+            idle_transactions = []
+
+            def build_while_waiting(seconds):
+                idle_transactions.append(ddl.exec_driver_sql(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+                    "AND pid=%s AND xact_start IS NOT NULL", (observed_pids[-1],)).scalar_one())
+                if not attempts:
+                    try:
+                        ddl.exec_driver_sql("SET statement_timeout='2s'")
+                        ddl.exec_driver_sql(f"CREATE INDEX CONCURRENTLY {name}_idx ON {name} (checkpoint_id)")
+                    except Exception as exc:
+                        attempts.append(str(exc))
+                    else:
+                        attempts.append("created")
+                    finally:
+                        ddl.exec_driver_sql("RESET statement_timeout")
+                original_sleep(seconds)
+
+            original_sleep = clocks.sleep
+            monkeypatch.setattr(clocks, "sleep", build_while_waiting)
+            main()
+            assert attempts == ["created"]
+            assert len(observed_pids) == len(idle_transactions)
+            assert idle_transactions and not any(idle_transactions)
+            assert json.loads(output.with_suffix(".summary.json").read_text())["sample_count"] >= 2
+        finally:
+            ddl.exec_driver_sql(f"DROP TABLE {name}")
 
 
 def test_cli_help_describes_an_explicit_read_only_observation():

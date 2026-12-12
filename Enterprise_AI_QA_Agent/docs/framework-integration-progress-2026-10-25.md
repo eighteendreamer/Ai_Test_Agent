@@ -42141,3 +42141,19 @@ c1194-live **140 passed、1 error、0 skipped、0 deselected／1120.08s**，JUni
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/§11、H07、F §14.1、P0 §8.3 | §1194 | event_completion、message_pending_reader、message_result_reader、message_recovery、Stage/Worker、paused_subagent_live、task_control、Worker/harness 契约 | 契约1168通过559跳过，实服140通过1报错，原参数独立3通过，含连续强杀 | 诊断长事务、真实跨引擎矩阵、供应商及跨主机发布 | 本节同提交，见 git log |
+
+## 1195. v4 C §11、§13.3 H07/H12 时钟诊断不跨样本占用检查点库事务（2026-12-13）
+
+§1194 提交 `acca79670`。原始失败 c1194-live.log 中 CREATE INDEX CONCURRENTLY checkpoints_thread_id_idx 等采样方 virtual transaction 172.901秒。CLI 在循环外进入 postgres_connect，一次 SET TRANSACTION READ ONLY 覆盖了全部文件写入和等待。参考 src/infrastructure/sqlalchemy_runtime.py 的 _cursor_connection（退出提交或异常回滚并归还连接）及 tests/test_execution_worker_cli.py 的独立 AUTOCOMMIT 实服连接。保留现有连接池，CLI 传入按次打开游标的上下文工厂，单个样本独立显式只读事务，退出后才写 JSONL 和等待。设置、原始样本、宿主请求时间区间、输出与失败处理契约不变。同步唯一调用者、直接测试与 runtime-route-controls。
+
+Agent_Server 下用 E:\MiniConda3\envs\Agent\python.exe。单模块按下述命令选择 tests/test_runtime_clock_observations.py，JUnit 和 basetemp 各自独立。c1195-red **1 failed、21 passed／2.65s**，两轮等待仍在事务内 `[True, True] != [False, False]`，独立索引建成，未稳定重撞原竞态。增加在等待时从另一条 PG 连接核对 pg_stat_activity。c1195-idle-red **2 failed、20 passed／2.71s**，每次均见一个 idle in transaction。c1195-green **22 passed／2.41s**，独立并发索引与显式只读、部分输出、错误脱敏、原时钟跳变样本均通过。JUnit SHA256 `C92DDED7458374CF47260A85A7618A41FB33A5427888D6094655D172CA1E1FA1`。
+
+实服命令 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; & $py -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_runtime_clock_observations.py 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-audit-drift]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-after-model]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-both-killed]' tests/test_framework_checkpoint_fencing.py -q -rs --tb=short --basetemp=.codex-logs/c1195-live-tmp --junitxml=.codex-logs/c1195-live.xml`。先验证专属库 127.0.0.1:55439/qa_agent_c1155、Redis DB12，再同步启动 `& $py -X utf8 -m src.cli.runtime_clock_observations --output .codex-logs/c1195-clock.jsonl --duration-seconds 138 --interval-seconds 0.1 --tolerance-ms 100`。1259样本、1258间隔、0超容差，原件 SHA256 `9749DB5EAF39C62546BFCB315E3F3DD68B22956EDE139F43B8ED2B8C069F8EB4`，摘要 `0A780B26C6B4D841A6B9E71B1F6DB66E4C67AADA9F013887BA872640DB2C63AA`。仅覆盖本次窗口。
+
+c1195-live **1 failed、38 passed／182.05s**。user-audit-drift 已在并行采样下15.434秒通过，连续两次强杀亦通过。新增的全库同 SQL 计数偶见1，不能区分另一并行采样者。按 test_case_plan_run_creation 的 pg_backend_pid 取证，记录测试自己的采样连接 PID，结束识别事务后原样进入真实 CLI，间隔中严格断言该 PID 的 xact_start 为空，并且采样连接数等于等待次数。未按全库查询放宽阈值。
+
+原参数同组 c1195-live-final **39 passed、0 skipped、0 deselected／183.73s**，JUnit SHA256 `721071058C78CD15AFC9B58B847757AF87280D8FBAEAF16BED9A1969B44B5239`。含时钟22、子图3、检查点围栏14，无 virtual transaction 长等待记录，保留强杀 relay reset。并行 c1195-final-clock 1257样本、1256间隔，0超容差，原始 SHA256 `797A74088AA61D33E95B8143CBE702F4FBD16EE28FD58BF372F39F0EFF2137CB`，摘要 `EC2DCEC6EF7628EF2969924DE77720788FA24E752925ADED471E01F2662C2D87`。测试使用现有 bigdata-major 内隔离 PG19、Redis、RustFS 和受控 HTTP 模型。没有改共享服务、时钟、租约或路由。3个 Python 文件 compileall、git diff --check 通过，独立 lint/类型检查工具缺失。未重跑 §1194 全部141项。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、§13.3 H07/H12 | §1195 | runtime_clock_observations 的 CLI、采样器与同名测试 | 模块22通过，组合首次38通过1失败，修正取证范围后39通过 | E 跨引擎原矩阵、长期主机计时与跨机发布 | 本节同提交，见 git log |

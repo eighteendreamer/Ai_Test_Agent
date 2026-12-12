@@ -2827,8 +2827,9 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m src.cli.runtime_clock_observation
   --output <既有专用目录中的新文件.jsonl> --duration-seconds 30 --interval-seconds .05 --tolerance-ms 100
 ```
 
-命令沿原 Settings 连接 Redis 与 PostgreSQL，事务显式只读，仅使用 `TIME` 和
-`clock_timestamp()`。每个样本保留完整宿主 monotonic 请求区间、宿主墙上时间和两服务原时间；
+命令沿原 Settings 连接 Redis 与 PostgreSQL，仅使用 `TIME` 和 `clock_timestamp()` 取样。
+§1195 起每次 PostgreSQL 读取各用一个显式只读事务，写文件和等待下个样本前归还连接，
+避免跨样本持有事务阻塞检查点并发建索引。每个样本保留完整宿主 monotonic 请求区间、宿主墙上时间和两服务原时间；
 原 JSONL 逐条落盘，后续读取失败仍保留已采样原件，错误以类型显式返回。
 原文件或 `.summary.json` 同伴已存在时拒绝覆盖。
 

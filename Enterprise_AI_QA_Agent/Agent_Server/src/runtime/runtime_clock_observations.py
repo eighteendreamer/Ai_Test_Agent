@@ -75,19 +75,22 @@ def summarize_clock_observations(records, *, tolerance_ms=100):
         "compared_intervals": max(0, count - 1), "tolerance_ns": tolerance_ns, "anomalies": anomalies}
 
 
-def sample_runtime_clocks(redis_client, postgres_cursor, output, *,
+def sample_runtime_clocks(redis_client, open_postgres_cursor, output, *,
         duration_seconds=30, interval_seconds=.05):
     """Keep original samples even when a later read fails; never modify clocks."""
     validate_clock_observation_options(duration_seconds=duration_seconds,
         interval_seconds=interval_seconds, tolerance_ms=0)
-    postgres_cursor.execute("SET TRANSACTION READ ONLY")
     records = []
     deadline = perf_counter_ns() + int(duration_seconds * 1_000_000_000)
     while perf_counter_ns() < deadline:
         started = perf_counter_ns()
         redis_time = redis_client.time()
-        postgres_cursor.execute("SELECT clock_timestamp() AS observed_at")
-        postgres_time = postgres_cursor.fetchone()["observed_at"]
+        # A long-lived read transaction can hold up concurrent checkpoint
+        # index creation. Release it before file I/O and the next interval.
+        with open_postgres_cursor() as postgres_cursor:
+            postgres_cursor.execute("SET TRANSACTION READ ONLY")
+            postgres_cursor.execute("SELECT clock_timestamp() AS observed_at")
+            postgres_time = postgres_cursor.fetchone()["observed_at"]
         row = {"start_steady_ns": started, "end_steady_ns": perf_counter_ns(),
             "host_ns": time_ns(), "redis_time": redis_time, "postgres_time": postgres_time.isoformat()}
         output.write(json.dumps(row) + "\n")
