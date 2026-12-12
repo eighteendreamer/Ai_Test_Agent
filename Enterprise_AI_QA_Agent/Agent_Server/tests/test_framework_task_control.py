@@ -160,11 +160,16 @@ def _run_framework_worker(
                 return response
 
             model_policy.invoke = hold_child_response
-        if pause_at in {"after_child_pause_applied", "after_child_turn_paused"}:
+        pause_ack_targets = {
+            "after_child_pause_applied": "runtime.pause_applied",
+            "after_child_turn_paused": "turn.paused",
+            "after_child_snapshot_event": "runtime.resumable_snapshot_saved",
+        }
+        if pause_at in pause_ack_targets:
             from src.runtime.session_event_sink import SessionEventSink
 
             persist = SessionEventSink.persist
-            target_event = "runtime.pause_applied" if pause_at == "after_child_pause_applied" else "turn.paused"
+            target_event = pause_ack_targets[pause_at]
 
             async def hold_pause_ack(sink, event):
                 await persist(sink, event)

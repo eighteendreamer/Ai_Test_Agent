@@ -53,6 +53,8 @@ async def live_model_objects(projection_harness):
     pytest.param(False, False, "after_model", "ack-3", id="user-snapshot-ack"),
     pytest.param(False, False, "after_model", "original-killed", id="user-original-killed"),
     pytest.param(False, False, "after_model", "both-killed", id="user-both-killed"),
+    pytest.param(False, False, "after_model", "finish-63", id="user-stage63-all-acks"),
+    pytest.param(False, False, "after_model", "finish-64", id="user-stage64-all-acks"),
 ])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
@@ -124,7 +126,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         await h.store.save_session(session)
         binding_options = {}
         kill_original = second_loss in {"original-killed", "both-killed"}
-        cold_workers = kill_original or second_loss in {"cold", "killed"}
+        cold_workers = kill_original or second_loss in {"cold", "killed", "finish-63", "finish-64"}
         if cold_workers:
             from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 
@@ -209,7 +211,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
 
         oracle = []
         pause_events = ("runtime.pause_applied", "turn.paused", "runtime.resumable_snapshot_saved")
-        acknowledged = {"ack-1": 1, "ack-2": 2, "ack-3": 3}.get(second_loss, 0)
+        acknowledged = {"ack-1": 1, "ack-2": 2, "ack-3": 3, "finish-64": 1}.get(second_loss, 0)
         persist = sink.persist
 
         async def stop_after_ack(event):
@@ -368,8 +370,10 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             assert (await h.tasks.ensure_framework_message_recovery(h.owner.id,
                 native_reader=adapter.open_native_reader)).id == successor.id
             if cold_workers:
+                kill_at = {"cold": None, "killed": "before_child_parking",
+                    "finish-63": "after_child_snapshot_event", "finish-64": "after_child_snapshot_event"}[second_loss]
                 await _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs,
-                    kill_at="before_child_parking" if second_loss == "killed" else None, persisted=persisted)
+                    kill_at=kill_at, persisted=persisted, admitted_version=admitted.schema_version)
                 return
             if second_loss and not acknowledged:
                 claimed = await h.tasks.claim(successor.id, worker_id="lost-before-parking", expected_binding=h.binding)
@@ -696,8 +700,15 @@ def _verify_recovered_pause_drift(h, stage, lost, successor, observed):
                 else:
                     key, value, event = (("worker_id", "foreign", observed[-1]) if kind == "writer"
                         else ("resource_id", "changed", observed[0]))
-                    cur.execute(f"UPDATE {table} SET payload=jsonb_set(payload,%s::text[],%s::jsonb) WHERE id=%s",
-                        (["_harness_context", key], json.dumps(value), event.id))
+                    # Legacy callbacks can omit enrichment. A nested jsonb_set on an absent
+                    # parent reports a matched row without changing the signed payload.
+                    cur.execute(f"UPDATE {table} SET payload=jsonb_set(payload,'{{_harness_context}}',"
+                        "COALESCE(payload->'_harness_context','{}'::jsonb) || %s::jsonb) "
+                        "WHERE id=%s AND (payload->'_harness_context'->>%s) IS DISTINCT FROM %s "
+                        "RETURNING payload->'_harness_context' AS context",
+                        (json.dumps({key: value}), event.id, key, value))
+                    assert cur.rowcount == 1, kind
+                    assert cur.fetchone()["context"][key] == value, kind
                 assert cur.rowcount == 1
                 with pytest.raises(FrameworkMessageStageRecoveryRequired):
                     require_message_recovery_claim(cur, h.tasks, session, h.binding, row, owner)
@@ -793,12 +804,13 @@ async def _verify_original_worker_loss(h, tmp_path, url, requests, task, caplog,
     actual = SimpleNamespace(metadata={"native_pause": oracle["native_pause"]},
         framework_messages=oracle["framework_messages"])
     await _verify_child_workers(h, tmp_path, url, requests, successor, actual, jobs,
-        kill_at="after_child_turn_paused" if kill_successor else None, persisted=persisted)
+        kill_at="after_child_turn_paused" if kill_successor else None, persisted=persisted,
+        admitted_version=stage.schema_version)
     assert await h.tasks.get(task.id) == lost
 
 
 async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs, *,
-                                kill_at, persisted):
+                                kill_at, persisted, admitted_version):
     """Exercise the archived reader and real Redis delivery without sharing the original adapter."""
     import asyncio
     import multiprocessing
@@ -813,6 +825,8 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
     from tests.test_framework_model_reader_admission import database_state
     from tests.test_framework_release_workers import run_worker
 
+    # Only the full Session producer consumed a queue entry and counted its actions in Redis.
+    original_worker = admitted_version == 65
     h.settings.deep_agents.enabled = True
     h.settings.deep_agents.checkpoint_enabled = True
     queue = RedisTaskQueue(h.settings.database.redis_url, stream=h.settings.orchestration.agent_task_v2_stream,
@@ -837,7 +851,7 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
                 await asyncio.to_thread(worker.join, 10)
         assert not await queue.pending()
         assert await h.redis.xlen(queue.stream + ":dead_letter") == 0
-        assert await h.redis.get(f"{h.prefix}:framework-effects") == ("1" if persisted else None)
+        assert await h.redis.get(f"{h.prefix}:framework-effects") == ("1" if original_worker else None)
 
     async def verify_deferred(version, revision, deliveries):
         consumer = f"stage{version}-reader"
@@ -861,10 +875,11 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
     try:
         assert await h.outbox.relay_once(queue) == 1
         entries = await h.redis.xrange(queue.stream)
-        assert len(entries) == (2 if persisted else 1)
-        version, revision = ((64, "90aaf114fb5a6e8a48a7c0a81ee58709dd9c35a9") if persisted else
-            (62, "0f8872f5297fd4ef439501d45842ea444ec58bb1"))
-        await verify_deferred(version, revision, entries[-1:])
+        assert len(entries) == (2 if original_worker else 1)
+        revision = {63: "0f8872f5297fd4ef439501d45842ea444ec58bb1",
+            64: "1cad6ebc1ff0d884a42e41b3e44e2d619dbf246c",
+            65: "90aaf114fb5a6e8a48a7c0a81ee58709dd9c35a9"}[admitted_version]
+        await verify_deferred(admitted_version - 1, revision, entries[-1:])
         lost = None
         if kill_at:
             from tests.test_framework_graph_input_asset import (
@@ -884,12 +899,12 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
                 observed = [item for item in await h.store.list_events(h.session_id)
                     if item.type in {"runtime.pause_applied", "turn.paused", "runtime.resumable_snapshot_saved"}]
                 assert observed[:len(persisted)] == persisted
-                if kill_at == "after_child_turn_paused":
-                    assert [item.type for item in observed] == ["runtime.pause_applied", "turn.paused"]
-                    assert observed[-1].attempt_id == active.attempt_id
-                    assert observed[-1].worker_id == "child-parking-writer"
-                else:
-                    assert not observed
+                count = {"before_child_parking": 0, "after_child_turn_paused": 2,
+                    "after_child_snapshot_event": 3}[kill_at]
+                assert [item.type for item in observed] == [
+                    "runtime.pause_applied", "turn.paused", "runtime.resumable_snapshot_saved"][:count]
+                for item in observed[len(persisted):]:
+                    assert item.attempt_id == active.attempt_id and item.worker_id == "child-parking-writer"
                 worker.terminate()
                 await asyncio.to_thread(worker.join, 10)
                 assert worker.exitcode is not None and worker.exitcode != 0
@@ -905,7 +920,7 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
                 after = await read_pending_message(h.tasks, h.binding, lost.reference_id,
                     native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader,
                     allow_recovery_predecessor=True)
-                assert [item.event_id for item in after.event_references[-2:]] == [item.id for item in observed]
+                assert [item.event_id for item in after.event_references[-len(observed):]] == [item.id for item in observed]
             successor = await h.tasks.ensure_framework_message_recovery(lost.id,
                 native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
             assert successor is not None and successor.parent_task_id == lost.id
@@ -916,8 +931,11 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
                 first, last = stage.recoveries
                 assert first.task_id == lost.id and last.task_id == successor.id
                 assert last.pending_sha256 == after.original_sha256 != first.pending_sha256
-                assert last.native_event_references[:-1] == first.native_event_references
-                assert last.native_event_references[-1]["event_id"] == observed[-1].id
+                boundary = len(first.native_event_references)
+                assert last.native_event_references[:boundary] == first.native_event_references
+                assert [item["event_id"] for item in last.native_event_references[boundary:]] == [
+                    item.id for item in observed[len(persisted):]]
+                assert ("submission_source" in stage.source_manifest) == original_worker
                 assert first.pending_source == last.pending_source == after.source
                 assert first.native_pending_proof == last.native_pending_proof
                 assert first.pause_request_sha256 == last.pause_request_sha256
@@ -925,7 +943,7 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
                 _verify_recovered_pause_drift(h, stage, lost, successor, observed)
             assert await h.outbox.relay_once(queue) == 1
             entries = await h.redis.xrange(queue.stream)
-            assert len(entries) == (3 if persisted else 2)
+            assert len(entries) == (3 if original_worker else 2)
             if observed:
                 await verify_deferred(65, "78854300100f2f8d673e87a6f89bba25f15531d6", entries[-2:])
         await deliver("cold-child-parking")
@@ -945,7 +963,7 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
             item.id for item in events]
         assert await h.redis.xrange(queue.stream) == entries and len(requests) == 3
         assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
-        assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") == ("1" if persisted else None)
+        assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") == ("1" if original_worker else None)
         binding, parent = await h.tasks.get_framework_pause_resume_context(h.session_id, snapshot.id)
         assert parent.id == parked.id and binding == h.binding
         command = AgentTaskCommandV2(task_id="cold-child-continue", operation="manual_resume", session_id=h.session_id,
@@ -965,7 +983,7 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
         if lost is not None:
             assert await h.tasks.get(lost.id) == lost
         assert len(requests) == 4 and await h.redis.get(f"{h.prefix}:framework-adapter-calls") == (
-            "2" if persisted else "1")
+            "2" if original_worker else "1")
         assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
     finally:
         await queue.close()

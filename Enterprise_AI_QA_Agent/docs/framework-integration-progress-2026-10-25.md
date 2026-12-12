@@ -42193,3 +42193,15 @@ Agent_Server 使用固定 Agent Python。契约 `& $py -m pytest tests/test_fram
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0、A1/A2/A3 §8–10、E §12 | §1198 | graph_input_asset、runtime_result_asset、observation_projection、projected_settlement、terminal_gap、application_projection、matrix_verification_recovery 测试 | 单红，组合25通过3失败，双格式6通过 | C/F 旧暂停链跨版本接管、当前制品与真实发布；未执行全部实服组合 | 本节同提交，见 git log |
+
+## 1199. v4 C §10.1/§11、F §14.1 老格式接管写完暂停事件后强杀（2026-12-13）
+
+§1198 提交 `744a4c4d3`。按 §1194 的原 Worker 门控、SessionEventSink.persist 和原版归档延后入口补两条路径。Stage63 原生产者未写暂停投影，Stage64 已写第一条。两者均在原图输入边界构造，未手改已生成的阶段记录。接管 Worker 分别写完3条和2条，在 runtime.resumable_snapshot_saved 持久化后强杀，原2秒租约自然失效。检查每条新增 ACK 的 writer 和 attempt，核对首次签发不可变前缀及新签发的完整后缀。两条路径直接进入 Stage66，禁止补造 submission_source。真实原始 Session 的 Stage65 另验该字段仍在。按来源区分独立进程与测试内原生产者的队列和工具计数，不再用有无已存事件推断来源。
+
+先以 §1198 实服命令（同 -v、-rs、--tb=short、私有 basetemp/JUnit）跑 c1199-boundaries 两个新参数。**1 passed、1 failed／166.13s**，Stage64 在反例报 DID NOT RAISE。原参数诊断 c1199-diagnose **1 failed／58.01s**，UPDATE RETURNING 实证 `('original_row', 'resource_id', False)`、`None == 'changed'`。旧生产者首条事件允许缺可选 _harness_context，此时嵌套 jsonb_set 只匹配行，内容没变。对照同文件 _verify_pause_event_drift 的 JSONB 对象合并，写入一级上下文并合并原字段，SQL 要求目标值与反例不同，读回证明确切改动后原样要求拒绝。每个反例在专属 fixture 的 SAVEPOINT 内回滚。保留八类漂移拒绝，未改产品代码或放宽原生消息、事件和终态比较。
+
+Agent_Server 下设置 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'`，运行 `& $py -X utf8 .codex-logs/c1155_bigdata_validation.py 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-stage64-all-acks]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-stage63-all-acks]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-both-killed]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-killed-worker]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-cold-workers]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-original-killed]' tests/test_framework_task_control.py tests/test_framework_worker_diagnostics.py tests/test_agent_v2_worker_contract.py -v -rs --tb=short --basetemp=.codex-logs/c1199-live-tmp --junitxml=.codex-logs/c1199-live.xml`。**848 passed、0 skipped、0 deselected／636.95s**，JUnit SHA256 `890cc7712970ef2cb6cb9bb014e38827d6b50cfb45dfb752b5831e633f93679e`。6个子图实服场、18个任务控制、19个进程诊断、805个 Worker 契约，不把全部算成实服强杀。复核归档目录 max62/63/64/65 各3/1/2/3次，旧读者延后原投递、领取前 PG 不变；当前 Worker 只保存一次暂停，显式继续、重复交付不新增工具执行。含官方框架、受控本机模型、Redis、RustFS、bigdata-major 内隔离 PG19。保留进程强杀的 relay reset、锁等待日志，三次专属数据库已停机清理，DB12 仍为原1个 stream。两文件 compileall、限定 diff --check 通过，无独立 lint/type 工具。未开新镜像、生产路由或供应商调用。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1/§11、F §14.1 | §1199 | test_framework_task_control、test_framework_paused_subagent_live | Stage63/64 到66、max63延后64与max65延后66，组合848通过 | 当前制品独立安装、跨主机、逐模式发布及存量处置 | 本节同提交，见 git log |
