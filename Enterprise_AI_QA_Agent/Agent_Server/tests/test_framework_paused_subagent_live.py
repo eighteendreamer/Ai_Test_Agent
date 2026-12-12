@@ -52,6 +52,7 @@ async def live_model_objects(projection_harness):
     pytest.param(False, False, "before_model", "ack-2", id="user-paused-ack"),
     pytest.param(False, False, "after_model", "ack-3", id="user-snapshot-ack"),
     pytest.param(False, False, "after_model", "original-killed", id="user-original-killed"),
+    pytest.param(False, False, "after_model", "both-killed", id="user-both-killed"),
 ])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
@@ -122,7 +123,8 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         session.status = SessionStatus.idle
         await h.store.save_session(session)
         binding_options = {}
-        cold_workers = second_loss in {"cold", "killed", "original-killed"}
+        kill_original = second_loss in {"original-killed", "both-killed"}
+        cold_workers = kill_original or second_loss in {"cold", "killed"}
         if cold_workers:
             from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 
@@ -141,18 +143,19 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             "context": {"requested_tool_keys": ["inspect_value"], "project_root": str(tmp_path)}})
         message = make_message(h, h.binding).model_copy(update={"content": payload.content,
             "metadata": {"turn_id": h.binding.turn_id, "context_eligible": True, "delivery_status": "delivered"}})
-        if second_loss == "original-killed":
+        if kill_original:
             # Keep the bootstrap Turn's outbox intent separate from the target delivery.
             h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:park-child:v2"
         task = await h.tasks.submit_v2(make_command(h, h.binding), payload, message,
             idempotency_key=uuid4().hex, model_budget=budget)
-        if second_loss == "original-killed":
+        if kill_original:
             h.calls = calls
             h.effects = []
             build_runtime(h)
             h.settings.deep_agents.pause_requests_enabled = True
             caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
-            await _verify_original_worker_loss(h, tmp_path, url, requests, task, caplog)
+            await _verify_original_worker_loss(h, tmp_path, url, requests, task, caplog,
+                kill_successor=second_loss == "both-killed")
             return
         h.owner = await h.tasks.claim(task.id, worker_id="paused-child", expected_binding=h.binding)
         await h.tasks.begin(h.owner, resource_id="paused-child", fencing_token=3)
@@ -366,7 +369,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 native_reader=adapter.open_native_reader)).id == successor.id
             if cold_workers:
                 await _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs,
-                    kill_before_parking=second_loss == "killed", persisted=persisted)
+                    kill_at="before_child_parking" if second_loss == "killed" else None, persisted=persisted)
                 return
             if second_loss and not acknowledged:
                 claimed = await h.tasks.claim(successor.id, worker_id="lost-before-parking", expected_binding=h.binding)
@@ -656,7 +659,54 @@ def _verify_pause_event_drift(h, read, stage, persisted):
                 cur.execute("RELEASE SAVEPOINT child_pause_event_drift")
 
 
-async def _verify_original_worker_loss(h, tmp_path, url, requests, task, caplog):
+def _verify_recovered_pause_drift(h, stage, lost, successor, observed):
+    """Exercise the actual pre-claim verifier on isolated mutations of the committed rows."""
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.framework_message_recovery import require_message_recovery_claim
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired, message_stage_table
+    from src.runtime.postgres_runtime_owner import lock_owner_row
+
+    table = h.settings.database.postgres_event_table
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        session = h.tasks._lock_session(cur, h.session_id)
+        owner = lock_owner_row(cur, h.settings, h.binding)
+        cur.execute(f"SELECT * FROM {h.tasks._tasks} WHERE id=%s FOR UPDATE", (successor.id,))
+        row = cur.fetchone()
+        assert require_message_recovery_claim(cur, h.tasks, session, h.binding, row, owner) == stage
+        for kind in ("writer", "missing_writer", "claim", "admission", "first_digest", "original_row",
+                     "pause_audit", "predecessor"):
+            cur.execute("SAVEPOINT inherited_pause_drift")
+            try:
+                if kind == "first_digest":
+                    cur.execute(f"UPDATE {message_stage_table(h.settings)} SET record=jsonb_set(record,"
+                        "'{recoveries,0,pending_sha256}',%s::jsonb) WHERE task_id=%s",
+                        (json.dumps("0" * 64), stage.task_id))
+                elif kind in {"claim", "admission", "predecessor"}:
+                    name, key = (("agent_task.claimed", "owner_epoch") if kind == "claim" else
+                        ("framework.message_recover_queued", "native_event_references_sha256"))
+                    if kind == "predecessor":
+                        key = "predecessor_attempt_id"
+                    cur.execute(f"UPDATE {table} SET payload=payload - %s WHERE session_id=%s AND type=%s "
+                        "AND payload->>'task_id'=%s", (key, h.session_id, name, lost.id))
+                elif kind == "pause_audit":
+                    cur.execute(f"UPDATE {table} SET payload=payload - 'runtime_source_transition' "
+                        "WHERE session_id=%s AND type='runtime.pause_requested'", (h.session_id,))
+                elif kind == "missing_writer":
+                    cur.execute(f"UPDATE {table} SET payload=payload - '_harness_context' WHERE id=%s", (observed[-1].id,))
+                else:
+                    key, value, event = (("worker_id", "foreign", observed[-1]) if kind == "writer"
+                        else ("resource_id", "changed", observed[0]))
+                    cur.execute(f"UPDATE {table} SET payload=jsonb_set(payload,%s::text[],%s::jsonb) WHERE id=%s",
+                        (["_harness_context", key], json.dumps(value), event.id))
+                assert cur.rowcount == 1
+                with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                    require_message_recovery_claim(cur, h.tasks, session, h.binding, row, owner)
+            finally:
+                cur.execute("ROLLBACK TO SAVEPOINT inherited_pause_drift")
+        connection.rollback()
+
+
+async def _verify_original_worker_loss(h, tmp_path, url, requests, task, caplog, *, kill_successor):
     """Kill the true producer after its first committed pause event, then reclaim its PEL entry."""
     import asyncio
     import multiprocessing
@@ -743,12 +793,12 @@ async def _verify_original_worker_loss(h, tmp_path, url, requests, task, caplog)
     actual = SimpleNamespace(metadata={"native_pause": oracle["native_pause"]},
         framework_messages=oracle["framework_messages"])
     await _verify_child_workers(h, tmp_path, url, requests, successor, actual, jobs,
-        kill_before_parking=False, persisted=persisted)
+        kill_at="after_child_turn_paused" if kill_successor else None, persisted=persisted)
     assert await h.tasks.get(task.id) == lost
 
 
 async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs, *,
-                                kill_before_parking, persisted):
+                                kill_at, persisted):
     """Exercise the archived reader and real Redis delivery without sharing the original adapter."""
     import asyncio
     import multiprocessing
@@ -789,12 +839,7 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
         assert await h.redis.xlen(queue.stream + ":dead_letter") == 0
         assert await h.redis.get(f"{h.prefix}:framework-effects") == ("1" if persisted else None)
 
-    try:
-        assert await h.outbox.relay_once(queue) == 1
-        entries = await h.redis.xrange(queue.stream)
-        assert len(entries) == (2 if persisted else 1)
-        version, revision = ((64, "90aaf114fb5a6e8a48a7c0a81ee58709dd9c35a9") if persisted else
-            (62, "0f8872f5297fd4ef439501d45842ea444ec58bb1"))
+    async def verify_deferred(version, revision, deliveries):
         consumer = f"stage{version}-reader"
         store, source = tmp_path / f"stage{version}-release", tmp_path / f"stage{version}-source"
         reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], store,
@@ -806,13 +851,22 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
         before = database_state(h)
         old = await run_worker(h, (store, {"old": (source, reference, manifest)}), "old",
             consumer=consumer, group=queue.group)
-        assert old["seen"] == 1 and old["processed"] == old["executions"] == old["retry_count"] == 0
-        assert old["reasons"] == ["framework_message_stage_unavailable"]
-        pending, = await queue.pending()
-        assert pending["message_id"] == old["message_id"] == entries[-1][0]
-        assert pending["consumer"] == consumer and database_state(h) == before
+        assert old["seen"] == len(deliveries) and old["processed"] == old["executions"] == old["retry_count"] == 0
+        assert old["reasons"] == ["framework_message_stage_unavailable"] * len(deliveries)
+        pending = await queue.pending()
+        assert old["message_id"] == deliveries[-1][0]
+        assert [item["message_id"] for item in pending] == [item[0] for item in deliveries]
+        assert all(item["consumer"] == consumer for item in pending) and database_state(h) == before
+
+    try:
+        assert await h.outbox.relay_once(queue) == 1
+        entries = await h.redis.xrange(queue.stream)
+        assert len(entries) == (2 if persisted else 1)
+        version, revision = ((64, "90aaf114fb5a6e8a48a7c0a81ee58709dd9c35a9") if persisted else
+            (62, "0f8872f5297fd4ef439501d45842ea444ec58bb1"))
+        await verify_deferred(version, revision, entries[-1:])
         lost = None
-        if kill_before_parking:
+        if kill_at:
             from tests.test_framework_graph_input_asset import (
                 observe_natural_native_owner_expiry, reap_naturally_expired_native_resources,
             )
@@ -822,12 +876,20 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
                 "turn_execution_lease_seconds": 2, "turn_execution_heartbeat_seconds": .1,
                 "resource_default_lease_seconds": 2,
             })
-            worker = start_worker("child-before-parking", "before_child_parking")
+            worker = start_worker("child-parking-writer", kill_at)
             try:
                 await wait_gate(h.redis, f"{h.prefix}:control:entered", 60, process=worker)
                 active = await h.tasks.get(successor.id)
                 assert active.status == "running" and active.attempt_no == 1
-                assert not any(event.type == "runtime.pause_applied" for event in await h.store.list_events(h.session_id))
+                observed = [item for item in await h.store.list_events(h.session_id)
+                    if item.type in {"runtime.pause_applied", "turn.paused", "runtime.resumable_snapshot_saved"}]
+                assert observed[:len(persisted)] == persisted
+                if kill_at == "after_child_turn_paused":
+                    assert [item.type for item in observed] == ["runtime.pause_applied", "turn.paused"]
+                    assert observed[-1].attempt_id == active.attempt_id
+                    assert observed[-1].worker_id == "child-parking-writer"
+                else:
+                    assert not observed
                 worker.terminate()
                 await asyncio.to_thread(worker.join, 10)
                 assert worker.exitcode is not None and worker.exitcode != 0
@@ -839,12 +901,33 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
             await reap_naturally_expired_native_resources(h)
             lost = await h.tasks.claim(successor.id, worker_id="child-expiry-observer", expected_binding=h.binding)
             assert lost.status == "recovery_required" and lost.attempt_no == 1
+            if observed:
+                after = await read_pending_message(h.tasks, h.binding, lost.reference_id,
+                    native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader,
+                    allow_recovery_predecessor=True)
+                assert [item.event_id for item in after.event_references[-2:]] == [item.id for item in observed]
             successor = await h.tasks.ensure_framework_message_recovery(lost.id,
                 native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
             assert successor is not None and successor.parent_task_id == lost.id
+            if observed:
+                from src.runtime.framework_message_stages import FrameworkMessageStages
+
+                stage = FrameworkMessageStages(h.tasks).get(lost.reference_id, h.session_id)
+                first, last = stage.recoveries
+                assert first.task_id == lost.id and last.task_id == successor.id
+                assert last.pending_sha256 == after.original_sha256 != first.pending_sha256
+                assert last.native_event_references[:-1] == first.native_event_references
+                assert last.native_event_references[-1]["event_id"] == observed[-1].id
+                assert first.pending_source == last.pending_source == after.source
+                assert first.native_pending_proof == last.native_pending_proof
+                assert first.pause_request_sha256 == last.pause_request_sha256
+                assert stage.schema_version == 66
+                _verify_recovered_pause_drift(h, stage, lost, successor, observed)
             assert await h.outbox.relay_once(queue) == 1
             entries = await h.redis.xrange(queue.stream)
-            assert len(entries) == 2
+            assert len(entries) == (3 if persisted else 2)
+            if observed:
+                await verify_deferred(65, "78854300100f2f8d673e87a6f89bba25f15531d6", entries[-2:])
         await deliver("cold-child-parking")
         parked = await h.tasks.get(successor.id)
         assert (parked.status, parked.result_status, parked.attempt_no) == ("paused", "paused", 1), parked.error_code
@@ -856,6 +939,8 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
             if item.type in pause_types and "step" in item.payload]
         assert tuple(item.type for item in events) == pause_types
         assert events[:len(persisted)] == persisted
+        if kill_at:
+            assert events[:len(observed)] == observed
         assert [item["id"] for item in snapshot.graph_state["event_log"] if item["type"] in pause_types] == [
             item.id for item in events]
         assert await h.redis.xrange(queue.stream) == entries and len(requests) == 3

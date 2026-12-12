@@ -237,6 +237,30 @@ def _validate_approval_finalization_lineage(stage, links, result, identities):
         identities.add(link.task_id)
 
 
+def _validate_child_pause_lineage(stage):
+    """Only the acknowledged pause suffix can grow between v8 admissions."""
+    from src.application.runtime.turn_projection import PAUSE_EVENT_TYPES
+
+    added = 0
+    for prior, current in zip(stage.recoveries, stage.recoveries[1:]):
+        if prior.pending_sha256_version != 8 or current.pending_sha256_version != 8:
+            continue
+        before, after = prior.native_event_references, current.native_event_references
+        growth = len(after) - len(before)
+        added += growth
+        if (current.predecessor_task_id != prior.task_id
+            or current.predecessor_owner_epoch <= prior.predecessor_owner_epoch
+            or current.predecessor_attempt_id == prior.predecessor_attempt_id
+            or after[:len(before)] != before or added > len(PAUSE_EVENT_TYPES)
+            or (growth > 0 and stage.schema_version < 66)
+            or (growth == 0) != (current.pending_sha256 == prior.pending_sha256)
+            or any(getattr(current, key) != getattr(prior, key) for key in (
+                "pending_source", "native_pending_proof", "source_sha256", "execution_sha256",
+                "model_calls_sha256", "budget_sha256", "pause_request_sha256"))):
+            raise FrameworkMessageStageRecoveryRequired("Child pause projection changed its admitted lineage")
+    return added
+
+
 def validate_message_stage(record):
     stage = FrameworkMessageStage.model_validate(record)
     if stage.schema_version == 1 and stage.recoveries:
@@ -396,6 +420,7 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Non-native recovery cannot carry native pending authority")
         predecessor = link.task_id
         identities.add(link.task_id)
+    child_pause_growth = _validate_child_pause_lineage(stage)
     if stage.pause_resumes:
         from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
 
@@ -448,7 +473,9 @@ def validate_message_stage(record):
         if (stage.schema_version < 65 or "graph_input_asset" not in manifest
             or transition.before_sha256 != manifest.get("runtime_source_sha256")):
             raise FrameworkMessageStageRecoveryRequired("Graph submission source differs from its admission")
-    elif stage.schema_version >= 65 and "graph_input_asset" in manifest:
+    elif stage.schema_version >= 65 and "graph_input_asset" in manifest and not child_pause_growth:
+        # A Stage63/64 chain can advance directly to 66. Its immutable v8
+        # links still bind the entire pre-65 source without a fabricated transition.
         raise FrameworkMessageStageRecoveryRequired("Graph submission source is missing")
     if (stage.schema_version >= 25 and "application_projection_commit" in manifest
         and "runtime_result_asset" in manifest and "post_commit_memory_intent" not in manifest):

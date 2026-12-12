@@ -175,7 +175,9 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             proof["pause_request_sha256"] = pause_digest
         if isinstance(pending_read, FrameworkPausedSubagentOriginalRead):
             from src.application.models.framework_model_budget_projection import model_call_records_sha256
+            from src.runtime.framework_message_pending_reader import require_child_pause_admissions
 
+            require_child_pause_admissions(pending_read, stage)
             domain = pending_read.domain_originals or {}
             pause = domain.get("native_pause_result", {}).get("metadata", {}).get("native_pause", {})
             native = pending_read.root_native_read
@@ -849,8 +851,11 @@ class FrameworkMessageRecovery:
                     if predecessor["operation"] == "message_recover" and pending_read.source.task_id != task_id:
                         from src.runtime.framework_message_pending_reader import pending_recovery_sha256_matches
 
-                        if not pending_recovery_sha256_matches(pending_read, stage.recoveries[-1],
-                            stage_schema_version=stage.schema_version):
+                        # _recoverable verifies every v8 prefix at its own boundary.
+                        # Claim still requires exact equality to the latest signed read.
+                        prior = stage.recoveries[-1]
+                        if not (version == prior.pending_sha256_version == 8) and not pending_recovery_sha256_matches(
+                            pending_read, prior, stage_schema_version=stage.schema_version):
                             _reject("Native pending checkpoint or original materials changed after prior admission")
                 else:
                     self._seal_original(cur, binding, stage, predecessor, owner, original)
@@ -911,7 +916,10 @@ class FrameworkMessageRecovery:
             summary_settlement = (ordinary_pending and pending_read.completed_model_call is not None
                 and pending_read.completed_model_call.intent.purpose == "summary")
             child_pause = proof.get("pending_sha256_version") == 8
-            required_version = (64 if child_pause and pending_read.has_pause_projection else
+            extended_pause = (child_pause and stage.recoveries and stage.recoveries[-1].pending_sha256_version == 8
+                and len(pending_read.event_references) > len(stage.recoveries[-1].native_event_references))
+            required_version = (66 if extended_pause else
+                64 if child_pause and pending_read.has_pause_projection else
                 63 if child_pause else
                 62 if inherit_pause else 60 if summary_settlement else 59 if transferred_settlement else
                 58 if advanced_unreserved and pending_read.completed_model_call is not None else

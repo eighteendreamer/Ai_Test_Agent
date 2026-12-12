@@ -241,6 +241,27 @@ def _read_ancestor_checkpoint(cur, settings, source, checkpoint_id):
             native_cur.execute("SELECT set_config('search_path', %s, true)", (path,))
 
 
+def _event_admission_sequence(cur, settings, binding, link, *, schema=""):
+    cur.execute(f"SELECT event_sequence,payload FROM {schema}{settings.database.postgres_event_table} "
+        "WHERE session_id=%s AND type='framework.message_recover_queued' "
+        "AND payload->>'task_id'=%s AND payload->>'predecessor_task_id'=%s AND payload->>'binding_id'=%s",
+        (binding.session_id, link.task_id, link.predecessor_task_id, binding.binding_id))
+    admissions = cur.fetchall()
+    _require(len(admissions) == 1 and admissions[0]["payload"].get("native_event_references_sha256")
+        == approval_value_hash(link.native_event_references),
+        "Inherited prefix has no matching original recovery admission audit")
+    admission = admissions[0]
+    if link.pending_sha256_version == 8:
+        payload = admission["payload"]
+        _require(payload.get("predecessor_attempt_id") == link.predecessor_attempt_id
+            and payload.get("origin_task_id") == link.pending_source.task_id
+            and payload.get("turn_id") == binding.turn_id
+            and payload.get("resume_phase") == link.resume_phase
+            and payload.get("pause_request_inherited") is True,
+            "Child pause projection differs from its original recovery admission")
+    return admission["event_sequence"]
+
+
 def _inherited_prefix_reference(cur, settings, binding, material, *, schema="", inherited_checkpoints=()):
     """Prove inherited ACKs through an admitted native recovery and its ancestor.
 
@@ -273,14 +294,7 @@ def _inherited_prefix_reference(cur, settings, binding, material, *, schema="", 
     references = [RuntimeEventReference.model_validate(item) for item in (link.native_event_references or [])]
     _require(references == material.events,
         "Inherited prefix differs from its admitted complete event references")
-    cur.execute(f"SELECT payload FROM {schema}{settings.database.postgres_event_table} "
-        "WHERE session_id=%s AND type='framework.message_recover_queued' "
-        "AND payload->>'task_id'=%s AND payload->>'predecessor_task_id'=%s AND payload->>'binding_id'=%s",
-        (binding.session_id, material.task_id, link.predecessor_task_id, binding.binding_id))
-    admissions = cur.fetchall()
-    _require(len(admissions) == 1 and admissions[0]["payload"].get("native_event_references_sha256")
-        == approval_value_hash(link.native_event_references),
-        "Inherited prefix has no matching original recovery admission audit")
+    _event_admission_sequence(cur, settings, binding, link, schema=schema)
     proof = NativePendingProof.model_validate(link.native_pending_proof)
     _require(proof.binding_fingerprint == binding.fingerprint and proof.thread_id == binding.thread_id
         and proof.checkpoint_id != material.checkpoint_id and proof.checkpoint_id not in inherited_checkpoints,
@@ -602,6 +616,53 @@ def _read_event_references(cur, settings, binding, references, *, before_sequenc
     return event_log
 
 
+def _pause_projection_producers(cur, settings, source, prefix, root_pending, rows):
+    """Map only post-admission pause ACKs to their actual expired writers."""
+    from src.application.runtime.turn_projection import PAUSE_EVENT_TYPES
+    from src.runtime.framework_message_recovery import _expired
+    from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
+
+    binding = source.binding
+    cur.execute(f"SELECT record FROM {message_stage_table(settings)} WHERE binding_id=%s FOR SHARE",
+        (binding.binding_id,))
+    record = cur.fetchone()
+    _require(record is not None, "Child pause projection has no original message stage")
+    stage = validate_message_stage(record["record"])
+    producers = {}
+    for index, link in enumerate(stage.recoveries):
+        if link.pending_sha256_version != 8:
+            continue
+        following = stage.recoveries[index + 1] if index + 1 < len(stage.recoveries) else None
+        _require(following is None or following.pending_sha256_version == 8,
+            "Child pause projection has a foreign continuation")
+        start = len(link.native_event_references) - len(prefix.events)
+        end = len(following.native_event_references) - len(prefix.events) if following else len(rows)
+        _require(link.pending_source == source and link.native_pending_proof == root_pending.proof.model_dump(mode="json")
+            and 0 < start <= end <= len(rows), "Child pause projection has no matching admitted event boundary")
+        admission = _event_admission_sequence(cur, settings, binding, link)
+        _require(rows[start - 1]["event_sequence"] < admission,
+            "Child pause projection precedes its admitted event boundary")
+        if start == end:
+            continue
+        attempt, epoch = ((following.predecessor_attempt_id, following.predecessor_owner_epoch)
+            if following else (stage.owner_attempt_id, stage.owner_epoch))
+        cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s FOR SHARE",
+            (link.task_id,))
+        task = cur.fetchone()
+        _require(task is not None and _expired(task) and task["operation"] == "message_recover"
+            and task["attempt_id"] == attempt and task["reference_id"] == source.task_id
+            and task["parent_task_id"] == link.predecessor_task_id and task["pause_requested"]
+            and epoch > link.predecessor_owner_epoch, "Child pause projection has no expired admitted writer")
+        writer = original_checkpoint_source(cur, settings, binding, task, epoch)
+        claim = _producer_claim_sequence(cur, settings, binding, writer)
+        _require(admission < claim < rows[start]["event_sequence"],
+            "Child pause projection is outside its producer claim")
+        for row in rows[start:end]:
+            _require(row["type"] in PAUSE_EVENT_TYPES, "Child pause writer cannot add native callbacks")
+            producers[row["id"]] = writer
+    return producers
+
+
 def read_paused_subagent_event_tail(cur, settings, source, prefix, root_pending, child_pending, *,
                                    prefix_event_log, preparation):
     """Authenticate task lifecycle ACKs and any following child pause projection prefix.
@@ -633,16 +694,18 @@ def read_paused_subagent_event_tail(cur, settings, source, prefix, root_pending,
     previous_sequence = prefix.events[-1].event_sequence
     pause_specs = None
     pause_count = 0
+    producers = (_pause_projection_producers(cur, settings, source, prefix, root_pending, rows)
+        if any(row["type"] in PAUSE_EVENT_TYPES for row in rows) else {})
     for row in rows:
         payload = dict(row["payload"] or {})
         context = payload.pop("_harness_context", {})
         callback = payload.get("subagent_event")
-        # Correlation enrichment is optional in the existing event store.
-        # The verified checkpoint/claim and exact native task pair anchor
-        # provenance; an explicitly conflicting enrichment still rejects.
+        # Original SDK callbacks can lack optional enrichment. A recovery
+        # writer, however, must be identified explicitly by its own claim.
+        producer = producers.get(row["id"], source)
         _require(isinstance(context, dict)
-            and context.get("attempt_id", source.attempt_id) == source.attempt_id
-            and context.get("worker_id", source.worker_id) == source.worker_id
+            and context.get("attempt_id", source.attempt_id) == producer.attempt_id
+            and context.get("worker_id", source.worker_id) == producer.worker_id
             and row["event_sequence"] > previous_sequence,
             "Paused subagent callback tail contains unrelated events or a foreign producer")
         timestamp = ensure_utc_datetime(row["timestamp"])
@@ -689,6 +752,7 @@ def read_paused_subagent_event_tail(cur, settings, source, prefix, root_pending,
     logger.info("framework_paused_subagent_event_tail_read", extra={
         "binding_id": binding.binding_id, "task_id": source.task_id,
         "checkpoint_id": prefix.checkpoint_id, "tail_event_count": len(events), "pause_event_count": pause_count,
+        "recovered_pause_event_count": len(producers),
         "checkpoint_namespace": child_pending.checkpoint_namespace})
     return events, tuple(references)
 

@@ -22,9 +22,9 @@ from src.runtime.framework_event_completion import (
     original_checkpoint_source, read_terminal_event_materials, invocation_event_offset,
 )
 from src.runtime.framework_message_recovery import MESSAGE_EXECUTIONS, _same_input, _exists
-from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
+from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired, message_stage_table, validate_message_stage
 from src.runtime.framework_runtime_results import RESULT_KEY, _require
-from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+from src.runtime.postgres_framework_model_calls import FrameworkModelRecoveryRequired, PostgresFrameworkModelCalls
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.runtime.postgres_tool_job_store import _job_from_row
 from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, parse_graph_input_asset
@@ -162,7 +162,12 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
             "Message result original preparation differs from its invocation event boundary")
     ledger = PostgresFrameworkModelCalls(settings)
     ledger._require_binding(cur, binding)
-    budget = ledger._snapshot(cur, binding)
+    try:
+        budget = ledger._snapshot(cur, binding)
+    except FrameworkModelRecoveryRequired as exc:
+        logger.warning("framework_message_original_ledger_rejected", extra={
+            "task_id": task_id, "binding_id": binding.binding_id, "error_type": type(exc).__name__})
+        raise FrameworkMessageStageRecoveryRequired("Original message ledger requires reconciliation") from exc
     cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (stage.task_id,))
     root = cur.fetchone()
     if task["operation"] == "manual_resume":

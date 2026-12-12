@@ -773,6 +773,30 @@ def _legacy_stage46_artifact_digest(read):
     return _pending_recovery_sha256(read, schema_version=1, include_artifact_digest=True)
 
 
+def require_child_pause_admissions(read, stage):
+    """Recompute every prior v8 digest at its own immutable ACK boundary.
+
+    No upstream counterpart (checked: inherited checkpoint prefix, v4 §10.1):
+    the SDK did not advance. Only the application pause projection can grow.
+    The event reader has already authenticated each writer against its claim.
+    """
+    from src.application.runtime.turn_projection import acknowledged_child_pause_events
+
+    count = acknowledged_child_pause_events(read.event_log)
+    size = len(read.event_references)
+    _require(size == len(read.event_log) and pending_recovery_sha256(read, version=8) == read.original_sha256,
+        "Current child pause materials differ from their original digest")
+    for link in stage.recoveries:
+        if link.pending_sha256_version != 8:
+            continue
+        boundary = len(link.native_event_references)
+        _require(size - count <= boundary <= size, "Child pause admission lost its original callback boundary")
+        original = replace(read, event_log=read.event_log[:boundary], event_references=read.event_references[:boundary],
+            original_sha256=link.pending_sha256)
+        _require(pending_recovery_sha256_matches(original, link, stage_schema_version=stage.schema_version),
+            "Child pause projection changed previously admitted originals")
+
+
 def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     """Verify Stage48 object proofs and the explicit or legacy prior contracts."""
     if link.pending_sha256_version == 8:

@@ -868,7 +868,10 @@ def test_paused_child_digest_stage61_is_deferred_by_workers_that_only_read_stage
         FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=64).require_message_stage(65)
     assert reader.require_message_stage_format(stage_record(schema_version=65)).schema_version == 65
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        reader.require_message_stage(66)
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=65).require_message_stage(66)
+    assert reader.require_message_stage_format(stage_record(schema_version=66)).schema_version == 66
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        reader.require_message_stage(67)
 
 
 def test_stage61_paused_child_continuation_requires_source_proof_and_event_references():
@@ -916,6 +919,21 @@ def test_stage61_paused_child_continuation_requires_source_proof_and_event_refer
     partial = {**parking, "schema_version": 64}
     assert validate_message_stage(partial).recoveries[0].native_event_references == requested["native_event_references"]
     assert reader.require_message_stage_format(partial).schema_version == 64
+    extension = event.model_copy(update={"event_id": "parked", "event_sequence": 2}).model_dump(mode="json")
+    following = {**requested, "task_id": "second", "predecessor_task_id": link.task_id,
+        "predecessor_attempt_id": "first-attempt", "predecessor_owner_epoch": 2,
+        "pending_sha256": "3" * 64, "native_event_references": [*requested["native_event_references"], extension]}
+    advanced = {**parking, "schema_version": 66, "recoveries": [requested, following]}
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=65).require_message_stage_format(advanced)
+    assert validate_message_stage(advanced).recoveries[1].pending_sha256 == "3" * 64
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="pause projection"):
+        validate_message_stage({**advanced, "schema_version": 65})
+    for drift in ({"native_event_references": [extension]}, {"pending_sha256": requested["pending_sha256"]},
+                  {"pause_request_sha256": "4" * 64}, {"predecessor_owner_epoch": 1},
+                  {"model_calls_sha256": "5" * 64}, {"native_event_references": requested["native_event_references"]}):
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="pause projection"):
+            validate_message_stage({**advanced, "recoveries": [requested, {**following, **drift}]})
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
         FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=63).require_message_stage_format(partial)
     with pytest.raises(FrameworkMessageStageRecoveryRequired, match="pause request"):

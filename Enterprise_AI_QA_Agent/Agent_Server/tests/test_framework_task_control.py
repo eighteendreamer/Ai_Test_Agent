@@ -145,15 +145,12 @@ def _run_framework_worker(
                 60 if pause_at == "before_message_execution" else 25)
 
         if pause_at == "after_child_pause_applied":
-            from src.runtime.session_event_sink import SessionEventSink
-
             h.runtime._deep_agent_pause_requests_enabled = True
             h.runtime._deep_agent_subagent_pause_enabled = True
             h.runtime._deep_agent_read_only_filesystem_enabled = True
             h.runtime._deep_agent_cognitive_subagents_enabled = True
             h.runtime._framework_capabilities = FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True)
             send = model_policy.invoke
-            persist = SessionEventSink.persist
 
             async def hold_child_response(**kwargs):
                 response = await send(**kwargs)
@@ -162,12 +159,18 @@ def _run_framework_worker(
                     await wait_gate(redis, f"{prefix}:child-return", 25)
                 return response
 
+            model_policy.invoke = hold_child_response
+        if pause_at in {"after_child_pause_applied", "after_child_turn_paused"}:
+            from src.runtime.session_event_sink import SessionEventSink
+
+            persist = SessionEventSink.persist
+            target_event = "runtime.pause_applied" if pause_at == "after_child_pause_applied" else "turn.paused"
+
             async def hold_pause_ack(sink, event):
                 await persist(sink, event)
-                if event.type == "runtime.pause_applied":
+                if event.type == target_event:
                     await pause()
 
-            model_policy.invoke = hold_child_response
             SessionEventSink.persist = hold_pause_ack
         if pause_at == "before_child_parking":
             build_pause = h.runtime._build_deep_agent_paused_result
