@@ -162,6 +162,30 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
         assert await h.store.list_events(h.session_id) == before_events
         assert stages.get(h.owner.id, h.session_id) == before_stage
+        from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+        child_call, = [call for call in before_budget.calls if call.intent.purpose == "subagent"]
+        child_proof, = read.domain_originals["child_model_originals"]
+        assert child_proof["model_attempt_id"] == child_call.intent.attempt_id
+        assert child_proof["checkpoint_namespace"] == child_call.intent.checkpoint_namespace
+        assert len(child_proof["native_message_sha256"]) == 64
+        selected_response, = [item for item in child_call.response_observations
+            if item.observation_id == child_call.settled_response_id]
+        for reference in (child_call.request, selected_response.response):
+            loaded = await live_model_objects.read_object_uri(reference.storage_uri)
+            await live_model_objects.delete_object_uri(reference.storage_uri)
+            try:
+                with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                    await read_pending_message(h.tasks, h.binding, h.owner.id,
+                        native_reader=adapter.open_native_reader)
+                assert await live_model_objects.restore_object_uri_if_absent(
+                    reference.storage_uri, content=b'{"corrupted":true}', content_type=loaded["content_type"])
+                with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                    await read_pending_message(h.tasks, h.binding, h.owner.id,
+                        native_reader=adapter.open_native_reader)
+            finally:
+                await live_model_objects.delete_object_uri(reference.storage_uri)
+                assert await live_model_objects.restore_object_uri_if_absent(
+                    reference.storage_uri, content=loaded["content"], content_type=loaded["content_type"])
         from copy import deepcopy
         from src.infrastructure.postgres_runtime import postgres_connect
         from src.runtime.framework_event_completion import read_checkpoint_event_prefix, read_paused_subagent_event_tail
@@ -171,6 +195,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         preparation = parse_graph_input_asset(before_stage.source_manifest["graph_input_asset"])
         tail = read.event_references[len(read.checkpoint_event_prefix.events):]
         assert len(tail) == 2  # Both task lifecycle ACKs follow the root tools checkpoint.
+        model_write_drift = None
         with postgres_connect(h.settings) as connection, connection.cursor() as cur:
             prefix_log = read_checkpoint_event_prefix(cur, h.settings, read.source,
                 preparation, read.root_native_read)
@@ -209,3 +234,45 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 finally:
                     cur.execute("ROLLBACK TO SAVEPOINT paused_tail_drift")
                     cur.execute("RELEASE SAVEPOINT paused_tail_drift")
+            from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
+            model_task_id = child_call.intent.checkpoint_namespace.rsplit("|model:", 1)[-1]
+            writes_table = f"{h.settings.deep_agents.checkpoint_schema}.checkpoint_writes"
+            cur.execute(f"SELECT checkpoint_ns,checkpoint_id,task_id,idx,channel,type,blob FROM {writes_table} "
+                "WHERE thread_id=%s AND task_id=%s AND channel='messages' "
+                "ORDER BY checkpoint_id,idx LIMIT 1", (h.binding.thread_id, model_task_id))
+            write = cur.fetchone()
+            assert write is not None
+            serde = checkpoint_serializer()
+            value = serde.loads_typed((write["type"], bytes(write["blob"])))
+            if isinstance(value, list):
+                index = next(i for i, item in enumerate(value) if hasattr(item, "content"))
+                value[index] = value[index].model_copy(update={"content": "foreign write"})
+            else:
+                value = value.model_copy(update={"content": "foreign write"})
+            changed_type, changed_blob = serde.dumps_typed(value)
+            original_type, original_blob = write["type"], bytes(write["blob"])
+            model_write_drift = (writes_table, model_task_id, write["checkpoint_ns"],
+                write["checkpoint_id"], write["idx"], write["channel"],
+                original_type, original_blob, changed_type, changed_blob)
+        writes_table, model_task_id, checkpoint_ns, checkpoint_id, write_index, channel, \
+            original_type, original_blob, changed_type, changed_blob = model_write_drift
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            cur.execute(f"UPDATE {writes_table} SET type=%s,blob=%s "
+                "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s "
+                "AND task_id=%s AND idx=%s AND channel=%s",
+                (changed_type, changed_blob, h.binding.thread_id, checkpoint_ns,
+                    checkpoint_id, model_task_id, write_index, channel))
+        try:
+            with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                await read_pending_message(h.tasks, h.binding, h.owner.id,
+                    native_reader=adapter.open_native_reader)
+        finally:
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"UPDATE {writes_table} SET type=%s,blob=%s "
+                    "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s "
+                    "AND task_id=%s AND idx=%s AND channel=%s",
+                    (original_type, original_blob, h.binding.thread_id, checkpoint_ns,
+                        checkpoint_id, model_task_id, write_index, channel))
+        restored = await read_pending_message(h.tasks, h.binding, h.owner.id,
+            native_reader=adapter.open_native_reader)
+        assert restored.original_sha256 == read.original_sha256

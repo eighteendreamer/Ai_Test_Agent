@@ -541,6 +541,8 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure(monk
             lambda *_args, **_kwargs: asyncio.sleep(0, result=child_pending))
         patch.setattr(pending_reader_module, "_read_paused_subagent_originals",
             lambda *_args, **_kwargs: paused_read)
+        patch.setattr(pending_reader_module, "_read_paused_subagent_model_originals",
+            lambda *_args, **_kwargs: asyncio.sleep(0, result=paused_read))
         routed_read = await pending_reader_module.read_pending_message(
             SimpleNamespace(_settings=object()), binding, source.task_id, native_reader=object())
     assert routed_read is paused_read

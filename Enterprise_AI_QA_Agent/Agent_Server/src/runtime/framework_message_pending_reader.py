@@ -838,9 +838,11 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
         if _is_paused_subagent_root(native):
             child_pending = await _collect_pending_paused_subagent(
                 original, source, binding, native, native_reader)
-            return await asyncio.to_thread(_read_paused_subagent_originals, tasks, binding,
+            paused = await asyncio.to_thread(_read_paused_subagent_originals, tasks, binding,
                 task_id, before, native, child_pending,
                 allow_recovery_predecessor=allow_recovery_predecessor)
+            return await _read_paused_subagent_model_originals(tasks, binding, task_id, before,
+                original, paused, allow_recovery_predecessor=allow_recovery_predecessor)
         # Match the completed-message reader's boundary: disposing native I/O
         # can yield too. Recheck application originals only after that boundary.
         assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
@@ -864,6 +866,75 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
         "task_id": task_id, "checkpoint_id": native.proof.checkpoint_id,
         "tool_jobs": len(assembled.tool_jobs), "saved_sibling_materials": len(assembled.tool_materials)})
     return assembled
+
+
+async def _read_paused_subagent_model_originals(tasks, binding, task_id, before, original, paused, *,
+                                               allow_recovery_predecessor=False):
+    """Read immutable child model assets, then rebuild the complete source transaction."""
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.application.models.framework_model_evidence import FrameworkModelEvidence
+
+    _require(paused.domain_originals is not None,
+        "Paused subagent model evidence requires verified domain originals")
+    budget = before[-1]
+    child_namespace = paused.child_pending.checkpoint_namespace
+    child_model_calls = [call for call in budget.calls
+        if (call.intent.checkpoint_namespace or "").startswith(child_namespace + "|")]
+    direct_prefix = child_namespace + "|model:"
+    _require(all(call.intent.purpose == "subagent"
+        and (call.intent.checkpoint_namespace or "").startswith(direct_prefix)
+        for call in child_model_calls),
+        "Paused child model evidence has no collected native checkpoint position")
+    from langchain_core.messages import AIMessage
+
+    child_ai_messages = [message for message in paused.child_pending.snapshot.values.get("messages", [])
+        if isinstance(message, AIMessage)]
+    _require(not child_ai_messages or child_model_calls,
+        "Paused child checkpoint messages have no original model ledger calls")
+    selected = child_model_calls
+    objects = ArtifactStorageService(tasks._settings)
+    verified = []
+    try:
+        evidence = FrameworkModelEvidence(objects=objects)
+        for call in selected:
+            namespace = call.intent.checkpoint_namespace
+            _require(namespace is not None and "|model:" in namespace,
+                "Paused child model original has no exact native model task")
+            read = await read_settled_pending_subagent_original(tasks, binding, paused.source,
+                paused.root_native_read.proof, paused.child_pending, original,
+                model_task_id=namespace.rsplit("|model:", 1)[-1],
+                branch_name=paused.child_pending.subagent_type,
+                checkpoint_namespace=namespace, evidence=evidence)
+            _require(read.model_call == call, "Paused child model changed while verifying original evidence")
+            verified.append({"model_attempt_id": call.intent.attempt_id,
+                "model_call_sha256": approval_value_hash(call.model_dump(mode="json")),
+                "checkpoint_namespace": read.checkpoint_namespace, "model_task_id": read.model_task_id,
+                "native_message_sha256": read.native_message_sha256})
+        checked = await asyncio.to_thread(_read_paused_subagent_originals, tasks, binding, task_id, before,
+            paused.root_native_read, paused.child_pending,
+            allow_recovery_predecessor=allow_recovery_predecessor)
+        _require(checked == paused, "Paused subagent originals changed after reading child model objects")
+        for call, proof in zip(selected, verified, strict=True):
+            namespace = call.intent.checkpoint_namespace
+            rechecked = await read_settled_pending_subagent_original(tasks, binding, paused.source,
+                paused.root_native_read.proof, paused.child_pending, original,
+                model_task_id=namespace.rsplit("|model:", 1)[-1],
+                branch_name=paused.child_pending.subagent_type,
+                checkpoint_namespace=namespace, evidence=evidence)
+            _require(rechecked.model_call == call
+                and rechecked.native_message_sha256 == proof["native_message_sha256"],
+                "Paused child model originals changed before digest sealing")
+        domain = {**deepcopy(paused.domain_originals), "child_model_originals": verified}
+        result = replace(paused, domain_originals=domain)
+        logger.info("framework_paused_child_model_originals_read", extra={
+            "binding_id": binding.binding_id, "task_id": task_id, "model_original_count": len(verified)})
+        return replace(result, original_sha256=_paused_subagent_original_sha256(result))
+    except (ValueError, RuntimeError) as exc:
+        logger.warning("framework_paused_child_model_evidence_rejected", extra={
+            "binding_id": binding.binding_id, "task_id": task_id, "error_type": type(exc).__name__})
+        raise FrameworkMessageStageRecoveryRequired("Paused child model original evidence is unavailable or changed") from exc
+    finally:
+        await objects.close()
 
 
 def _is_paused_subagent_root(native):
