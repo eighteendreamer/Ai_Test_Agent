@@ -1275,6 +1275,7 @@ async def test_memory_intent_rolls_back_with_the_real_application_transaction(pr
 @pytest.mark.asyncio
 @pytest.mark.parametrize("window", ["after_commit", "before_post_commit_effect", "after_turn_memory_row"])
 async def test_official_deep_agent_worker_killed_after_commit_recovers_without_second_http_request(admission, window):
+    from tests.test_framework_graph_input_asset import assert_submitted_worker_stage
     from redis.asyncio import Redis
     from src.application.models.framework_model_call_policy import model_config_fingerprint
     from src.infrastructure.redis_task_queue import RedisTaskQueue
@@ -1317,9 +1318,10 @@ async def test_official_deep_agent_worker_killed_after_commit_recovers_without_s
             process.start()
             assert await waiting.blpop(gate, timeout=40) is not None
             before = await h.store.get_session(h.session_id)
-            proof = (await stage(h, original)).source_manifest["application_projection_commit"]
+            saved = await stage(h, original)
+            assert_submitted_worker_stage(saved)
+            proof = saved.source_manifest["application_projection_commit"]
             if window == "before_post_commit_effect":
-                saved = await stage(h, original)
                 intent = saved.source_manifest["post_commit_memory_intent"]
                 assert intent["requested"] is True
                 assert intent["runtime_result_asset_sha256"] == saved.source_manifest["runtime_result_asset"]["asset_sha256"]

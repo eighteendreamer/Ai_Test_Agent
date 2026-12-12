@@ -217,6 +217,22 @@ def expected_graph_stage_version(stage, *, minimum):
     return max([minimum, *[parse_graph_input_asset(raw).required_message_stage_version for raw in graphs]])
 
 
+def assert_submitted_worker_stage(stage, *, submitted_session=None):
+    """The official Worker freezes the Session transition independently of its graph format."""
+    from src.runtime.framework_message_stages import message_runtime_source_hash
+    from src.schemas.framework_message_stage import FrameworkSubmissionSource
+
+    manifest = stage.source_manifest
+    assert "graph_input_asset" in manifest
+    assert expected_graph_stage_version(stage, minimum=1) == 32
+    assert stage.schema_version == 65
+    source = FrameworkSubmissionSource.model_validate(manifest["submission_source"])
+    assert source.before_sha256 == manifest["runtime_source_sha256"]
+    assert source.after_sha256 != source.before_sha256
+    if submitted_session is not None:
+        assert source.after_sha256 == message_runtime_source_hash(submitted_session, stage.user_message_id)
+
+
 def test_prepared_graph_input_round_trip_and_nested_copy():
     from src.schemas.framework_graph_input import parse_graph_input_asset
     from tests.test_runtime_binding_persistence import make_binding

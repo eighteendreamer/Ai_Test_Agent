@@ -31,7 +31,7 @@ from tests.test_framework_application_projection import projection
 from tests.test_framework_message_stages import run, selected, stage
 from tests.test_framework_snapshot_projection import snapshot_write, stop_after_snapshot
 from tests.test_framework_runtime_result_asset import frozen_result
-from tests.test_framework_graph_input_asset import expected_graph_stage_version
+from tests.test_framework_graph_input_asset import assert_submitted_worker_stage, expected_graph_stage_version
 
 
 @pytest_asyncio.fixture
@@ -597,7 +597,7 @@ async def test_official_worker_killed_after_first_observation_retains_atomic_rec
             before = await stage(h, original)
             rows = memory_rows(h)
             assert before.phase == "runtime_submitted"
-            assert before.schema_version == expected_graph_stage_version(before, minimum=21)
+            assert_submitted_worker_stage(before, submitted_session=await h.store.get_session(h.session_id))
             assert before.source_manifest["graph_input_asset"]["feature_flags"]["tool_projection_version"] == 3
             identity = before.source_manifest["graph_input_asset"]["runtime_preparation"]["identity"]
             result = before.source_manifest["runtime_result_asset"]
