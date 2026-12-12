@@ -38,6 +38,36 @@ class DeepAgentCallbackFacts:
     subagent_events: list[dict[str, Any]]
 
 
+PAUSE_EVENT_TYPES = ("runtime.pause_applied", "turn.paused", "runtime.resumable_snapshot_saved")
+
+
+def deep_agent_pause_event_specs(pause, *, loop_iteration):
+    """The same ordered pause projection for live writes and durable ACK verification."""
+    applied, paused, saved = PAUSE_EVENT_TYPES
+    position = {"pause_reason": pause["reason"], "resume_at": "native_checkpoint", "boundary": pause["boundary"]}
+    return (
+        (applied, "deepagents", "Deep Agents reached a persisted native pause checkpoint.",
+            {**position, "checkpoint_id": pause["checkpoint_id"], "interrupt_id": pause["interrupt_id"],
+             "native_task_id": pause["task_id"], "native_task_name": pause["task_name"]}),
+        (paused, "deepagents", "Runtime paused at a persisted Deep Agents checkpoint.", position),
+        (saved, "runtime", "A resumable snapshot has been prepared for this turn.",
+            {"snapshot_stage": "paused", "control_state": "paused", "loop_iteration": loop_iteration}),
+    )
+
+
+def acknowledged_child_pause_events(event_log):
+    """Count only an already authenticated prefix directly after the child callback."""
+    count = 0
+    for event in reversed(event_log):
+        if event["type"] not in PAUSE_EVENT_TYPES:
+            break
+        count += 1
+    if count and (count >= len(event_log) or event_log[-count - 1]["type"] != "graph.subagent_paused"
+            or tuple(item["type"] for item in event_log[-count:]) != PAUSE_EVENT_TYPES[:count]):
+        raise ValueError("Child pause acknowledgements are not an ordered prefix of the original projection")
+    return count
+
+
 def deep_agent_terminal_event_specs(result: DeepAgentRuntimeResult, *, pilot_stage: str):
     """One payload rule for legacy emission and versioned pure intent projection."""
     specs = []

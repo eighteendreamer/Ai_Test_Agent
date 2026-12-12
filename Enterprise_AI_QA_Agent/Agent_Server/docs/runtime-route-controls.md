@@ -3078,6 +3078,14 @@ Stage60 Worker 延后领取。Stage61 的 v8 失租恢复证明仍独立延后�
 只读图结构及读者。两轮模型原件核验共用一个对象客户端，退出即关闭。检查点、回调、账本和
 对象内容每轮都重读。接管仍依赖原租约自然到期、原件复核及新的合法 owner，租期与心跳不变。
 
+§1192 的 Stage64 扩展到原消息 Worker 在子图暂停回调之后已确认一至三条图事件的情况。
+先部署 Stage64 读者，最高 Stage63 的 Worker 在领取前延后。原事件必须依次为
+`runtime.pause_applied`、图层 `turn.paused`、`runtime.resumable_snapshot_saved` 的连续前缀。
+按原生暂停位置、原冻结输入和同一投影规则重建并核对内容，v8 摘要和签发记录绑定整段原行引用。
+已写的事件保留原身份和时间，仅追加缺项。最后一条只说明快照已准备，实际持久化仍走 Session
+收尾事务。无应用事件继续使用 Stage63。乱序、重复、来源或签发原件漂移均不授予恢复权。
+若接管者又写入新事件后失租，不能以新摘要替代首次授权材料。此路径本身不消费原生中断。
+
 原 `/resume` 从服务端 snapshot/paused owner/predecessor 只读提取 binding 和原 trace/project/run
 scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入事务重新核对所有 snapshot、
 pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或

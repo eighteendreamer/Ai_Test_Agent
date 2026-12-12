@@ -213,6 +213,12 @@ class FrameworkPausedSubagentOriginalRead:
     domain_originals: dict[str, Any] | None = field(default=None, repr=False)
     completed_children: tuple[NativeCompletedSubagentRead, ...] = field(default=(), repr=False)
 
+    @property
+    def has_pause_projection(self):
+        from src.application.runtime.turn_projection import acknowledged_child_pause_events
+
+        return bool(acknowledged_child_pause_events(self.event_log))
+
 
 def read_paused_subagent_pending_original(
         cur, tasks, source, root_pending, child_pending, preparation):
@@ -772,6 +778,7 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
     if link.pending_sha256_version == 8:
         paused_proof = isinstance(read, FrameworkPausedSubagentOriginalRead)
         if (stage_schema_version < 61 or not paused_proof or read.source is None
+            or (stage_schema_version < 64 and read.has_pause_projection)
             or read.source != link.pending_source or read.execution_authority is not False
             or read.root_native_read.proof.model_dump(mode="json") != link.native_pending_proof
             or [item.model_dump(mode="json") for item in read.event_references] != link.native_event_references):

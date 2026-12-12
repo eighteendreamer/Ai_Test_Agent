@@ -43,7 +43,7 @@ from src.application.runtime.tool_messages import (
 )
 from src.application.runtime.turn_projection import (
     RuntimeTurnResult, completed_deep_agent_state, project_completed_turn, project_runtime_snapshot,
-    snapshot_stage_for_state,
+    snapshot_stage_for_state, acknowledged_child_pause_events, deep_agent_pause_event_specs,
     deep_agent_terminal_event_specs, project_deep_agent_terminal_events,
 )
 from src.application.runtime.tool_governance_service import (
@@ -621,7 +621,8 @@ class RuntimeService:
             return await self._project_deep_agent_return(session, request, state, result,
                 tool_records=tool_records, original_tool_materials=original_tool_materials,
                 pilot_stage=rules.pilot_stage, projection_identity=projection_identity,
-                runtime_preparation=framework_graph_input.runtime_preparation)
+                runtime_preparation=framework_graph_input.runtime_preparation,
+                acknowledged_pause_events=acknowledged_child_pause_events(state["event_log"]))
         business_tools, interrupt_on = await self._build_deep_agent_business_tools(
             state=state,
             tool_records=tool_records,
@@ -933,7 +934,8 @@ class RuntimeService:
 
     async def _project_deep_agent_return(self, session, request, state, result, *, tool_records,
             original_tool_materials, pilot_stage, projection_identity, runtime_preparation,
-            on_model_chunk=None, streamed_output=False, returned_event_offset=0) -> RuntimeTurnResult:
+            on_model_chunk=None, streamed_output=False, returned_event_offset=0,
+            acknowledged_pause_events=0) -> RuntimeTurnResult:
         """Apply the same post-adapter state, events and snapshot for live and recovered returns."""
         approvals: list[dict[str, Any]] = []
         state["framework_messages"] = list(result.framework_messages or [])
@@ -954,7 +956,7 @@ class RuntimeService:
         if native_pause is not None:
             return await self._build_deep_agent_paused_result(
                 session, state, result=result, pilot_stage=pilot_stage, native_pause=native_pause,
-                projection_identity=projection_identity,
+                projection_identity=projection_identity, acknowledged_pause_events=acknowledged_pause_events,
             )
         if approvals:
             if "root_model_budget" in result.metadata:
@@ -1031,6 +1033,7 @@ class RuntimeService:
     async def _build_deep_agent_paused_result(
         self, session: SessionRecord, state: dict[str, Any], *, result, pilot_stage: str,
         native_pause: dict[str, Any], projection_identity: FrameworkProjectionIdentity | None,
+        acknowledged_pause_events: int = 0,
     ) -> RuntimeTurnResult:
         try:
             pause = FrameworkNativePause.model_validate(native_pause)
@@ -1070,25 +1073,28 @@ class RuntimeService:
         if pause["schema_version"] != 2:
             state["pending_approvals"] = []
         state["runtime_messages"] = result.messages
-        await append_graph_event_durable(state, "runtime.pause_applied", "deepagents",
-            "Deep Agents reached a persisted native pause checkpoint.", pause_reason=reason,
-            resume_at="native_checkpoint", boundary=pause["boundary"], checkpoint_id=pause["checkpoint_id"],
-            interrupt_id=pause["interrupt_id"], native_task_id=pause["task_id"], native_task_name=pause["task_name"])
-        await append_graph_event_durable(state, "turn.paused", "deepagents",
-            "Runtime paused at a persisted Deep Agents checkpoint.", pause_reason=reason,
-            resume_at="native_checkpoint", boundary=pause["boundary"])
+        specs = deep_agent_pause_event_specs(pause, loop_iteration=state["loop_iteration"])
+
+        async def append_pause_event(index):
+            if index >= acknowledged_pause_events:
+                event_type, phase, message, details = specs[index]
+                await append_graph_event_durable(state, event_type, phase, message, **details)
+
+        await append_pause_event(0)
+        await append_pause_event(1)
         pending_turn = self._build_pending_turn(state, stage="paused")
         pending_turn.update(native_pause=pause, pause_reason=reason, resume_at="native_checkpoint")
         state["pending_turn"] = pending_turn
         snapshot = self._build_snapshot(session, state, session.snapshot_count + 1, identity=projection_identity)
-        await append_graph_event_durable(state, "runtime.resumable_snapshot_saved", "runtime",
-            "A resumable snapshot has been prepared for this turn.", snapshot_stage=snapshot.stage,
-            control_state=state["control_state"], loop_iteration=state["loop_iteration"])
+        if snapshot.stage != "paused":
+            raise FrameworkPauseRecoveryRequired("Native pause projection did not prepare a paused snapshot")
+        await append_pause_event(2)
         snapshot = self._build_snapshot(session, state, session.snapshot_count + 1, identity=projection_identity)
         logger.info("framework_native_pause_projected", extra={
             "session_id": session.id, "turn_id": binding.turn_id, "binding_id": binding.binding_id,
             "boundary": pause["boundary"], "checkpoint_id": pause["checkpoint_id"],
-            "interrupt_id": pause["interrupt_id"], "resume_at": "native_checkpoint"})
+            "interrupt_id": pause["interrupt_id"], "resume_at": "native_checkpoint",
+            "reused_pause_events": acknowledged_pause_events})
         return RuntimeTurnResult(output_text="", events=self._events_from_log(session.id, state["event_log"]),
             snapshot=snapshot, approvals=state["pending_approvals"], state=state,
             tool_messages=self._to_chat_messages(state["turn_id"], state["tool_results"],

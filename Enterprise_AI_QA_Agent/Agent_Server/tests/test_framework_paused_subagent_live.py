@@ -48,6 +48,9 @@ async def live_model_objects(projection_harness):
     pytest.param(False, False, "before_model", "audit-drift", id="user-audit-drift"),
     pytest.param(False, False, "after_model", "cold", id="user-cold-workers"),
     pytest.param(False, False, "after_model", "killed", id="user-killed-worker"),
+    pytest.param(False, False, "after_model", "ack-1", id="user-applied-ack"),
+    pytest.param(False, False, "before_model", "ack-2", id="user-paused-ack"),
+    pytest.param(False, False, "after_model", "ack-3", id="user-snapshot-ack"),
 ])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
@@ -190,9 +193,19 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             pass
 
         oracle = []
+        pause_events = ("runtime.pause_applied", "turn.paused", "runtime.resumable_snapshot_saved")
+        acknowledged = {"ack-1": 1, "ack-2": 2, "ack-3": 3}.get(second_loss, 0)
+        persist = sink.persist
+
+        async def stop_after_ack(event):
+            await persist(event)
+            if event.type == pause_events[acknowledged - 1]:
+                raise BeforePauseProjection
 
         async def capture_before_projection(*args, result, **kwargs):
             oracle.append(result)
+            if acknowledged:
+                return await original_projection(*args, result=result, **kwargs)
             raise BeforePauseProjection
 
         async def probe():
@@ -205,6 +218,8 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         if boundary:
             h.runtime.register_pause_probe(h.session_id, probe)
             monkeypatch.setattr(h.runtime, "_build_deep_agent_paused_result", capture_before_projection)
+            if acknowledged:
+                monkeypatch.setattr(sink, "persist", stop_after_ack)
         try:
             with framework_owner_scope(h.owner.runtime_owner), pytest.raises(
                     BeforePauseProjection if boundary else DeepAgentRuntimeError):
@@ -225,6 +240,8 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             assert "fixture-child-read-ok" in json.dumps(requests[-1]["body"]["messages"])
         assert [item.type for item in before_events].count("graph.subagent_paused") == 1
         assert [item.type for item in before_events].count("graph.subagent_completed") == int(previous_child)
+        persisted = [item for item in before_events if item.type in pause_events]
+        assert tuple(item.type for item in persisted) == pause_events[:acknowledged]
         read = await read_pending_message(h.tasks, h.binding, h.owner.id,
             native_reader=adapter.open_native_reader)
         assert read.execution_authority is False
@@ -304,7 +321,8 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             changed = deepcopy(read)
             changed.domain_originals["native_pause_result"]["framework_messages"][-1]["data"]["content"] = "foreign"
             assert pending_recovery_sha256(changed, version=8) != read.original_sha256
-            assert not any(event.type == "runtime.pause_applied" for event in before_events)
+            assert [item["id"] for item in read.event_log if item["type"] in pause_events] == [
+                item.id for item in persisted]
             await expire(h, h.owner)
             reopened = await read_pending_message(h.tasks, h.binding, h.owner.id,
                 native_reader=adapter.open_native_reader)
@@ -321,7 +339,15 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 if event.getMessage() == "framework_message_recovery_not_admitted"]
             admitted = stages.get(h.owner.id, h.session_id)
             link, = admitted.recoveries
-            assert admitted.schema_version == 63 and link.pending_sha256_version == 8
+            assert admitted.schema_version == (64 if acknowledged else 63) and link.pending_sha256_version == 8
+            assert link.native_event_references == [item.model_dump(mode="json") for item in read.event_references]
+            if acknowledged:
+                from src.runtime.framework_message_pending_reader import pending_recovery_sha256_matches
+
+                assert not pending_recovery_sha256_matches(read, link, stage_schema_version=63)
+                assert pending_recovery_sha256_matches(read, link, stage_schema_version=64)
+                if acknowledged == 3:
+                    _verify_pause_event_drift(h, read, before_stage, persisted)
             assert link.pending_sha256 == read.original_sha256 and link.pending_source == read.source
             assert link.pause_request_sha256 and await h.tasks.pause_request(successor.id) == (True, "hold child " + boundary)
             assert (await h.tasks.ensure_framework_message_recovery(h.owner.id,
@@ -330,7 +356,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 await _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs,
                     kill_before_parking=second_loss == "killed")
                 return
-            if second_loss:
+            if second_loss and not acknowledged:
                 claimed = await h.tasks.claim(successor.id, worker_id="lost-before-parking", expected_binding=h.binding)
                 await h.tasks.begin(claimed, resource_id="lost-before-parking", fencing_token=4)
                 lost = await expire(h, claimed)
@@ -369,6 +395,11 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 await run_delivery(h, successor.id)
                 assert await h.store.get_latest_snapshot(h.session_id) == snapshot
             events = await h.store.list_events(h.session_id)
+            graph_events = [item for item in events if item.type in pause_events and "step" in item.payload]
+            assert tuple(item.type for item in graph_events) == pause_events
+            assert graph_events[:acknowledged] == persisted
+            assert [item["id"] for item in snapshot.graph_state["event_log"] if item["type"] in pause_events] == [
+                item.id for item in graph_events]
             for name in ("runtime.pause_applied", "runtime.resumable_snapshot_saved"):
                 assert sum(item.type == name for item in events) == 1, name
             graph_pause, committed_pause = [item for item in events if item.type == "turn.paused"]
@@ -569,6 +600,48 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         assert restored.original_sha256 == read.original_sha256
         assert transactional_read() == read
         assert len(requests) == expected_requests and h.effects == before_effects
+
+
+def _verify_pause_event_drift(h, read, stage, persisted):
+    """Change only this fixture's original ACKs and roll back every negative sample."""
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.framework_event_completion import read_paused_subagent_event_tail
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from src.schemas.framework_graph_input import parse_graph_input_asset
+
+    table = h.settings.database.postgres_event_table
+    prefix = read.checkpoint_event_prefix
+    preparation = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        for field, index, value in (
+            ("checkpoint_id", 0, "foreign"), ("native_task_id", 0, "foreign"),
+            ("boundary", 1, "foreign"), ("pause_reason", 1, "foreign"),
+            ("_harness_context", 2, {"attempt_id": "foreign"}),
+            ("snapshot_stage", 2, "completed"), ("loop_iteration", 2, True),
+            ("missing_step", 2, None), ("order", 0, None), ("duplicate", 2, None),
+        ):
+            cur.execute("SAVEPOINT child_pause_event_drift")
+            try:
+                event_id = persisted[index].id
+                if field == "missing_step":
+                    cur.execute(f"UPDATE {table} SET payload=payload - 'step' WHERE id=%s", (event_id,))
+                elif field == "order":
+                    cur.execute(f"UPDATE {table} SET type='turn.paused' WHERE id=%s", (event_id,))
+                elif field == "duplicate":
+                    cur.execute(f"INSERT INTO {table} (id,session_id,type,timestamp,payload) "
+                        f"SELECT %s,session_id,type,timestamp,payload FROM {table} WHERE id=%s",
+                        (uuid4().hex, event_id))
+                else:
+                    cur.execute(f"UPDATE {table} SET payload=payload || %s::jsonb WHERE id=%s",
+                        (json.dumps({field: value}), event_id))
+                assert cur.rowcount == 1
+                with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                    read_paused_subagent_event_tail(cur, h.settings, read.source, prefix,
+                        read.root_native_read, read.child_pending,
+                        prefix_event_log=read.event_log[:len(prefix.events)], preparation=preparation)
+            finally:
+                cur.execute("ROLLBACK TO SAVEPOINT child_pause_event_drift")
+                cur.execute("RELEASE SAVEPOINT child_pause_event_drift")
 
 
 async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs, *, kill_before_parking):

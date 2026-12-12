@@ -908,7 +908,9 @@ class FrameworkMessageRecovery:
                 and bool(pending_read.completed_model_call.reservation_transfers))
             summary_settlement = (ordinary_pending and pending_read.completed_model_call is not None
                 and pending_read.completed_model_call.intent.purpose == "summary")
-            required_version = (63 if proof.get("pending_sha256_version") == 8 else
+            child_pause = proof.get("pending_sha256_version") == 8
+            required_version = (64 if child_pause and pending_read.has_pause_projection else
+                63 if child_pause else
                 62 if inherit_pause else 60 if summary_settlement else 59 if transferred_settlement else
                 58 if advanced_unreserved and pending_read.completed_model_call is not None else
                 57 if advanced_unreserved else

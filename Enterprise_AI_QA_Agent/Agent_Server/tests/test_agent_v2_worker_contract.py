@@ -859,7 +859,10 @@ def test_paused_child_digest_stage61_is_deferred_by_workers_that_only_read_stage
         FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=62).require_message_stage(63)
     assert reader.require_message_stage_format(stage_record(schema_version=63)).schema_version == 63
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        reader.require_message_stage(64)
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=63).require_message_stage(64)
+    assert reader.require_message_stage_format(stage_record(schema_version=64)).schema_version == 64
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        reader.require_message_stage(65)
 
 
 def test_stage61_paused_child_continuation_requires_source_proof_and_event_references():
@@ -904,6 +907,11 @@ def test_stage61_paused_child_continuation_requires_source_proof_and_event_refer
     parking = {**candidate, "schema_version": 63, "recoveries": [requested]}
     assert validate_message_stage(parking).recoveries[0].pause_request_sha256 == "2" * 64
     assert reader.require_message_stage_format(parking).schema_version == 63
+    partial = {**parking, "schema_version": 64}
+    assert validate_message_stage(partial).recoveries[0].native_event_references == requested["native_event_references"]
+    assert reader.require_message_stage_format(partial).schema_version == 64
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=63).require_message_stage_format(partial)
     with pytest.raises(FrameworkMessageStageRecoveryRequired, match="pause request"):
         validate_message_stage({**candidate, "schema_version": 63})
     with pytest.raises(TaskDeferred, match="framework_subagent_recovery_unavailable"):
