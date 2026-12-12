@@ -239,6 +239,7 @@ class RuntimeService:
         framework_completed_model_response=None,
         framework_ready_model_call=None,
         framework_pending_event_log=None,
+        framework_child_pause_projection=None,
     ) -> RuntimeTurnResult:
         with self._runtime_control.execution_scope(session.id), graph_event_scope(event_queue):
             result = await self._execute_turn(
@@ -251,6 +252,7 @@ class RuntimeService:
                 framework_completed_model_response=framework_completed_model_response,
                 framework_ready_model_call=framework_ready_model_call,
                 framework_pending_event_log=framework_pending_event_log,
+                framework_child_pause_projection=framework_child_pause_projection,
             )
             # The result callback is part of the runtime boundary: callers can
             # persist the exact terminal result before this method returns.
@@ -343,7 +345,12 @@ class RuntimeService:
         framework_completed_model_response=None,
         framework_ready_model_call=None,
         framework_pending_event_log=None,
+        framework_child_pause_projection=None,
     ) -> RuntimeTurnResult:
+        if framework_child_pause_projection is not None and (not continue_from_checkpoint
+            or framework_completed_model_response is not None or framework_ready_model_call is not None
+            or not self._should_use_deep_agent(request)):
+            raise FrameworkPauseRecoveryRequired("Child pause projection cannot start or advance a graph")
         if self._should_use_deep_agent(request):
             pilot_stage = self._deep_agent_pilot_stage()
             if continue_from_checkpoint:
@@ -393,6 +400,7 @@ class RuntimeService:
                     framework_pending_tool_materials=framework_pending_tool_materials,
                     framework_completed_model_response=framework_completed_model_response,
                     framework_ready_model_call=framework_ready_model_call,
+                    framework_child_pause_projection=framework_child_pause_projection,
                 ),
             )
         compaction_info = None
@@ -490,6 +498,7 @@ class RuntimeService:
         framework_pending_tool_materials=(),
         framework_completed_model_response=None,
         framework_ready_model_call=None,
+        framework_child_pause_projection=None,
         projection_identity: FrameworkProjectionIdentity | None = None,
         returned_event_offset: int = 0,
     ) -> RuntimeTurnResult:
@@ -551,7 +560,6 @@ class RuntimeService:
                     "event_type": event_type, "error_type": "unsupported_lifecycle_event"})
                 raise
             await append_graph_event_durable(state, event_name, phase, message, **payload)
-        approvals: list[dict[str, Any]] = []
         streamed_output = False
 
         async def forward_model_chunk(text: str) -> None:
@@ -601,6 +609,19 @@ class RuntimeService:
             logger.info("framework_pending_tool_materials_restored", extra={
                 "session_id": session.id, "turn_id": request.turn_id,
                 "binding_id": binding.binding_id, "tool_count": len(restored_records)})
+        if framework_child_pause_projection is not None:
+            from src.application.deep_agents.result_projection import DeepAgentRuntimeResult
+
+            result = DeepAgentRuntimeResult(**framework_child_pause_projection)
+            pause = FrameworkNativePause.model_validate(result.metadata.get("native_pause"))
+            if (not continue_from_checkpoint or pause.schema_version != 3 or result.interrupts or result.native_interrupts
+                or not pause.matches_subagent_topology(framework_graph_input, framework_graph_input.required_message_stage_version)):
+                raise FrameworkPauseRecoveryRequired("Child pause projection differs from the frozen graph")
+            rules = FrameworkTerminalEventPreparation.model_validate(state["context_bundle"][TERMINAL_EVENT_PREPARATION_KEY])
+            return await self._project_deep_agent_return(session, request, state, result,
+                tool_records=tool_records, original_tool_materials=original_tool_materials,
+                pilot_stage=rules.pilot_stage, projection_identity=projection_identity,
+                runtime_preparation=framework_graph_input.runtime_preparation)
         business_tools, interrupt_on = await self._build_deep_agent_business_tools(
             state=state,
             tool_records=tool_records,
@@ -905,6 +926,16 @@ class RuntimeService:
                 record = await self._tool_runtime_service.record_from_job(settled.job)
                 record.approval_id = settled.approval.id
             self._merge_tool_records(tool_records, [record.model_dump(mode="python")])
+        return await self._project_deep_agent_return(session, request, state, result,
+            tool_records=tool_records, original_tool_materials=original_tool_materials, pilot_stage=pilot_stage,
+            projection_identity=projection_identity, runtime_preparation=runtime_preparation,
+            on_model_chunk=on_model_chunk, streamed_output=streamed_output, returned_event_offset=returned_event_offset)
+
+    async def _project_deep_agent_return(self, session, request, state, result, *, tool_records,
+            original_tool_materials, pilot_stage, projection_identity, runtime_preparation,
+            on_model_chunk=None, streamed_output=False, returned_event_offset=0) -> RuntimeTurnResult:
+        """Apply the same post-adapter state, events and snapshot for live and recovered returns."""
+        approvals: list[dict[str, Any]] = []
         state["framework_messages"] = list(result.framework_messages or [])
         if result.interrupts:
             approvals = await self._record_deep_agent_interrupts(state, result)

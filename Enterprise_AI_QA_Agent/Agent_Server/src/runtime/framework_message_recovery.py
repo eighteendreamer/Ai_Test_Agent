@@ -155,7 +155,7 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
         from src.runtime.framework_application_projection import COMMIT_KEY
         from src.runtime.framework_runtime_results import RESULT_KEY
         from src.runtime.framework_message_pending_reader import (
-            pending_recovery_digest_version, pending_recovery_sha256,
+            FrameworkPausedSubagentOriginalRead, pending_recovery_digest_version, pending_recovery_sha256,
         )
 
         manifest = stage.source_manifest or {}
@@ -165,26 +165,47 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             _reject("Ordinary native continuation has no original unprojected execution request")
         request = ExecutionRequest.model_validate(stage.execution_request)
         if (request.runtime_binding != binding or request.session_id != binding.session_id
-            or request.turn_id != binding.turn_id
-            or pending_read.graph_input_asset.runtime_preparation.identity.binding != binding
-            or manifest.get("graph_input_asset") != pending_read.graph_input_asset.model_dump(mode="json")):
+            or request.turn_id != binding.turn_id or pending_read.source.binding != binding):
             _reject("Ordinary native continuation differs from its frozen GraphInput or request")
         pause_digest = _require_frozen_sources(cur, tasks, session, stage, pause_origin=origin)
+        if any(link.resume_phase == "native_continuing" and link.pause_request_sha256 != pause_digest
+               for link in stage.recoveries):
+            _reject("Native continuation pause audit changed since original admission")
         if pause_digest is not None:
             proof["pause_request_sha256"] = pause_digest
-        if any((call.phase != "completed" and call != pending_read.ready_model_call) or call.intent.position_version != 1
-            or call.intent.branch_id != "root"
-            or not _pending_model_purpose_is_bound(call, pending_read)
-            for call in snapshot.calls):
-            _reject("Ordinary native continuation has unresolved model attempts")
+        if isinstance(pending_read, FrameworkPausedSubagentOriginalRead):
+            from src.application.models.framework_model_budget_projection import model_call_records_sha256
+
+            domain = pending_read.domain_originals or {}
+            pause = domain.get("native_pause_result", {}).get("metadata", {}).get("native_pause", {})
+            native = pending_read.root_native_read
+            model_hash = model_call_records_sha256(snapshot)
+            if (not pause_digest or pause.get("schema_version") != 3 or pause.get("reason") != origin["pause_reason"]
+                or pause.get("turn_id") != binding.turn_id or pending_read.source.task_id != origin["id"]
+                or domain.get("graph_input_sha256") != (manifest.get("graph_input_asset") or {}).get("asset_sha256")
+                or domain.get("stage_source_sha256") != stage.source_sha256
+                or domain.get("model_calls_sha256") != model_hash or domain.get("model_budget") != snapshot.model_dump(mode="json")
+                or any(call.phase != "completed" for call in snapshot.calls)):
+                _reject("Paused child projection differs from its original pause, graph or settled budget")
+        else:
+            native = pending_read.native_read
+            model_hash = pending_read.model_calls_sha256
+            if (pending_read.graph_input_asset.runtime_preparation.identity.binding != binding
+                or manifest.get("graph_input_asset") != pending_read.graph_input_asset.model_dump(mode="json")):
+                _reject("Ordinary native continuation differs from its frozen GraphInput or request")
+            if any((call.phase != "completed" and call != pending_read.ready_model_call) or call.intent.position_version != 1
+                or call.intent.branch_id != "root"
+                or not _pending_model_purpose_is_bound(call, pending_read)
+                for call in snapshot.calls):
+                _reject("Ordinary native continuation has unresolved model attempts")
         digest_version = pending_recovery_digest_version(pending_read)
         proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
-            execution_sha256=stage.execution_sha256, model_calls_sha256=pending_read.model_calls_sha256,
+            execution_sha256=stage.execution_sha256, model_calls_sha256=model_hash,
             pending_sha256=pending_recovery_sha256(pending_read, version=digest_version),
             pending_sha256_version=digest_version,
-            native_pending_proof=pending_read.native_read.proof.model_dump(mode="json"))
+            native_pending_proof=native.proof.model_dump(mode="json"))
         proof["native_event_references"] = [item.model_dump(mode="json") for item in pending_read.event_references]
-        if digest_version in {4, 5, 6, 7} or pending_read.source.task_id != stage.task_id:
+        if digest_version in {4, 5, 6, 7, 8} or pending_read.source.task_id != stage.task_id:
             proof["pending_source"] = pending_read.source
     if stage.phase == "submitted":
         if snapshot.calls:
@@ -588,7 +609,8 @@ class FrameworkMessageRecovery:
                         result.binding, task_id, native_reader=native_reader)
                 from src.runtime.framework_message_pending_reader import FrameworkPausedSubagentOriginalRead
 
-                if isinstance(original, FrameworkPausedSubagentOriginalRead):
+                if isinstance(original, FrameworkPausedSubagentOriginalRead) and not (
+                    original.domain_originals or {}).get("native_pause_result"):
                     logger.info("framework_message_recovery_not_admitted", extra={
                         "task_id": task_id, "binding_id": result.binding.binding_id,
                         "recovery_source": "message_recovery",
@@ -806,16 +828,18 @@ class FrameworkMessageRecovery:
             _require_recoverable_turn(cur, tasks, session, binding, stage, origin)
             pending_read = None
             if original is not None:
-                from src.runtime.framework_message_pending_reader import FrameworkMessagePendingRead
+                from src.runtime.framework_message_pending_reader import FrameworkMessagePendingRead, FrameworkPausedSubagentOriginalRead
 
-                if isinstance(original, FrameworkMessagePendingRead):
+                if isinstance(original, (FrameworkMessagePendingRead, FrameworkPausedSubagentOriginalRead)):
                     from src.runtime.framework_message_pending_reader import (
                         pending_recovery_digest_version, pending_recovery_sha256,
                         read_pending_message_in_transaction,
                     )
 
+                    native = (original.root_native_read if isinstance(original, FrameworkPausedSubagentOriginalRead)
+                        else original.native_read)
                     pending_read = read_pending_message_in_transaction(cur, tasks, binding, original.source.task_id,
-                        original.native_read.proof, allow_recovery_predecessor=original.source.task_id != task_id)
+                        native.proof, allow_recovery_predecessor=original.source.task_id != task_id)
                     version = pending_recovery_digest_version(pending_read)
                     if (version != pending_recovery_digest_version(original)
                         or pending_recovery_sha256(pending_read, version=version) != pending_recovery_sha256(original, version=version)):
@@ -875,18 +899,19 @@ class FrameworkMessageRecovery:
             link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=task_id,
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
-            advanced_unreserved = (pending_read is not None
+            ordinary_pending = pending_read is not None and proof.get("pending_sha256_version") != 8
+            advanced_unreserved = (ordinary_pending
                 and (pending_read.ready_model_call is not None or pending_read.completed_model_call is not None)
                 and stage.recoveries and stage.recoveries[-1].pending_sha256_version == 7
                 and pending_read.source.task_id != task_id)
-            transferred_settlement = (pending_read is not None and pending_read.completed_model_call is not None
+            transferred_settlement = (ordinary_pending and pending_read.completed_model_call is not None
                 and bool(pending_read.completed_model_call.reservation_transfers))
-            summary_settlement = (pending_read is not None and pending_read.completed_model_call is not None
+            summary_settlement = (ordinary_pending and pending_read.completed_model_call is not None
                 and pending_read.completed_model_call.intent.purpose == "summary")
-            required_version = (62 if inherit_pause else 60 if summary_settlement else 59 if transferred_settlement else
+            required_version = (63 if proof.get("pending_sha256_version") == 8 else
+                62 if inherit_pause else 60 if summary_settlement else 59 if transferred_settlement else
                 58 if advanced_unreserved and pending_read.completed_model_call is not None else
                 57 if advanced_unreserved else
-                61 if proof.get("pending_sha256_version") == 8 else
                 56 if proof.get("pending_sha256_version") == 7 else
                 55 if proof.get("pending_sha256_version") == 6 else
                 54 if proof.get("pending_sha256_version") == 5 else

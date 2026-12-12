@@ -856,7 +856,10 @@ def test_paused_child_digest_stage61_is_deferred_by_workers_that_only_read_stage
         FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=61).require_message_stage(62)
     assert reader.require_message_stage_format(stage_record(schema_version=62)).schema_version == 62
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        reader.require_message_stage(63)
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=62).require_message_stage(63)
+    assert reader.require_message_stage_format(stage_record(schema_version=63)).schema_version == 63
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        reader.require_message_stage(64)
 
 
 def test_stage61_paused_child_continuation_requires_source_proof_and_event_references():
@@ -894,6 +897,19 @@ def test_stage61_paused_child_continuation_requires_source_proof_and_event_refer
     assert validate_message_stage(candidate).recoveries[0].pending_sha256_version == 8
     with pytest.raises(TaskDeferred, match="framework_subagent_recovery_unavailable"):
         FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=61).require_message_stage_format(candidate)
+    reader = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
+    with pytest.raises(TaskDeferred, match="framework_subagent_recovery_unavailable"):
+        reader.require_message_stage_format(candidate)
+    requested = {**link.model_dump(mode="json"), "pause_request_sha256": "2" * 64}
+    parking = {**candidate, "schema_version": 63, "recoveries": [requested]}
+    assert validate_message_stage(parking).recoveries[0].pause_request_sha256 == "2" * 64
+    assert reader.require_message_stage_format(parking).schema_version == 63
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="pause request"):
+        validate_message_stage({**candidate, "schema_version": 63})
+    with pytest.raises(TaskDeferred, match="framework_subagent_recovery_unavailable"):
+        reader.require_message_stage_format({**candidate, "schema_version": 63})
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="Inherited pause"):
+        validate_message_stage({**parking, "schema_version": 62})
     with pytest.raises(FrameworkMessageStageRecoveryRequired):
         validate_message_stage({**candidate, "schema_version": 60})
     malformed = {**candidate, "recoveries": [{**link.model_dump(mode="json"), "native_event_references": None}]}

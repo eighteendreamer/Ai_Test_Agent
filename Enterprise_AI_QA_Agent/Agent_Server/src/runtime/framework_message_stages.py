@@ -261,9 +261,10 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Initial message stage recovery lineage is invalid")
         assets = (link.source_sha256, link.execution_sha256, link.model_calls_sha256)
         if link.pause_request_sha256 is not None and (
-            stage.schema_version < 62 or link.resume_phase != "native_continuing" or link.pending_sha256_version == 8
+            stage.schema_version < (63 if link.pending_sha256_version == 8 else 62)
+            or link.resume_phase != "native_continuing"
         ):
-            raise FrameworkMessageStageRecoveryRequired("Inherited pause requires a stage62 ordinary native continuation")
+            raise FrameworkMessageStageRecoveryRequired("Inherited pause requires a compatible native continuation")
         if link.resume_phase == "pause_finalizing":
             # Format validation only. Claim and writer admission must
             # separately prove the expired task/owner and finalizer scope.
@@ -345,6 +346,8 @@ def validate_message_stage(record):
                     raise FrameworkMessageStageRecoveryRequired("Unreserved model continuation requires its checkpoint proof format")
             elif link.pending_sha256_version == 8:
                 source = link.pending_source
+                if stage.schema_version >= 63 and not link.pause_request_sha256:
+                    raise FrameworkMessageStageRecoveryRequired("Paused subagent projection requires its pause request")
                 if (stage.schema_version < 61 or source is None
                     or source.binding.binding_id != stage.binding_id or source.task_id not in identities
                     or pending_proof.next_nodes != ("tools",)):

@@ -311,6 +311,13 @@ async def test_resume_turn_uses_persisted_pause_cursor_and_original_tool_results
     assert resumed.snapshot.stage == "completed"
 
 
+def _no_native_continuation():
+    return {"framework_graph_input": None, "continue_from_checkpoint": False,
+        "framework_pending_tool_materials": (), "framework_completed_model_response": None,
+        "framework_ready_model_call": None, "framework_pending_event_log": None,
+        "framework_child_pause_projection": None}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ["execute_turn", "resume_turn", "resume_after_approval"])
 @pytest.mark.parametrize("outcome", ["success", "error", "cancelled"])
@@ -327,7 +334,7 @@ async def test_runtime_control_scope_releases_all_entry_points(monkeypatch, entr
     async def execute(*args, **kwargs):
         expected = {"on_model_chunk": handler, "event_queue": events}
         if entry == "execute_turn":
-            expected.update(on_graph_input=None, projection_identity=None)
+            expected.update(on_graph_input=None, projection_identity=None, **_no_native_continuation())
         assert kwargs == expected
         runtime.request_interrupt(session.id, "scope interrupt")
         await asyncio.sleep(0)
@@ -380,7 +387,7 @@ async def test_prepared_execution_callbacks_keep_original_identity_and_release_c
         callbacks.append(("input", asset))
     async def execute(*args, **kwargs):
         assert kwargs == {"on_model_chunk": handler, "event_queue": events,
-            "on_graph_input": graph_input, "projection_identity": identity}
+            "on_graph_input": graph_input, "projection_identity": identity, **_no_native_continuation()}
         runtime.request_interrupt(session.id, "active prepared invocation")
         await kwargs["on_graph_input"]({"original": True})
         return sentinel

@@ -39,17 +39,19 @@ async def live_model_objects(projection_harness):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("read_before_pause", "previous_child", "boundary"), [
-    pytest.param(False, False, None, id="single"),
-    pytest.param(True, False, None, id="read-then-pause"),
-    pytest.param(False, True, None, id="completed-then-paused"),
-    pytest.param(False, False, "before_model", id="user-before-model"),
-    pytest.param(False, False, "after_model", id="user-after-model"),
+@pytest.mark.parametrize(("read_before_pause", "previous_child", "boundary", "second_loss"), [
+    pytest.param(False, False, None, None, id="single"),
+    pytest.param(True, False, None, None, id="read-then-pause"),
+    pytest.param(False, True, None, None, id="completed-then-paused"),
+    pytest.param(False, False, "before_model", None, id="user-before-model"),
+    pytest.param(False, False, "after_model", "unchanged", id="user-after-model"),
+    pytest.param(False, False, "before_model", "audit-drift", id="user-audit-drift"),
 ])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
 async def test_main_reader_authenticates_persisted_paused_child_domain(
-        projection_harness, live_model_objects, tmp_path, monkeypatch, read_before_pause, previous_child, boundary):
+        projection_harness, live_model_objects, tmp_path, monkeypatch, caplog, read_before_pause, previous_child,
+        boundary, second_loss):
     from langchain_core.tools import tool
     from langgraph.types import interrupt
     from src.application.deep_agents.result_projection import DeepAgentRuntimeError
@@ -76,7 +78,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
     def response(body):
         messages = body["messages"]
         names = {item["function"]["name"] for item in body.get("tools", [])}
-        if boundary and "task" not in names:
+        if boundary and ("task" not in names or any(item.get("tool_call_id") == "call-task" for item in messages)):
             return _reply("openai_chat_completions")
         if previous_child and "pause_for_review" in names and "Finish the first task" in json.dumps(messages):
             return _reply("openai_chat_completions")
@@ -190,6 +192,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 assert await h.tasks.pause(h.session_id, reason="hold child " + boundary)
             return await h.tasks.pause_request(h.owner.id)
 
+        original_projection = h.runtime._build_deep_agent_paused_result
         if boundary:
             h.runtime.register_pause_probe(h.session_id, probe)
             monkeypatch.setattr(h.runtime, "_build_deep_agent_paused_result", capture_before_projection)
@@ -251,9 +254,85 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             reopened = await read_pending_message(h.tasks, h.binding, h.owner.id,
                 native_reader=adapter.open_native_reader)
             assert reopened == read and reopened.execution_authority is False
-            assert await h.tasks.ensure_framework_message_recovery(h.owner.id,
-                native_reader=adapter.open_native_reader) is None
+            from tests.test_framework_approval_recovery import run_delivery
+
+            caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
+            successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
+                native_reader=adapter.open_native_reader)
+            assert successor is not None, [getattr(event, "reason", None) for event in caplog.records
+                if event.getMessage() == "framework_message_recovery_not_admitted"]
+            admitted = stages.get(h.owner.id, h.session_id)
+            link, = admitted.recoveries
+            assert admitted.schema_version == 63 and link.pending_sha256_version == 8
+            assert link.pending_sha256 == read.original_sha256 and link.pending_source == read.source
+            assert link.pause_request_sha256 and await h.tasks.pause_request(successor.id) == (True, "hold child " + boundary)
+            assert (await h.tasks.ensure_framework_message_recovery(h.owner.id,
+                native_reader=adapter.open_native_reader)).id == successor.id
+            if second_loss:
+                claimed = await h.tasks.claim(successor.id, worker_id="lost-before-parking", expected_binding=h.binding)
+                await h.tasks.begin(claimed, resource_id="lost-before-parking", fencing_token=4)
+                lost = await expire(h, claimed)
+                if second_loss == "audit-drift":
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        cur.execute(f"UPDATE {h.settings.database.postgres_event_table} "
+                            "SET payload=payload || %s::jsonb WHERE session_id=%s AND type='runtime.pause_requested'",
+                            (json.dumps({"foreign": "changed"}), h.session_id))
+                        assert cur.rowcount == 1
+                successor = await h.tasks.ensure_framework_message_recovery(lost.id,
+                    native_reader=adapter.open_native_reader)
+                if second_loss == "audit-drift":
+                    assert successor is None
+                    assert any(getattr(event, "reason", None) == "Native continuation pause audit changed since original admission"
+                        for event in caplog.records)
+                    assert stages.get(h.owner.id, h.session_id).recoveries == [link]
+                    assert len(requests) == expected_requests and h.effects == before_effects
+                    return
+                assert successor is not None and successor.parent_task_id == lost.id
+                assert stages.get(h.owner.id, h.session_id).recoveries[-1].pause_request_sha256 == link.pause_request_sha256
+            monkeypatch.setattr(h.runtime, "_build_deep_agent_paused_result", original_projection)
+
+            async def refuse_execution(*args, **kwargs):
+                pytest.fail("Recovery may only finish the application pause projection")
+
+            with monkeypatch.context() as guard:
+                guard.setattr(h.runtime, "_build_deep_agent_business_tools", refuse_execution)
+                guard.setattr(h.runtime, "_prepare_new_deep_agent_state", refuse_execution)
+                await run_delivery(h, successor.id)
+                parked = await h.tasks.get(successor.id)
+                assert (parked.status, parked.result_status) == ("paused", "paused"), parked.error_code
+                snapshot = await h.store.get_latest_snapshot(h.session_id)
+                assert snapshot.id == identity.snapshot_id and snapshot.stage == "paused"
+                assert snapshot.graph_state["pending_turn"]["native_pause"] == actual.metadata["native_pause"]
+                assert snapshot.graph_state["framework_messages"] == actual.framework_messages
+                await run_delivery(h, successor.id)
+                assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+            events = await h.store.list_events(h.session_id)
+            for name in ("runtime.pause_applied", "runtime.resumable_snapshot_saved"):
+                assert sum(item.type == name for item in events) == 1, name
+            graph_pause, committed_pause = [item for item in events if item.type == "turn.paused"]
+            assert graph_pause.payload["boundary"] == boundary
+            assert committed_pause.payload["session_status"] == "paused"
+            assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
+            assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
             assert len(requests) == expected_requests and h.effects == before_effects
+            binding, parent = await h.tasks.get_framework_pause_resume_context(h.session_id, snapshot.id)
+            assert binding == h.binding and parent.id == successor.id
+            from src.schemas.agent_task import AgentTaskCommandV2
+            from src.schemas.session import ResumeSessionRequest
+
+            command = AgentTaskCommandV2(task_id="resume-child-after-loss", operation="manual_resume",
+                session_id=h.session_id, turn_id=binding.turn_id, request_id="continue-child", trace_id=parent.trace_id,
+                runtime_binding=binding, parent_task_id=parent.id, reference_id=snapshot.id, project_id=parent.project_id)
+            resumed = await h.tasks.submit_resume(command, ResumeSessionRequest(reason="continue child",
+                client_request_id=command.request_id), idempotency_key=command.request_id)
+            await run_delivery(h, resumed.id)
+            finished = await h.tasks.get(resumed.id)
+            assert (finished.status, finished.result_status) == ("completed", "completed"), finished.error_code
+            assert (await h.store.get_latest_snapshot(h.session_id)).stage == "completed"
+            await run_delivery(h, resumed.id)
+            assert len(requests) == 4 and h.effects == before_effects
+            assert await h.tasks.get(successor.id) == parked
+            assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
             return
         assert "native_pause_result" not in read.domain_originals
         child_calls = [call for call in before_budget.calls if call.intent.purpose == "subagent"]

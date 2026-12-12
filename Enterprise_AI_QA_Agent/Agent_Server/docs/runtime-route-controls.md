@@ -3067,6 +3067,13 @@ Stage60 Worker 延后领取。Stage61 的 v8 失租恢复证明仍独立延后�
 由同一个适配器投影器重建 `domain_originals.native_pause_result`。v8 摘要覆盖全部原生消息。
 该材料只供核对，不能凭它发布执行任务、提交应用暂停或消费中断。普通工具中断不产生用户暂停材料。
 
+§1189 的 Stage63 允许既有 `message_recover` 在子图已持久暂停、应用尚未写出暂停事件时补写暂停。
+须先部署 Stage63 读者。Stage62 及更早的 Worker 延后领取。Stage61/62 中预留的 v8 仍不获得接管资格。
+准入和领取均核验原暂停请求、原始消息、冻结图、模型账本、工具及父子检查点；再次失租时仍须匹配
+首次受理的完整审计摘要。只有 v8 与该审计同时成立，才由现有暂停投影器和 Session 收尾流程
+补写事件与快照。该路径不构建业务工具、不调用模型、不提交图命令。仍由用户显式继续。
+已有部分暂停事件、多个活动子图或原件冲突的情况仍需对账。此变更不启用生产开关。
+
 原 `/resume` 从服务端 snapshot/paused owner/predecessor 只读提取 binding 和原 trace/project/run
 scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入事务重新核对所有 snapshot、
 pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或

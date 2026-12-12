@@ -266,6 +266,7 @@ class SessionService:
                     continuation_event_log = None
                     continuation_model_response = None
                     continuation_ready_model_call = None
+                    child_pause_projection = None
                     if task.runtime_owner is not None:
                         from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
 
@@ -287,7 +288,7 @@ class SessionService:
                                 and existing.recoveries[-1].resume_phase == "native_continuing"):
                                 native_pending_continuation = True
                                 from src.runtime.framework_message_pending_reader import (
-                                    pending_recovery_sha256_matches, read_pending_message,
+                                    FrameworkPausedSubagentOriginalRead, pending_recovery_sha256_matches, read_pending_message,
                                 )
 
                                 pending_source = existing.recoveries[-1].pending_source
@@ -301,10 +302,17 @@ class SessionService:
                                     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
                                     raise FrameworkMessageStageRecoveryRequired("Native pending source changed after claim")
-                                continuation_tool_materials = pending.tool_materials
-                                continuation_model_response = pending.completed_model_call
-                                continuation_ready_model_call = pending.ready_model_call
-                                continuation_event_log = pending.event_log
+                                if isinstance(pending, FrameworkPausedSubagentOriginalRead):
+                                    from src.schemas.framework_tool_projection import FrameworkRuntimeToolProjection
+
+                                    child_pause_projection = pending.domain_originals["native_pause_result"]
+                                    continuation_tool_materials = tuple(FrameworkRuntimeToolProjection.model_validate(item)
+                                        for item in pending.domain_originals["tool_materials"])
+                                else:
+                                    continuation_tool_materials = pending.tool_materials
+                                    continuation_model_response = pending.completed_model_call
+                                    continuation_ready_model_call = pending.ready_model_call
+                                continuation_event_log = list(pending.event_log)
                                 continuation_graph_input = (existing.source_manifest or {}).get("graph_input_asset")
                                 if continuation_graph_input is None:
                                     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
@@ -388,7 +396,8 @@ class SessionService:
                             "framework_pending_tool_materials": continuation_tool_materials,
                             "framework_completed_model_response": continuation_model_response,
                             "framework_ready_model_call": continuation_ready_model_call,
-                            "framework_pending_event_log": continuation_event_log}
+                            "framework_pending_event_log": continuation_event_log,
+                            "framework_child_pause_projection": child_pause_projection}
                             if native_pending_continuation else {}),
                     )
                     if stages is not None:
@@ -2342,6 +2351,7 @@ class SessionService:
         continue_from_checkpoint: bool = False,
         framework_pending_tool_materials=(),
         framework_pending_event_log=None,
+        framework_child_pause_projection=None,
         framework_completed_model_response=None,
         framework_ready_model_call=None,
     ) -> ConversationResponse | SessionSnapshot:
@@ -2676,6 +2686,7 @@ class SessionService:
                     "continue_from_checkpoint": True,
                     "framework_pending_tool_materials": framework_pending_tool_materials,
                     "framework_pending_event_log": framework_pending_event_log,
+                    "framework_child_pause_projection": framework_child_pause_projection,
                     "framework_completed_model_response": framework_completed_model_response,
                     "framework_ready_model_call": framework_ready_model_call}
                     if continue_from_checkpoint else {}),
