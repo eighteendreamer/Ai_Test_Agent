@@ -526,6 +526,8 @@ def validate_message_stage(record):
         for task_id, original in read_message_stage_material("approval_graph_inputs", originals).items():
             if stage.schema_version < original.graph_input_asset.required_message_stage_version:
                 raise FrameworkMessageStageRecoveryRequired("Approval preparation has no compatible message stage format")
+            if original.graph_input_asset.native_pause_topology != initial.native_pause_topology:
+                raise FrameworkMessageStageRecoveryRequired("Approval graph input changed its original pause topology")
             if (original.task_id != task_id
                 or original.graph_input_asset.feature_flags.get("framework_approval_pause_version")
                     != initial.feature_flags.get("framework_approval_pause_version")

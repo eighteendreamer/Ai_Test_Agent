@@ -41933,3 +41933,17 @@ Agent_Server 独立契约 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/t
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/§11、P0 §8.3 | §1180 | native_pending、native_position_sdk | 同 ID 不同值及重复项拒绝，内存与重开 PG 前后两个安全点，实服87通过，契约965通过178跳过 | 冻结拓扑和继续资格、Stage61准入与领取、独立Worker冷恢复、完整发布门 | 同节代码提交，见 git log |
+
+## 1181. v4 C §11、§14.1 与 P0 §8.3 子图暂停拓扑冻结、审批防漂移（2026-12-12）
+
+§1180 提交 `781caf602`。对照 §52–54 的两条原生工具消息反序、当前 Delta 读取与终态严格比较，保留既有实现并在本节实跑原强杀样本。参考 framework_graph_input 的 root pause 版本与 runtime_adapter._native_harness_options，解决只读子图没有原暂停节点、审批只比较根节点版本的问题。原 schema2 的 feature_flags 明选 `framework_subagent_pause_version=1` 才选择子图暂停，要求已有根暂停、冻结且启用只读文件和认知子代理的 Harness、适配器与初始上下文均为同一个整数版本。最低 Stage61，Stage60 拒领。源图与动态子图使用同一装配规则、never_pause 探针。审批写入和保留材料读取都比较原始根图与子图版本。未选择该能力的旧图保持原节点。
+
+红测：`-m pytest tests/test_framework_harness_settings.py::test_original_child_pause_topology_is_versioned_before_claim tests/test_framework_harness_settings.py::test_child_pause_requires_consistent_prepared_cognitive_graph` 8 failed、1 passed／12.31s（错误返回32与无效组合被接受）。同文件 `test_retained_approval_cannot_upgrade_child_pause_even_on_stage_61` 1 failed／9.31s，实服 `test_approval_cannot_upgrade_child_pause_topology` 1 failed／15.54s，重算摘要仍未拒绝，分别见 c1181-red、c1181-stage-red、c1181-approval-red.xml。修复后全部纳入下列矩阵。
+
+Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。契约命令 `& $py -m pytest tests/test_framework_harness_settings.py tests/test_framework_approval_graph_input.py tests/test_framework_approval_continuation.py tests/test_framework_graph_input_asset.py tests/test_framework_message_stages.py tests/test_agent_v2_worker_contract.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_pause_adapter.py tests/test_framework_message_pending_reader.py -q -rs --tb=short --junitxml=.codex-logs/c1181-contract.xml`。实服命令 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; & $py -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_harness_settings.py tests/test_framework_native_position_sdk.py tests/test_framework_pause_adapter.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --basetemp=.codex-logs/c1181-live-tmp --junitxml=.codex-logs/c1181-live.xml`。
+
+契约 **952 passed、142 skipped／40.83s**（全部要求 PostgreSQL/Redis），SHA256 `9146AF5185E89588701C2FDB348D42CEB8B41C3C29810E8F529AAB29BF429AD6`。实服 **103 passed、0 skipped、0 deselected／167.41s**，SHA256 `4E32EFC233A66FF0C670CFAE1F1F46605789B55F4DD79E873C64D6E3228D1CE3`。独立进程强杀时 relay 连接重置见日志。复用 bigdata-major 临时独立 PG19 和既有 Redis，已核验停库、清理本节临时目录，main:5432 online。限定 compileall、diff --check 通过，无可用独立 lint/类型检查。未拉镜像、未调用供应商、未改变共享配置。尚未启用写者或提高 Worker 上界，正式适配器暂停位置、继续资格及独立 Worker 续接待验，其余 §1180 出口保留。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11/§14.1、P0 §8.3 | §1181 | framework_graph_input、runtime_adapter、framework_approval_continuation、framework_message_stages、test_framework_harness_settings | 103实服通过，952契约通过142跳过 | 正式执行、动态位置和恢复，Stage61准入与发布门 | 本节同提交，见 git log |

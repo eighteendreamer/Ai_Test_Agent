@@ -26,6 +26,9 @@ TERMINAL_EVENT_PREPARATION_KEY = "framework_terminal_event_preparation"
 FRAMEWORK_PAUSE_VERSION = 1
 FRAMEWORK_PAUSE_VERSION_KEY = "framework_pause_version"
 FRAMEWORK_PAUSE_MESSAGE_STAGE_VERSION = 32
+FRAMEWORK_SUBAGENT_PAUSE_KEY = "framework_subagent_pause_version"
+FRAMEWORK_SUBAGENT_PAUSE_VERSION = 1
+FRAMEWORK_SUBAGENT_PAUSE_STAGE_VERSION = 61
 FRAMEWORK_APPROVAL_PAUSE_VERSION = 1
 FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY = "framework_approval_pause_version"
 FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY = "framework_approval_checkpoint_pause_version"
@@ -190,6 +193,13 @@ class _FrameworkGraphInputFields(BaseModel):
             or self.feature_flags[FRAMEWORK_PAUSE_VERSION_KEY] != FRAMEWORK_PAUSE_VERSION
         ):
             raise ValueError("Framework pause requires its supported prepared graph topology")
+        if FRAMEWORK_SUBAGENT_PAUSE_KEY in self.feature_flags:
+            version = self.feature_flags[FRAMEWORK_SUBAGENT_PAUSE_KEY]
+            if (self.schema_version != 2 or type(version) is not int or version != FRAMEWORK_SUBAGENT_PAUSE_VERSION
+                or self.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
+                or self.harness_settings is None or not self.harness_settings.cognitive_subagents_enabled
+                or not self.harness_settings.read_only_filesystem_enabled):
+                raise ValueError("Subagent pause requires the prepared read-only cognitive pause topology")
         if FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY in self.feature_flags and (
             self.schema_version != 2
             or type(self.feature_flags[FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY]) is not int
@@ -212,8 +222,15 @@ class _FrameworkGraphInputFields(BaseModel):
         return FrameworkHarnessSettings.model_validate(self.context.get(HARNESS_SETTINGS_KEY))
 
     @property
+    def native_pause_topology(self):
+        return (self.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY),
+            self.feature_flags.get(FRAMEWORK_SUBAGENT_PAUSE_KEY))
+
+    @property
     def required_message_stage_version(self):
         version = self.feature_flags.get("tool_projection_version")
+        if FRAMEWORK_SUBAGENT_PAUSE_KEY in self.feature_flags:
+            return FRAMEWORK_SUBAGENT_PAUSE_STAGE_VERSION
         if FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY in self.feature_flags:
             return 39
         if FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY in self.feature_flags:
@@ -275,6 +292,11 @@ class FrameworkPreparedGraphInputAsset(_FrameworkGraphInputFields):
         if (pause_version != self.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY)
             or (pause_version is not None and type(pause_version) is not int)):
             raise ValueError("Framework pause topology differs from its original runtime preparation")
+        if FRAMEWORK_SUBAGENT_PAUSE_KEY in self.feature_flags:
+            for material in (self.context, context):
+                version = material.get(FRAMEWORK_SUBAGENT_PAUSE_KEY)
+                if type(version) is not int or version != self.feature_flags[FRAMEWORK_SUBAGENT_PAUSE_KEY]:
+                    raise ValueError("Subagent pause topology differs from its original runtime preparation")
         approval_pause_version = context.get(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY)
         if (approval_pause_version != self.feature_flags.get(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY)
             or (approval_pause_version is not None and type(approval_pause_version) is not int)):

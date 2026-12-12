@@ -121,6 +121,101 @@ def rehash(raw):
     return raw
 
 
+CHILD_PAUSE = "framework_subagent_pause_version"
+
+
+def with_child_pause(raw, version=1):
+    for data in (raw["feature_flags"], raw["context"], raw["runtime_preparation"]["initial_state"]["context_bundle"]):
+        data["framework_pause_version"] = 1
+        data[CHILD_PAUSE] = version
+    return rehash(raw)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_original_child_pause_topology_is_versioned_before_claim(enabled):
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    raw = with_child_pause(original_asset(cognitive=True))
+    if not enabled:
+        for data in (raw["feature_flags"], raw["context"], raw["runtime_preparation"]["initial_state"]["context_bundle"]):
+            del data[CHILD_PAUSE]
+    original = parse_graph_input_asset(rehash(raw))
+    assert original.required_message_stage_version == (61 if enabled else 32)
+    old = FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=60)
+    if enabled:
+        with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+            old.require_message_stage(original.required_message_stage_version)
+    else:
+        old.require_message_stage(original.required_message_stage_version)
+    source = RuntimeCheckpointSource(binding=original.runtime_preparation.identity.binding, owner_epoch=1,
+        task_id="task", attempt_id="attempt", worker_id="worker")
+    graph = DeepAgentRuntimeAdapter(model_resolver=None).native_schema(original, source=source, saver=None)
+    child = graph.native_subagent_schema("code-review-researcher")
+    for name in ("framework_pause.before_model", "framework_pause.after_model"):
+        assert name in graph.get_graph().nodes
+        assert (name in child.get_graph().nodes) is enabled
+
+
+@pytest.mark.parametrize("change", ["bool", "unknown", "no_root", "no_settings", "disabled", "context", "state"])
+def test_child_pause_requires_consistent_prepared_cognitive_graph(change):
+    raw = with_child_pause(original_asset(cognitive=change != "disabled"),
+        {"bool": True, "unknown": 2}.get(change, 1))
+    state = raw["runtime_preparation"]["initial_state"]["context_bundle"]
+    if change == "no_root":
+        for data in (raw["feature_flags"], raw["context"], state):
+            del data["framework_pause_version"]
+    elif change == "no_settings":
+        del raw["feature_flags"]["harness_settings_version"]
+    elif change == "context":
+        del raw["context"][CHILD_PAUSE]
+    elif change == "state":
+        state[CHILD_PAUSE] = True
+    with pytest.raises(ValueError, match="Subagent pause"):
+        parse_graph_input_asset(rehash(raw))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [{"harness_options": {
+    "read_only_filesystem_enabled": True, "cognitive_subagents_enabled": True}}], indirect=True)
+async def test_approval_cannot_upgrade_child_pause_topology(prepared_approval_runtime):
+    h = prepared_approval_runtime
+    task = await claim_decision(h)
+    original = h.stages.get(h.initial_task_id, h.session_id)
+    changed = parse_graph_input_asset(with_child_pause(approval_input(h, task)))
+    with pytest.raises(FrameworkApprovalRecoveryRequired, match="original pause topology"):
+        await service(h).record_graph_input(task.runtime_owner, task.reference_id,
+            task.input["decision_id"], changed.model_dump(mode="json"))
+    assert h.stages.get(h.initial_task_id, h.session_id) == original
+    assert h.adapter_requests == h.effects == []
+
+
+def test_retained_approval_cannot_upgrade_child_pause_even_on_stage_61():
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired, validate_message_stage
+    from src.schemas.framework_message_stage import FrameworkMessageStage
+
+    child = with_child_pause(original_asset(cognitive=True))
+    initial = deepcopy(child)
+    for data in (initial["feature_flags"], initial["context"], initial["runtime_preparation"]["initial_state"]["context_bundle"]):
+        del data[CHILD_PAUSE]
+    binding = parse_graph_input_asset(rehash(initial)).runtime_preparation.identity.binding
+    decision = dict(approval_id="approval", decision_id="decision", continue_from_checkpoint=False)
+    child["runtime_preparation"]["initial_state"].setdefault("event_log", []).append(
+        {"type": "turn.resumed", "payload": decision})
+    manifest = {"binding_fingerprint": binding.fingerprint, "graph_input_asset": initial,
+        "approval_graph_inputs": {"resume": dict(task_id="resume", attempt_id="attempt", owner_epoch=1,
+            graph_input_asset=rehash(child), **decision)}}
+    now = datetime.now(timezone.utc)
+    stage = FrameworkMessageStage(schema_version=61, task_id="initial", binding_id=binding.binding_id,
+        input_sha256="a" * 64, user_message_id="user", phase="runtime_submitted", source_manifest=manifest,
+        source_sha256=approval_value_hash(manifest), execution_request={}, execution_sha256=approval_value_hash({}),
+        created_at=now, updated_at=now)
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="original pause topology"):
+        validate_message_stage(stage.model_dump(mode="json"))
+
+
 @pytest.mark.parametrize("field,value", [("max_subagent_calls_per_turn", 0), ("subagent_model_call_limit", -1),
     ("subagent_tool_call_limit", True), ("read_only_max_file_size_mb", "7"), ("read_only_max_output_chars", 1.5),
     ("cognitive_planning_enabled", "true"), ("schema_version", 2), ("schema_version", True), ("unknown", 1)])

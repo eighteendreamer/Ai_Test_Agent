@@ -198,12 +198,18 @@ class DeepAgentRuntimeAdapter:
         return create_sub_agent(spec)
 
     def _native_harness_options(self, original, model):
+        from src.schemas.framework_graph_input import FRAMEWORK_SUBAGENT_PAUSE_KEY
+
         flags = original.feature_flags
         harness_options = dict(read_only_filesystem_enabled=flags["read_only_filesystem"], read_only_max_file_size_mb=10,
             cognitive_planning_enabled=flags["cognitive_planning"], cognitive_subagents_enabled=flags["cognitive_subagents"])
         if original.harness_settings is not None:
             harness_options.update(original.harness_settings.adapter_options())
         options, _ = self._configure_harness(model, context=original.context, _schema_only=True, **harness_options)
+        if FRAMEWORK_SUBAGENT_PAUSE_KEY in flags:
+            from src.application.deep_agents.native_pause import never_pause
+
+            _configure_subagent_pause(options, turn_id=original.turn_id, pause_probe=never_pause)
         return options
 
     async def _execute(
@@ -640,11 +646,18 @@ class DeepAgentRuntimeAdapter:
         }, cleanup
 
 
+def _configure_subagent_pause(options, *, turn_id, pause_probe):
+    from src.application.deep_agents.native_pause import FrameworkPauseMiddleware
+
+    for spec in options["subagents"]:
+        spec["middleware"].append(FrameworkPauseMiddleware(turn_id=turn_id, pause_probe=pause_probe))
+
+
 def _native_schema_input(graph_input, source):
     """Validate frozen topology before any source-only store or model I/O."""
     from src.schemas.framework_graph_input import (
         FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkPreparedGraphInputAsset,
-        FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY,
+        FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY, FRAMEWORK_SUBAGENT_PAUSE_KEY,
     )
     from src.schemas.runtime_binding import RuntimeCheckpointSource
 
@@ -658,7 +671,8 @@ def _native_schema_input(graph_input, source):
     topology = {"read_only_filesystem", "cognitive_planning", "cognitive_subagents", "governed_tools"}
     if (set(flags) - topology - {"tool_projection_version", "verification_projection_version", "result_projection_version",
         "terminal_event_projection_version", "structured_output_version", "summary_coverage_version", "harness_settings_version",
-        FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY}
+        FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_SUBAGENT_PAUSE_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY,
+        FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY}
         or any(type(flags.get(key)) is not bool for key in topology)):
         raise DeepAgentRuntimeError("Native reader does not support the original harness schema flags")
     if FRAMEWORK_PAUSE_VERSION_KEY in flags and (
