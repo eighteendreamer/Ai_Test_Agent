@@ -13,6 +13,47 @@ from tests.test_framework_graph_input_asset import prepared_graph_input
 from tests.test_framework_model_budget_projection import original_budget
 
 
+@pytest.mark.parametrize("drift", [None, "missing", "cycle", "off_branch", "reordered",
+    "missing_task", "extra_ai", "duplicate_task", "same_position", "foreign_namespace"])
+def test_child_model_history_uses_native_ancestors_and_exact_ai_sequence(drift):
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    first = AIMessage(id="first", content="read")
+    last = AIMessage(id="last", content="pause")
+    messages = [first, ToolMessage(content="ok", tool_call_id="read"), last]
+    # Deliberately reverse task IDs and input order relative to the actual path.
+    parents = {"head": "a", "a": "between", "between": "z", "z": None, "fork": "z"}
+    writes = [("child", "a", "task-a", [last]), ("child", "z", "task-z", [first])]
+    if drift == "missing":
+        del parents["between"]
+    elif drift == "cycle":
+        parents["z"] = "head"
+    elif drift == "off_branch":
+        writes[0] = ("child", "fork", "task-a", [last])
+    elif drift == "reordered":
+        messages.reverse()
+    elif drift == "missing_task":
+        writes.pop()
+    elif drift == "extra_ai":
+        messages.insert(0, AIMessage(id="unproved", content="extra"))
+    elif drift == "duplicate_task":
+        writes.append(("child", "between", "task-z", [first]))
+    elif drift == "same_position":
+        writes[0] = ("child", "z", "task-a", [last])
+    elif drift == "foreign_namespace":
+        writes[0] = ("other", "a", "task-a", [last])
+
+    def history():
+        return reader._child_model_history("child", "head", parents, writes,
+            {"task-a", "task-z"}, messages)
+
+    if drift is None:
+        assert list(history().items()) == [("task-z", [first]), ("task-a", [last])]
+    else:
+        with pytest.raises(FrameworkMessageStageRecoveryRequired):
+            history()
+
+
 @pytest.fixture
 def paused_domain(monkeypatch):
     binding, budget = original_budget()

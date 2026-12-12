@@ -277,6 +277,66 @@ def _paused_subagent_original_sha256(read):
     return approval_value_hash(value)
 
 
+def _child_model_history(namespace, head, parents, writes, expected_tasks, messages):
+    """Bind sequential child model tasks to their consumed ancestor writes.
+
+    As in framework_consistent_backup._read_backup_closure, follow the exact
+    parent chain. Neither ledger timestamps nor task/checkpoint IDs order it.
+    """
+    ancestors = {}
+    current = head
+    while current:
+        _require(current in parents and current not in ancestors,
+            "Child model checkpoint ancestry is incomplete or cyclic")
+        ancestors[current] = len(ancestors)
+        current = parents[current]
+    positions = {}
+    by_task = {}
+    for physical, checkpoint, task, values in writes:
+        _require(physical == namespace and checkpoint in ancestors and checkpoint != head
+            and task in expected_tasks and positions.setdefault(task, checkpoint) == checkpoint,
+            "Child model writes are outside their consumed native position")
+        by_task.setdefault(task, []).extend(item for item in values if isinstance(item, AIMessage))
+    _require(set(by_task) == expected_tasks and all(by_task.values())
+        and len(set(positions.values())) == len(expected_tasks),
+        "Child model tasks do not have distinct original AI writes")
+    ordered = {task: by_task[task] for task in sorted(positions,
+        key=lambda task: ancestors[positions[task]], reverse=True)}
+    _require([item for values in ordered.values() for item in values]
+        == [item for item in messages if isinstance(item, AIMessage)],
+        "Child model writes differ from the complete ordered child AI history")
+    return ordered
+
+
+def _read_child_model_history(cur, settings, binding, child_pending, budget):
+    from psycopg import sql
+    from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
+
+    prefix = child_pending.checkpoint_namespace + "|model:"
+    task_ids = [call.intent.checkpoint_namespace[len(prefix):] for call in budget.calls
+        if (call.intent.checkpoint_namespace or "").startswith(prefix)]
+    _require(len(set(task_ids)) == len(task_ids) and all(task and "|" not in task for task in task_ids),
+        "Child model ledger has ambiguous native task positions")
+    namespace = binding.checkpoint_namespace + "|" + child_pending.checkpoint_namespace
+    schema = settings.deep_agents.checkpoint_schema
+    cur.execute(sql.SQL("SELECT checkpoint_id,parent_checkpoint_id FROM {} "
+        "WHERE thread_id=%s AND checkpoint_ns=%s").format(sql.Identifier(schema, "checkpoints")),
+        (binding.thread_id, namespace))
+    parents = {row["checkpoint_id"]: row["parent_checkpoint_id"] for row in cur.fetchall()}
+    cur.execute(sql.SQL("SELECT checkpoint_ns,checkpoint_id,task_id,type,blob FROM {} "
+        "WHERE thread_id=%s AND task_id=ANY(%s) AND channel='messages' "
+        "ORDER BY task_id,idx").format(sql.Identifier(schema, "checkpoint_writes")),
+        (binding.thread_id, task_ids))
+    serde = checkpoint_serializer()
+    writes = []
+    for row in cur.fetchall():
+        value = serde.loads_typed((row["type"], bytes(row["blob"])))
+        writes.append((row["checkpoint_ns"], row["checkpoint_id"], row["task_id"],
+            value if isinstance(value, list) else [value]))
+    return _child_model_history(namespace, child_pending.checkpoint_id, parents, writes,
+        set(task_ids), child_pending.snapshot.values.get("messages", []))
+
+
 async def read_settled_pending_subagent_original(
         tasks, binding, source, root_proof, child_pending, preparation, *,
         model_task_id: str, branch_name: str, checkpoint_namespace: str, evidence):
@@ -319,7 +379,6 @@ async def read_settled_pending_subagent_original(
     response_ai_messages = [message for message in response.result if isinstance(message, AIMessage)]
     _require(response_ai_messages, "Child settled model response has no AI message")
 
-    from psycopg import sql
     from src.application.deep_agents.native_pending import (
         read_native_subagent_pending_original,
     )
@@ -338,28 +397,9 @@ async def read_settled_pending_subagent_original(
             checkpoint_namespace=checkpoint_namespace)
         _require(checked_child == child_pending and checked_call == candidate,
             "Child model ledger or native checkpoint changed while reading evidence")
-        writes = sql.Identifier(settings.deep_agents.checkpoint_schema, "checkpoint_writes")
-        cur.execute(sql.SQL("SELECT checkpoint_ns,checkpoint_id,type,blob FROM {} "
-            "WHERE thread_id=%s AND task_id=%s AND channel='messages' "
-            "ORDER BY checkpoint_id,idx").format(writes),
-            (binding.thread_id, model_task_id))
-        rows = cur.fetchall()
-        expected_namespace = binding.checkpoint_namespace + "|" + child_pending.checkpoint_namespace
-        _require(rows and all(row["checkpoint_ns"] == expected_namespace for row in rows),
-            "Child model writes are missing or stored outside their original graph namespace")
-        native_messages = []
-        from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
-
-        serde = checkpoint_serializer()
-        for row in rows:
-            message_values = serde.loads_typed((row["type"], bytes(row["blob"])))
-            native_messages.extend(message_values if isinstance(message_values, list) else [message_values])
-        native_ai_messages = [message for message in native_messages if isinstance(message, AIMessage)]
-        current_child_ai_messages = [message for message in child_pending.snapshot.values.get("messages", [])
-            if isinstance(message, AIMessage)]
-        _require(native_ai_messages[-len(response_ai_messages):] == response_ai_messages
-            and current_child_ai_messages[-len(response_ai_messages):] == response_ai_messages,
-            "Settled child response differs from original model writes or child state")
+        history = _read_child_model_history(cur, settings, binding, checked_child, checked_budget)
+        _require(history.get(model_task_id) == response_ai_messages,
+            "Settled child response differs from its exact original model writes")
         digest = approval_value_hash(messages_to_dict(response_ai_messages))
     logger.info("framework_child_model_original_read", extra={
         "binding_id": binding.binding_id, "model_attempt_id": candidate.intent.attempt_id,

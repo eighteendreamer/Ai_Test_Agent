@@ -41871,3 +41871,17 @@ TDD：新增主 reader 组合测试先得到 **5 failed**，包括缺失返回�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0 §8.3、C §6.2/§10.1/§11 | §1176 | framework_message_pending_reader、native_position_sdk、paused_subagent_live | 原件缺失红测，实服矩阵332通过0跳过，契约923通过161跳过 | 多轮、其他子图、准入/领取、强杀续跑与全系统发布门 | 同节代码提交，见 git log |
+
+## 1177. v4 C §6.2／§10.1／§11：按原生父链核对暂停子代理多轮模型历史（2026-12-12）
+
+§1176 提交 `4c5dc726e`。沿用 §1176 真实 Runtime、固定 SDK、PG19、Redis DB12 和 RustFS，另加 child 先经受管只读 `read_file` 读取 fixture 文件再 `pause_for_review`，在第 4 个本机模型请求中断言已出现文件内容。原代码 **1 failed／18.71s**，`Settled child response differs from original model writes or child state`（`c1177-multi-red.xml`）。同一个子图先后两次模型响应，第一轮也被拿来和最后一条 AI 消息比较，原生位置丢失。另加父链正负例，首次因尚无 `_child_model_history` 失败（`c1177-history-red.xml`）。
+
+依据 `framework_consistent_backup._read_backup_closure` 的 parent_checkpoint_id 遍历、`graph_model_checkpoint_namespace` 的 task 归属、课程《Agent轨迹与协议鲁棒性》的轨迹核对。只认暂停 head 已消费的同命名空间祖先，按父链和任务内 idx 还原各模型任务的 AI 写入，与子图完整 AI 序列严格相等，再按任务逐次核对原响应。断链、环、旁支、反序、缺任务、额外 AI、任务跨位置、同位置冲突、外部命名空间均拒绝。保留 §1176 单轮原样本及全部负例，双轮另验证首轮对象与写入漂移、恢复摘要无变化，模型及业务工具无重发。这里只验证只读历史，尚无准入或续跑权限。
+
+在 Agent_Server 用 `E:\MiniConda3\envs\Agent\python.exe`。沿用 §1176 的 live 环境和 helper，定向 `'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[read-then-pause]' tests/test_framework_paused_subagent_domain.py -q -x -rs --tb=short` **19 passed／26.70s**，`c1177-multi-green.xml` SHA256 `E0FC0CF7A76C272D4A9DF30BA3B14E81AA9EC27BB22265ECED73D5114689C046`。独立契约 `-m pytest tests/test_framework_message_pending_recovery.py tests/test_framework_paused_subagent_domain.py tests/test_framework_model_evidence.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=.codex-logs/c1177-contract.xml` **758 passed、96 skipped／20.89s**（54 PG/Redis、42 RustFS），SHA256 `5C0EB53B92E2752F5F414B40E71CAC761DB8FDA55B184D463A353DAC00F16997`。限定 compileall、diff --check 通过。环境无 ruff（`No module named ruff`），未安装或声称已通过独立 lint／类型检查。
+
+实服回归 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_paused_subagent_live.py tests/test_framework_paused_subagent_domain.py tests/test_framework_native_position_sdk.py tests/test_framework_model_calls.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_message_pending_reader.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_message_summary_recovery_contract.py -q -x -rs --tb=short --basetemp=.codex-logs/c1177-regression-tmp --junitxml=.codex-logs/c1177-regression.xml` **286 passed／149.96s，0 skip、0 deselect**，SHA256 `3000453CBE9FCB1FB64E09BD4D27597DC97DCA210EEB046475D0B6B3E2A3504B`。本机模型服务及暂停工具是 fixture，未发供应商请求、未拉镜像。沿用 §1176 隔离方式，三份停库日志对应目录已核验清理。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§11 | §1177 | framework_message_pending_reader、paused_subagent_domain/live | 多轮红测转绿，实服286通过，独立契约758通过96跳过 | 同事务重读、已结束子图、准入/领取、强杀无重放及其余全系统门 | 同节代码提交，见 git log |

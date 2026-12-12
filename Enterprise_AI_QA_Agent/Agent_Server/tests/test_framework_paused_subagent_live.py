@@ -36,10 +36,11 @@ async def live_model_objects(projection_harness):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("read_before_pause", [False, True], ids=["single", "read-then-pause"])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
 async def test_main_reader_authenticates_persisted_paused_child_domain(
-        projection_harness, live_model_objects, tmp_path, monkeypatch):
+        projection_harness, live_model_objects, tmp_path, monkeypatch, read_before_pause):
     from langchain_core.tools import tool
     from langgraph.types import interrupt
     from src.application.deep_agents.result_projection import DeepAgentRuntimeError
@@ -66,7 +67,10 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
     def response(body):
         messages = body["messages"]
         names = {item["function"]["name"] for item in body.get("tools", [])}
-        if "pause_for_review" in names:
+        if "pause_for_review" in names and read_before_pause and not any(
+                item.get("role") == "tool" for item in messages):
+            name, arguments = "read_file", {"file_path": "/evidence.txt"}
+        elif "pause_for_review" in names:
             name, arguments = "pause_for_review", {"value": "child"}
         elif not any(item.get("role") == "tool" for item in messages):
             name, arguments = "inspect_value", {"value": "A"}
@@ -82,6 +86,9 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         return reply
 
     h = projection_harness
+    if read_before_pause:
+        (tmp_path / "evidence.txt").write_text("fixture-child-read-ok", encoding="utf-8")
+    expected_requests = 4 if read_before_pause else 3
     with _provider("openai_chat_completions", response_factory=response) as (url, requests):
         config = _config("openai_chat_completions", url, key="fake")
         await h.tasks.finish(h.owner, status="completed", result_status="completed")
@@ -148,8 +155,11 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         before_events = await h.store.list_events(h.session_id)
         before_budget = await calls.snapshot(h.binding)
         before_effects = list(h.effects)
-        assert len(requests) == 3 and len(before_jobs) == 1
-        assert len(before_budget.calls) == 3 and all(item.phase == "completed" for item in before_budget.calls)
+        assert len(requests) == expected_requests and len(before_jobs) == 1
+        assert len(before_budget.calls) == expected_requests and all(
+            item.phase == "completed" for item in before_budget.calls)
+        if read_before_pause:
+            assert "fixture-child-read-ok" in json.dumps(requests[-1]["body"]["messages"])
         assert [item.type for item in before_events].count("graph.subagent_paused") == 1
         read = await read_pending_message(h.tasks, h.binding, h.owner.id,
             native_reader=adapter.open_native_reader)
@@ -158,13 +168,18 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         assert read.domain_originals["model_budget"] == before_budget.model_dump(mode="json")
         assert len(read.domain_originals["tool_materials"]) == 1
         assert [item["type"] for item in read.subagent_events] == ["started", "paused"]
-        assert len(requests) == 3 and h.effects == before_effects
+        assert len(requests) == expected_requests and h.effects == before_effects
         assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
         assert await h.store.list_events(h.session_id) == before_events
         assert stages.get(h.owner.id, h.session_id) == before_stage
         from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
-        child_call, = [call for call in before_budget.calls if call.intent.purpose == "subagent"]
-        child_proof, = read.domain_originals["child_model_originals"]
+        child_calls = [call for call in before_budget.calls if call.intent.purpose == "subagent"]
+        child_proofs = read.domain_originals["child_model_originals"]
+        assert len(child_proofs) == len(child_calls) == expected_requests - 2
+        assert [item["model_attempt_id"] for item in child_proofs] == [
+            call.intent.attempt_id for call in child_calls]
+        assert len({item["native_message_sha256"] for item in child_proofs}) == len(child_calls)
+        child_call, child_proof = child_calls[0], child_proofs[0]
         assert child_proof["model_attempt_id"] == child_call.intent.attempt_id
         assert child_proof["checkpoint_namespace"] == child_call.intent.checkpoint_namespace
         assert len(child_proof["native_message_sha256"]) == 64
@@ -276,3 +291,4 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         restored = await read_pending_message(h.tasks, h.binding, h.owner.id,
             native_reader=adapter.open_native_reader)
         assert restored.original_sha256 == read.original_sha256
+        assert len(requests) == expected_requests and h.effects == before_effects
