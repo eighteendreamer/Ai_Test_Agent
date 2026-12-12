@@ -60,7 +60,7 @@ def framework_worker_process(
 
 def native_pause_resume_worker_process(settings, prefix, binding, result_key, ack_gate=None, settlement_only=False,
                                        finalization_gate=None, finalization_only=False, freeze_gate=None, pause_after_model=False,
-                                       tool_key=None):
+                                       tool_key=None, message_stage_max_version=None):
     """Run one persisted native pause resume through a fresh v2 Worker process."""
     with framework_worker_diagnostics() as started:
         from tests.test_framework_graph_input_asset import _run_native_pause_resume_worker
@@ -70,7 +70,7 @@ def native_pause_resume_worker_process(settings, prefix, binding, result_key, ac
                 "worker_id": str(os.getpid()), "operation_seconds": monotonic() - started,
             })
         _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_gate, settlement_only,
-            finalization_gate, finalization_only, freeze_gate, pause_after_model, tool_key)
+            finalization_gate, finalization_only, freeze_gate, pause_after_model, tool_key, message_stage_max_version)
 
 
 def native_pause_control_api_process(settings, prefix, ready_key, stop_key):

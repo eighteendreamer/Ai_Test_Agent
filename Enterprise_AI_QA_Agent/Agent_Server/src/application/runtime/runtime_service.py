@@ -89,6 +89,7 @@ from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.framework_graph_input import (
     FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkNativePause, FrameworkProjectionIdentity,
     FRAMEWORK_SUBAGENT_PAUSE_KEY, FRAMEWORK_SUBAGENT_PAUSE_VERSION,
+    FRAMEWORK_SUBAGENT_PAUSE_STAGE_VERSION,
     FRAMEWORK_APPROVAL_PAUSE_VERSION, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY,
     FrameworkRuntimePreparation, RESULT_PROJECTION_VERSION_KEY,
     FrameworkTerminalEventPreparation, TERMINAL_EVENT_PREPARATION_KEY,
@@ -141,6 +142,7 @@ class RuntimeService:
         deep_agent_new_turns_enabled: bool = True,
         deep_agent_pause_requests_enabled: bool = False,
         turn_context_assembly: TurnContextAssembly | None = None,
+        framework_capabilities=None,
     ) -> None:
         self._graph = graph
         self._model_runtime_service = model_runtime_service
@@ -160,6 +162,7 @@ class RuntimeService:
         self._deep_agent_enabled = bool(deep_agent_enabled)
         self._deep_agent_new_turns_enabled = bool(deep_agent_new_turns_enabled)
         self._deep_agent_pause_requests_enabled = bool(deep_agent_pause_requests_enabled)
+        self._framework_capabilities = framework_capabilities
         self._turn_context_assembly = turn_context_assembly
         self._deep_agent_pilot_mode_keys = frozenset(deep_agent_pilot_mode_keys or ("code_review",))
         self._deep_agent_read_only_filesystem_enabled = bool(deep_agent_read_only_filesystem_enabled)
@@ -596,11 +599,6 @@ class RuntimeService:
         adapter_context = dict(state["context_bundle"] if request.runtime_binding is not None
             and request.runtime_binding.runtime_version in IDENTITY_CONTEXT_RUNTIME_VERSIONS else request.context)
         adapter_context.pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
-        if continuation_plan is not None:
-            state["context_bundle"].pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
-            if continuation_plan.subagent_pause_version is not None:
-                state["context_bundle"][FRAMEWORK_SUBAGENT_PAUSE_KEY] = continuation_plan.subagent_pause_version
-                adapter_context[FRAMEWORK_SUBAGENT_PAUSE_KEY] = continuation_plan.subagent_pause_version
         if request.runtime_binding is None:
             adapter_context.pop("runtime_binding", None)
         pause_version = state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY)
@@ -699,6 +697,22 @@ class RuntimeService:
             logger.info("framework_harness_settings_selected", extra={
                 "binding_id": projection_identity.binding.binding_id, "schema_version": harness_settings.schema_version,
                 "source": "original_stage" if continuation_plan is not None else "initial_preparation"})
+        subagent_pause_version = None
+        if framework_graph_input is None:
+            state["context_bundle"].pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
+            if continuation_plan is not None:
+                subagent_pause_version = continuation_plan.subagent_pause_version
+            elif (self._deep_agent_pause_requests_enabled and harness_settings is not None
+                and harness_settings.cognitive_subagents_enabled and harness_settings.read_only_filesystem_enabled
+                and self._framework_capabilities is not None and self._framework_capabilities.deepagents_available
+                and self._framework_capabilities.message_stage_max_version >= FRAMEWORK_SUBAGENT_PAUSE_STAGE_VERSION):
+                subagent_pause_version = FRAMEWORK_SUBAGENT_PAUSE_VERSION
+            if subagent_pause_version is not None:
+                state["context_bundle"][FRAMEWORK_SUBAGENT_PAUSE_KEY] = subagent_pause_version
+                adapter_context[FRAMEWORK_SUBAGENT_PAUSE_KEY] = subagent_pause_version
+                logger.info("framework_subagent_pause_prepared", extra={"turn_id": request.turn_id,
+                    "binding_id": projection_identity.binding.binding_id,
+                    "message_stage_version": FRAMEWORK_SUBAGENT_PAUSE_STAGE_VERSION})
         adapter_request = replace(adapter_request, context=adapter_context)
         runtime_preparation = None
         adapter = (self._deep_agent_bound_runtime_adapter if request.runtime_binding is not None
@@ -783,8 +797,8 @@ class RuntimeService:
                         **({"terminal_event_projection_version": 1}
                             if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"] else {}),
                         **({FRAMEWORK_PAUSE_VERSION_KEY: pause_version} if pause_version is not None else {}),
-                        **({FRAMEWORK_SUBAGENT_PAUSE_KEY: continuation_plan.subagent_pause_version}
-                            if continuation_plan is not None and continuation_plan.subagent_pause_version is not None else {}),
+                        **({FRAMEWORK_SUBAGENT_PAUSE_KEY: subagent_pause_version}
+                            if subagent_pause_version is not None else {}),
                         **({FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY: state["context_bundle"][FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY]}
                             if FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY in state["context_bundle"] else {}),
                         **({FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY: state["context_bundle"][FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY]}

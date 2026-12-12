@@ -1819,6 +1819,49 @@ async def test_deep_agent_runtime_emits_frozen_graph_input_asset_before_adapter_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("stage", "enabled", "available", "selected"), [
+    (60, True, True, False), (61, False, True, False), (61, True, False, False), (61, True, True, True)])
+async def test_new_child_pause_needs_both_compatible_worker_and_explicit_policy(
+        tmp_path, stage, enabled, available, selected):
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.schemas.framework_graph_input import FrameworkProjectionIdentity, parse_graph_input_asset
+    from src.schemas.runtime_binding import RuntimeExecutionOwner
+    from tests.test_runtime_binding_persistence import make_binding
+
+    session = _runtime_session("child-selection")
+    binding = make_binding(session.id, "turn-selection")
+    owner = RuntimeExecutionOwner(binding=binding, owner_epoch=1, owner_token="fixture-owner",
+        task_id="task", attempt_id="attempt", worker_id="worker")
+    identity = FrameworkProjectionIdentity(binding=binding, assistant_message_id="assistant",
+        snapshot_id="snapshot", snapshot_version=1, snapshot_created_at=datetime.now(UTC))
+    original = []
+
+    async def capture(asset):
+        original.append(parse_graph_input_asset(asset))
+
+    class Adapter:
+        async def execute(self, request):
+            assert request.subagent_pause_input == (original[0] if selected else None)
+            return DeepAgentRuntimeResult(output_text="ok", metadata={"stage": "DA-E3"})
+
+    runtime = RuntimeService(graph=None, model_runtime_service=_ModelRuntimeStub(),
+        tool_runtime_service=object(), tool_registry=ToolRegistry(), runtime_control=RuntimeControlRegistry(),
+        deep_agent_bound_runtime_adapter=Adapter(), deep_agent_enabled=True, deep_agent_pause_requests_enabled=enabled,
+        deep_agent_read_only_filesystem_enabled=True, deep_agent_cognitive_subagents_enabled=True,
+        framework_capabilities=FrameworkWorkerCapabilities(binding.dependency_lock_sha256, available,
+            message_stage_max_version=stage))
+    request = _runtime_request(session.id, binding.turn_id).model_copy(update={"runtime_binding": binding,
+        "context": {"project_root": str(tmp_path), "framework_subagent_pause_version": 77}})
+    with framework_owner_scope(owner):
+        await runtime.execute_turn(session, request, on_graph_input=capture, projection_identity=identity)
+    asset, = original
+    assert asset.required_message_stage_version == (61 if selected else 39 if enabled else 32)
+    for material in (asset.context, asset.feature_flags, asset.runtime_preparation.initial_state["context_bundle"]):
+        assert material.get("framework_subagent_pause_version") == (1 if selected else None)
+
+
+@pytest.mark.asyncio
 async def test_bound_pause_probe_projects_a_frozen_native_pause_snapshot():
     from src.runtime.execution_context import framework_owner_scope
     from src.schemas.framework_graph_input import FrameworkProjectionIdentity

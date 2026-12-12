@@ -13,7 +13,7 @@ from tests.test_agent_task_dispatch import harness
 
 def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_gate=None, settlement_only=False,
                                     finalization_gate=None, finalization_only=False, freeze_gate=None, pause_after_model=False,
-                                    tool_key=None):
+                                    tool_key=None, message_stage_max_version=None):
     """Execute the queued native pause continuation in a fresh Worker process."""
     import asyncio
     import json
@@ -51,7 +51,12 @@ def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_g
         build_runtime(h)
         sessions._runtime_service = h.runtime
         dispatcher._framework_native_reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
-        dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True))
+        capabilities = FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True)
+        if message_stage_max_version is not None:
+            from dataclasses import replace
+
+            capabilities = replace(capabilities, message_stage_max_version=message_stage_max_version)
+        dispatcher.set_framework_capabilities(capabilities)
 
         class ChildModel(FakeMessagesListChatModel):
             _calls: int = PrivateAttr(default=0)
@@ -1709,6 +1714,125 @@ async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(a
     saved = stages.get(origin.id, h.session_id, include_continuations=True)
     assert saved.pause_resumes[-1].task_id == running.id
     assert saved.pause_resumes[-1].intent == task_input.continuation
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["before_model", "after_model"])
+async def test_persisted_child_pause_resumes_in_a_fresh_worker_process(admission, tmp_path, boundary):
+    import asyncio
+    import json
+    import multiprocessing
+    from uuid import uuid4
+
+    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
+    from src.application.runtime.runtime_service import RuntimeService
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.registry.tools import ToolRegistry
+    from src.runtime.control import RuntimeControlRegistry
+    from src.runtime.framework_message_stages import FrameworkMessageStages
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.schemas.agent_task import AgentTaskCommandV2
+    from src.schemas.framework_graph_input import FrameworkNativePause
+    from src.schemas.session import ResumeSessionRequest, SessionStatus
+    from tests.framework_worker_diagnostics import native_pause_resume_worker_process
+    from tests.test_deep_agent_runtime_adapter import subagent_audit_fixture, _ModelRuntimeStub
+    from tests.test_framework_message_stages import run
+
+    h = admission
+    h.settings.deep_agents.checkpoint_schema = f"native_child_{uuid4().hex}"
+    h.settings.deep_agents.pause_requests_enabled = True
+    h.payload = h.payload.model_copy(update={"model_key": "primary", "context": {"project_root": str(tmp_path)}})
+    provider = DeepAgentCheckpointProvider(h.settings)
+    queue = RedisTaskQueue(h.settings.database.redis_url, stream=h.settings.orchestration.agent_task_v2_stream,
+        group="cross-process-native-resume", client=h.redis)
+    process = None
+    stages = FrameworkMessageStages(h.tasks)
+    origin = await selected(h)
+    reason = "hold child " + boundary
+
+    async def on_model(number):
+        if number == 2 and boundary == "after_model":
+            assert await h.tasks.pause(h.session_id, reason=reason)
+
+    async def probe():
+        if boundary == "before_model" and any(event.type == "graph.subagent_started"
+                for event in await h.store.list_events(h.session_id)):
+            assert await h.tasks.pause(h.session_id, reason=reason)
+        return await h.tasks.pause_request(origin.id)
+
+    try:
+        fake, _, calls = subagent_audit_fixture(tmp_path, None, before_model=on_model)
+        adapter = DeepAgentRuntimeAdapter(model_resolver=fake._model_resolver, checkpointer_factory=provider.open)
+        runtime = RuntimeService(graph=None, model_runtime_service=_ModelRuntimeStub(), tool_runtime_service=object(),
+            tool_registry=ToolRegistry(), runtime_control=RuntimeControlRegistry(),
+            deep_agent_bound_runtime_adapter=adapter, deep_agent_enabled=True, deep_agent_pause_requests_enabled=True,
+            deep_agent_read_only_filesystem_enabled=True, deep_agent_cognitive_subagents_enabled=True,
+            framework_capabilities=FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True,
+                message_stage_max_version=61))
+        h.sessions._runtime_service = runtime
+        runtime.register_pause_probe(h.session_id, probe)
+        try:
+            await run(h, origin)
+        finally:
+            runtime.unregister_pause_probe(h.session_id, probe)
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        assert snapshot.stage == "paused"
+        pause = FrameworkNativePause.model_validate(snapshot.graph_state["pending_turn"]["native_pause"])
+        assert pause.schema_version == 3 and pause.boundary == boundary and pause.reason == reason
+        assert len(calls) == (1 if boundary == "before_model" else 2)
+        assert await h.tasks.pause_request(origin.id) == (True, reason)
+        assert stages.get(origin.id, h.session_id).schema_version == 61
+        await h.tasks.finish(origin, status="paused", result_status="paused")
+        await provider.close()
+        await queue.connect()
+        assert await h.outbox.relay_once(queue, limit=1) == 1
+        delivery, = await queue.consume(consumer="child-original", count=1, block_ms=1)
+        assert delivery.payload["task_id"] == origin.id
+        assert await queue.ack(delivery.message_id) == 1
+        command = AgentTaskCommandV2(task_id="child-resume", operation="manual_resume", session_id=h.session_id,
+            turn_id=h.binding.turn_id, request_id="child-resume-request", trace_id=origin.trace_id,
+            runtime_binding=h.binding, parent_task_id=origin.id, reference_id=snapshot.id, project_id=origin.project_id)
+        resumed = await h.tasks.submit_resume(command,
+            ResumeSessionRequest(reason="continue child", client_request_id=command.request_id),
+            idempotency_key=command.request_id)
+        assert await h.outbox.relay_once(queue) == 1
+        result_key = f"{h.prefix}:native-resume-worker-result"
+        process = multiprocessing.get_context("spawn").Process(target=native_pause_resume_worker_process,
+            args=(h.settings, h.prefix, h.binding, result_key), kwargs={"message_stage_max_version": 61})
+        process.start()
+        await asyncio.to_thread(process.join, 60)
+        observed = await h.redis.get(result_key)
+        assert process.exitcode == 0, observed
+        assert json.loads(observed)["processed"] == 1
+        saved = await h.tasks.get(resumed.id)
+        assert (saved.status, saved.result_status) == ("completed", "completed"), saved.error_code
+        assert saved.worker_id == "cross-process-native-resume"
+        assert int(await h.redis.get(f"{h.prefix}:native-resume-child-model-calls")) + len(calls) == 3
+        assert await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls") == "1"
+        assert not await queue.pending()
+        assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
+        session = await h.store.get_session(h.session_id)
+        assert session.status == SessionStatus.completed
+        assert session.messages[-1].content == "cross-process resume model call"
+        saved_stage = stages.get(origin.id, h.session_id, include_continuations=True)
+        assert saved_stage.phase == "projected" and saved_stage.pause_resumes[0].intent.native_pause == pause
+        assert saved_stage.pause_resumes[0].owner_epoch > origin.runtime_owner.owner_epoch
+        events = [event.payload["subagent_event"] for event in await h.store.list_events(h.session_id)
+            if event.type.startswith("graph.subagent_")]
+        assert [event["type"] for event in events] == ["started", "paused", "started", "completed"]
+        assert {event["checkpoint_namespace"] for event in events} == {pause.subagent.checkpoint_namespace}
+    finally:
+        if process is not None:
+            if process.is_alive():
+                process.terminate()
+                await asyncio.to_thread(process.join, 10)
+            process.close()
+        await queue.close()
+        await provider.close()
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP SCHEMA IF EXISTS {h.settings.deep_agents.checkpoint_schema} CASCADE")
 
 
 @pytest.mark.asyncio

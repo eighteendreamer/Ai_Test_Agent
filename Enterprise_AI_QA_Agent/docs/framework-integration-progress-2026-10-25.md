@@ -41961,3 +41961,17 @@ Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。契约命令 `& $py
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/§11/§14.1、P0 §8.3 | §1182 | native_pause/pending、adapter/invocation、RuntimeService、原始材料及其提交/领取读者，native_position_sdk 等 | 实服154通过，契约1077通过355跳过；新增子图验证到同 owner 重建 | Stage61 写入及独立 Worker 子图手动继续、失租窗口、其余 §1181 门 | 本节同提交，见 git log |
+
+## 1183. v4 C §11、§14.1 人工继续由独立 Worker 领取子图（2026-12-12）
+
+§1182 提交 `f06fc5654`。原始入口尚未选择子图暂停。在 `test_framework_graph_input_asset` 复用 selected、execute_claimed_message、SessionService 正式投影与既有独立 RedisTaskWorker，初始进程使用真实任务暂停请求和注册 probe，分别在子图 started 已持久化后及子模型 in-flight 提出请求。用 `tests/test_framework_graph_input_asset.py::test_persisted_child_pause_resumes_in_a_fresh_worker_process` 先 **1 failed／13.85s**（-x，实际保存 v1 根暂停，期待 v3，c1183-red.xml）。main 将启动时的能力传给 RuntimeService。首次准备按服务端暂停开关、已冻结的认知子图与只读文件系统、可执行 Deep Agents 和 Stage61 能力选择；审批和人工继续保持原版本。旧能力、新开关关闭、运行时不可用均不让外部 context 开启新格式。
+
+相同目标实服 **2 passed／46.88s**（c1183-check.xml）。原进程从实际 Session 投影读取快照，调用正式 task.finish 后关闭 PG provider；通过 submit_resume、Outbox 和 Redis 交付给 spawn 新进程，验证 owner_epoch 增长、同一 namespace 的 started/paused → started/completed、两个进程模型合计三次、继续任务仅投影一次、最终消息对应且队列 pending 和资源租约清空。模型是计数替身，首次 owner 由 fixture 领取，子图继续由独立 Worker 完成。测试仅给这两个进程显式传入 Stage61 上界，不覆盖正式读取上界。不宣称子图场景已通过原进程强杀、真实模型或非本机发布。
+
+Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。契约命令 `& $py -m pytest tests/test_deep_agent_runtime_adapter.py tests/test_framework_harness_settings.py tests/test_agent_v2_worker_contract.py tests/test_framework_graph_input_asset.py tests/test_framework_release_startup.py tests/test_framework_pause_adapter.py tests/test_framework_native_position_sdk.py -q -rs --tb=short --junitxml=.codex-logs/c1183-contract.xml`。实服命令 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; & $py -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_graph_input_asset.py::test_persisted_child_pause_resumes_in_a_fresh_worker_process tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_after_manual_resume_owner_replacement 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[False]' tests/test_deep_agent_runtime_adapter.py::test_new_child_pause_needs_both_compatible_worker_and_explicit_policy tests/test_framework_pause_requests.py tests/test_framework_harness_settings.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --basetemp=.codex-logs/c1183-live-tmp --junitxml=.codex-logs/c1183-live.xml`。
+
+契约 **989 passed、51 skipped／186.36s**（全部 PG/Redis），SHA256 `D62C1C1F926BED8ACB65D02833812A4D85BB6FF0290E1CD3DB21916109F0DA31`，含隔离源码归档恢复后的启动预检与漂移拒绝。实服 **103 passed、0 skipped、0 deselected／226.19s**，SHA256 `BE717FED72A1EC90617B512FE9966C0A092D0A03FD8F3AA565A79D16AC3D5CEA`，含 v1 继续、旧审批、Delta、原生终态和 P0 强杀。保留 relay 重置日志。限定 compileall、diff --check 通过，未运行独立 lint/类型检查。既有 bigdata-major 内独立 PG19 目录停库核验后已清理，main:5432 online。零新镜像、零付费调用。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11/§14.1、P0 §8.3 | §1183 | RuntimeService、main、framework_worker_diagnostics、graph_input_asset 与 adapter 测试 | 103实服通过；989契约通过51跳过 | 正式读写能力分离、v8 失租恢复、自然租约、供应商和剩余各阶段验收 | 本节同提交，见 git log |
