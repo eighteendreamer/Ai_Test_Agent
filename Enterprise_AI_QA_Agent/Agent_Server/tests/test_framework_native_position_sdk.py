@@ -583,6 +583,111 @@ async def test_deepagents_child_interrupt_is_a_paused_lifecycle_not_failure(monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["before_model", "after_model"])
+async def test_child_safe_pause_rebuilds_graph_and_resumes_only_the_exact_interrupt(boundary):
+    from contextlib import nullcontext
+    from tests.test_runtime_binding_persistence import make_binding
+
+    binding = make_binding("safe-child-session", "safe-child-turn")
+    saver = ObservedMemorySaver()
+    saver.runtime_source = SimpleNamespace(binding=binding, task_id="source")
+    await _exercise_child_safe_pause(binding, boundary, lambda **_: nullcontext(saver))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["before_model", "after_model"])
+async def test_child_safe_pause_reopens_fenced_postgres_before_resume(checkpoint_harness, boundary):
+    from contextlib import asynccontextmanager
+    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+    from tests.test_framework_checkpoint_fencing import start
+
+    h = checkpoint_harness
+    await start(h)
+    await h.tasks.renew_framework_execution(h.owner, 120)
+    owner = h.owner.runtime_owner
+    source = RuntimeCheckpointSource.model_validate(owner.model_dump(exclude={"owner_token"}))
+
+    @asynccontextmanager
+    async def open_saver(*, source_only=False):
+        provider = DeepAgentCheckpointProvider(h.settings)
+        try:
+            async with provider.open(**({"source": source} if source_only else {"owner": owner})) as saver:
+                yield saver
+        finally:
+            await provider.close()
+
+    with framework_owner_scope(owner):
+        await _exercise_child_safe_pause(h.binding, boundary, open_saver)
+
+
+async def _exercise_child_safe_pause(binding, boundary, open_saver):
+    from dataclasses import replace
+    from deepagents.middleware import SubAgentMiddleware
+    from deepagents.middleware.subagents import create_sub_agent
+    from langgraph.types import Command, Interrupt
+    from src.application.deep_agents.native_pause import FrameworkPauseMiddleware, FRAMEWORK_PAUSE_RESUME_TYPE
+    from src.application.deep_agents.native_pending import (
+        collect_native_pending, collect_native_subagent_pending, validate_native_subagent_callback_position,
+    )
+    from src.application.deep_agents.runtime_adapter import DEEP_AGENT_RUN_NAME, _invoke_with_subagent_events
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from tests.test_framework_pause_adapter import CountedModel, PauseProbe
+    probe = PauseProbe(requested=boundary == "before_model")
+    config = {"configurable": {"thread_id": binding.thread_id}, "run_name": DEEP_AGENT_RUN_NAME,
+        "metadata": {"turn_id": binding.turn_id}}
+
+    def build(parent, child, saver):
+        spec = {"name": "code-review-researcher", "description": "Inspect one value",
+            "system_prompt": "Inspect the fixed value.", "model": child, "tools": [],
+            "middleware": [FrameworkPauseMiddleware(turn_id=binding.turn_id, pause_probe=probe)]}
+        graph = create_deep_agent(model=parent, tools=[], checkpointer=saver,
+            middleware=[SubAgentMiddleware(backend=StateBackend(), subagents=[spec])])
+        graph.native_subagent_schema = lambda name: create_sub_agent(spec)
+        return graph
+
+    parent = CountedModel(responses=[AIMessage(id="delegate", content="", tool_calls=[{
+        "name": "task", "id": "delegate-call", "args": {"description": "Inspect",
+            "subagent_type": "code-review-researcher"}}])])
+    child = CountedModel(responses=[AIMessage(id="child-answer", content="child result")],
+        after_invoke=lambda: setattr(probe, "requested", True))
+    async with open_saver() as writer:
+        graph = build(parent, child, writer)
+        values, events = await _invoke_with_subagent_events(graph, {"messages": [("user", "inspect")]},
+            config, on_event=None, persistence_options={"durability": "sync"})
+    async with open_saver(source_only=True) as reader:
+        graph = build(parent, child, reader)
+        root = await collect_native_pending(graph, reader, config)
+        pending = await collect_native_subagent_pending(graph, reader, config, root)
+    assert validate_native_subagent_callback_position(binding, root, pending, events) == tuple(events)
+    signal, = values["__interrupt__"]
+    task, = pending.snapshot.tasks
+    assert signal.value["boundary"] == boundary
+    assert parent.calls == 1 and child.calls == int(boundary == "after_model")
+    foreign = Interrupt(id=signal.id, value={**signal.value, "turn_id": "other-turn"})
+    for interrupts in ((foreign,), (signal, signal)):
+        changed = replace(pending, snapshot=pending.snapshot._replace(
+            tasks=(task._replace(interrupts=interrupts),)))
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="native interrupt"):
+            validate_native_subagent_callback_position(binding, root, changed, events)
+
+    probe.requested = False
+    fresh_parent = CountedModel(responses=[AIMessage(id="complete", content="done")])
+    fresh_child = CountedModel(responses=[AIMessage(id="child-answer", content="child result")])
+    async with open_saver() as writer:
+        resumed = build(fresh_parent, fresh_child, writer)
+        result, resumed_events = await _invoke_with_subagent_events(resumed,
+            Command(resume={signal.id: {"type": FRAMEWORK_PAUSE_RESUME_TYPE, "turn_id": binding.turn_id}}),
+            config, on_event=None, persistence_options={"durability": "sync"})
+        assert not (await resumed.aget_state(config)).next
+    assert [item["type"] for item in resumed_events] == ["started", "completed"]
+    assert resumed_events[0]["checkpoint_namespace"] == pending.checkpoint_namespace
+    assert not result.get("__interrupt__") and result["messages"][-1].content == "done"
+    assert [item.content for item in result["messages"] if isinstance(item, ToolMessage)] == ["child result"]
+    assert fresh_parent.calls == 1 and child.calls + fresh_child.calls == 1
+
+
+@pytest.mark.asyncio
 async def test_source_reader_rechecks_interrupted_task_child_with_postgres(checkpoint_harness, tmp_path):
     from deepagents import create_deep_agent
     from deepagents.backends import StateBackend

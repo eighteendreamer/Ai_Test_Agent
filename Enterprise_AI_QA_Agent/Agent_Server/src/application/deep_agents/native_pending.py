@@ -150,14 +150,13 @@ def validate_native_subagent_callback_position(binding, root_pending, child_pend
         and child_pending.root_task_id == task.id
         and child_pending.checkpoint_namespace == expected_namespace,
         "Paused subagent callback differs from its native task or child checkpoint position")
-    child_interrupt_ids = {
-        interrupt.id
-        for child_task in child_pending.snapshot.tasks
-        for interrupt in child_task.interrupts
-    }
-    root_interrupt_ids = {interrupt.id for interrupt in task.interrupts}
-    _require(child_pending.snapshot.next and child_interrupt_ids
-        and root_interrupt_ids == child_interrupt_ids,
+    child_interrupts = tuple(item for child_task in child_pending.snapshot.tasks
+        for item in child_task.interrupts)
+    # A matching set of IDs can hide duplicated or replaced interrupt payloads.
+    _require(child_pending.snapshot.next and child_interrupts
+        and all(item.id for item in child_interrupts)
+        and len({item.id for item in child_interrupts}) == len(child_interrupts)
+        and tuple(task.interrupts) == child_interrupts,
         "Paused subagent callback has no matching root and child native interrupt")
     _require(isinstance(callback_events, (list, tuple)) and len(callback_events) == 2,
         "Paused subagent callback lifecycle is incomplete")

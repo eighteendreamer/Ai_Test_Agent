@@ -41917,3 +41917,19 @@ Agent_Server 独立契约 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/t
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§11、P0 §8.3 | §1179 | native_pending、framework_message_pending_reader、paused_subagent_domain/live | 先完成后暂停及缓存篡改红绿，实服259通过，契约959通过176跳过 | 同时多个未决子图、真实安全暂停点的继续资格、Stage61准入与领取、独立Worker冷恢复、全系统及发布门 | 同节代码提交，见 git log |
+
+## 1180. v4 C §10.1／§11：子图安全暂停的完整中断核对与 SDK 重建续接（2026-12-12）
+
+§1179 提交 `cdbce598c`。复用 `test_framework_pause_adapter.CountedModel/PauseProbe` 和正式 `FrameworkPauseMiddleware`，分别在子图 before_model 与 after_model 暂停，通过 `_invoke_with_subagent_events` 捕获真实 SDK 回调与中断。原 `validate_native_subagent_callback_position` 只比较两个 ID 集合，真实捕获后替换子任务中断中的 turn_id 并保留 ID，两个边界都错误通过。Agent_Server 执行 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_native_position_sdk.py::test_child_safe_pause_rebuilds_graph_and_resumes_only_the_exact_interrupt -q -rs --tb=short`，先 **2 failed／9.78s，DID NOT RAISE FrameworkMessageStageRecoveryRequired**（`c1180-pause-red.xml`），改为完整 Interrupt 元组比较、身份非空且唯一后 **2 passed／8.81s**（`c1180-pause-check.xml`），重复中断也须拒绝。
+
+参考固定 LangGraph `types.Interrupt` 的 id/value/response_schema、现有 `test_framework_pause_adapter` 按 ID 交付 Command，以及 `test_framework_checkpoint_fencing` 的 source-only reader。测试重建图和模型实例，确认 started/paused → 同一子图位置的 started/completed，根图收到一次 child result 后正常终止；调用前暂停时原子模型 0 次、恢复后 1 次，调用后暂停时原子模型 1 次、恢复后 0 次。此处只给本次测试持有的原中断送达固定恢复值，未把任意 interrupt 认作用户继续许可。
+
+独立契约 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_message_pending_recovery.py tests/test_framework_paused_subagent_domain.py tests/test_framework_model_evidence.py tests/test_agent_v2_worker_contract.py tests/test_artifact_storage_service.py tests/test_framework_message_pending_reader.py tests/test_framework_native_position_sdk.py tests/test_framework_event_completion.py tests/test_framework_message_summary_recovery_contract.py tests/test_framework_graph_execution_errors.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_pause_adapter.py -q -rs --tb=short --junitxml=.codex-logs/c1180-contract.xml` **965 passed、178 skipped／34.93s**（136 PG/Redis、42 RustFS），SHA256 `CCA291AB93FA5ADBAA99526CED2DDD7C6F798167339176932934DA1DE27DD8C5`。限定 compileall、diff --check 通过。
+
+实服矩阵 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_native_position_sdk.py tests/test_framework_pause_adapter.py tests/test_framework_paused_subagent_domain.py tests/test_framework_paused_subagent_live.py tests/test_framework_graph_execution_errors.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --basetemp=.codex-logs/c1180-live-tmp --junitxml=.codex-logs/c1180-live.xml` **87 passed／200.09s，0 skipped、0 deselected**，SHA256 `2B8C01BAB6531073EB7F75C6F28C73D1422A0D99CC91BFEC16F6F68C3A75EBD9`。两个新增 PG 用例分别为 2.010s 和 2.253s。各自关闭初始 writer，独立创建 source-only provider 再关闭，以同一个合法 owner 新建 provider 和图执行原生 Command。实测两个安全点在重开连接后均未重发已完成的子模型调用。此处模型是 CountedModel，暂停探针与子图 middleware 安装由测试控制，没有伪装成原生 Worker 已接管。矩阵另含 §1179 实服原件和 P0 审批独立进程强杀，后者的 relay 连接重置已保留。无新镜像、付费请求或共享配置变动。本节临时 PG 目录核验停库后已清理，main:5432 online。
+
+当前 runtime_adapter 在主图安装暂停 middleware，动态子图拓扑及用户继续资格仍须在冻结输入、schema 读者、正式执行和恢复全链路共同绑定。当前只能证明 SDK 层同 owner 续接，未开放 Stage61 写者或 Worker 领取。A1/A2/A3/B/C/D/E/F 各自剩余门继续，含自然短租约、供应商协议与质量、各模式实测、跨主机 E4 和回滚。独立 lint/类型检查未运行。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1/§11、P0 §8.3 | §1180 | native_pending、native_position_sdk | 同 ID 不同值及重复项拒绝，内存与重开 PG 前后两个安全点，实服87通过，契约965通过178跳过 | 冻结拓扑和继续资格、Stage61准入与领取、独立Worker冷恢复、完整发布门 | 同节代码提交，见 git log |
