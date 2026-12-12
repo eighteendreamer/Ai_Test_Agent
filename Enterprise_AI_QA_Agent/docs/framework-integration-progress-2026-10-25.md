@@ -42229,3 +42229,15 @@ Agent_Server 中运行 `$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.3/H12 | §1201 | 备份 fixture、8处命令消费、CLI 契约与 test-quality-gates | 红1绿5，模块8通过，最终组合26通过 | 独立安装的严格保留及恢复、跨机、旧队列处置 | 本节同提交，见 git log |
+
+## 1202. v4 E/F §14.1–14.3/H12 独立制品与四存储待审批恢复（2026-12-13）
+
+§1201 提交 `d23007c26`。按 §1200 离线参数、§1201 四存储参数与隔离入口，另设 `$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/12'`。Agent_Server 下执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/qa-1202-installed --junitxml=.codex-logs/f1202-installed.xml`，**1 passed、0 skipped、0 deselected／849.54s**，JUnit SHA256 `E7AA57488683BCF529BBEB219C880AF20DBCC02EC0E1E855D9948B1327CA7EDC`。安装归档源码 d23007c26，SHA256 `ffbffd505267fdbbf9bf74a75ced3bd8a9da8b433d81dad5b3aaf2e2f4d62b09`。本机两个全新隔离环境、18个进程、受控本机 SDK 模型和负载、真实 PG19、Redis、MySQL 及 RustFS。清单、严格保留审计、原制品、配对采集、恢复 CLI 与原 API、Worker 消费通过。恢复3个 Redis 键和4个对象。
+
+复读 installed-application-inventory-result.json，SHA256 `0a5a2368f8ca992b68c1cc7c2d43522885ea3820f219c6c31cb376bae6213b71`。首次复读直接索引尚未应用的 journal_applied_at 发生 KeyError，经核实 pending 省略该键。按 pending 缺失、完成非空重新验，同一 approval_id 从 pending 到 approved/delivered，原生消息4条、完成账本5项、本机请求6次，正式条目 passed。未运行另6个独立安装参数、跨机或付费模型。
+
+**测试退出后仍有残留。** PG19 专属目录已停机清理，DB12 从1键变为6键。核实新增3个带 TTL 的 Session 事件列表，ID 均在本次 completed 清单；另2个无 TTL 的 quota:limits、fencing:agent 的命名空间与源库随机后缀相同。既有 stream 仍在。现有 isolated_runtime 退出只清理任务流及死信，恢复前2个 Session、恢复后3个，仅绑定 Session 事件键进入原备份。此项保留为失败发现，不能宣称 Redis 数据完整覆盖或退出无残留。未修改或清空共享数据。下步从真实残留和清单补验。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F §14/H12 | §1202 | test_framework_installed_application_inventory、原制品 API 与 CLI | 18进程1通过，独立复核发现5个测试残留键 | Session 缓存范围与测试资源清理、全量制品矩阵、跨主机、存量 | 本节同提交，见 git log |
