@@ -144,6 +144,15 @@ def _run_framework_worker(
             await wait_gate(redis, f"{prefix}:control:release",
                 60 if pause_at == "before_message_execution" else 25)
 
+        if pause_at == "before_child_parking":
+            build_pause = h.runtime._build_deep_agent_paused_result
+
+            async def before_child_parking(*args, **kwargs):
+                assert kwargs["native_pause"]["schema_version"] == 3
+                await pause()
+                return await build_pause(*args, **kwargs)
+
+            h.runtime._build_deep_agent_paused_result = before_child_parking
         if pause_at == "after_safe_job_settlement":
             finish_output_processing = h.jobs.finish_output_processing
 

@@ -675,16 +675,19 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
 def read_pending_message_in_transaction(cur, tasks, binding, task_id, proof, *, allow_recovery_predecessor=False,
                                         verify_external_objects=True):
     """Revalidate the exact pending source while caller locks are held."""
+    from src.application.runtime.framework_native_schema import native_schema_read_scope
+
     before = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor)
     original, source = before[:2]
-    native = read_native_pending_original(cur, tasks._settings, source, proof, original)
-    if _is_paused_subagent_root(native):
-        from src.application.deep_agents.native_pending import collect_native_subagent_pending_in_transaction
+    with native_schema_read_scope(cur):
+        native = read_native_pending_original(cur, tasks._settings, source, proof, original)
+        if _is_paused_subagent_root(native):
+            from src.application.deep_agents.native_pending import collect_native_subagent_pending_in_transaction
 
-        child = collect_native_subagent_pending_in_transaction(cur, tasks._settings, source, proof, original)
-        return _assemble_paused_subagent_originals(cur, tasks, binding, task_id, before, native, child,
-            allow_recovery_predecessor=allow_recovery_predecessor)
+            child = collect_native_subagent_pending_in_transaction(cur, tasks._settings, source, proof, original)
+            return _assemble_paused_subagent_originals(cur, tasks, binding, task_id, before, native, child,
+                allow_recovery_predecessor=allow_recovery_predecessor)
     return _assemble_originals(cur, tasks, binding, task_id, before, native,
         allow_recovery_predecessor=allow_recovery_predecessor,
         verify_external_objects=verify_external_objects)
@@ -921,10 +924,8 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
     return assembled
 
 
-def _read_paused_subagent_model_originals(cur, tasks, binding, paused, budget):
+def _read_paused_subagent_model_originals(cur, tasks, binding, paused, budget, evidence):
     """Authenticate every selected object against the same transaction's native history."""
-    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
-    from src.application.models.framework_model_evidence import FrameworkModelEvidence
 
     children = {item.checkpoint_namespace: item for item in (*paused.completed_children, paused.child_pending)}
     calls = []
@@ -936,10 +937,8 @@ def _read_paused_subagent_model_originals(cur, tasks, binding, paused, budget):
         _require(call.intent.purpose == "subagent" and separator and parent in children and task_id,
             "Paused child model evidence has no collected native checkpoint position")
         calls.append((call, children[parent], task_id))
-    objects = ArtifactStorageService(tasks._settings)
     responses = []
     try:
-        evidence = FrameworkModelEvidence(objects=objects)
         for call, child, model_task_id in calls:
             namespace = call.intent.checkpoint_namespace
             selected = require_settled_pending_subagent_model_call(binding, paused.source, child, budget,
@@ -953,8 +952,6 @@ def _read_paused_subagent_model_originals(cur, tasks, binding, paused, budget):
             "error_type": type(exc).__name__})
         raise FrameworkMessageStageRecoveryRequired(
             "Paused child model original evidence is unavailable or changed") from exc
-    finally:
-        objects.close_sync()
     # The final object read can outlive an earlier checkpoint observation.
     # Resolve the entire native sequence only after all object I/O has ended.
     histories = {ns: _read_child_model_history(cur, tasks._settings, binding, child, budget)
@@ -1004,7 +1001,9 @@ async def _collect_pending_paused_subagent(original, source, binding, expected_r
 
 def _read_paused_subagent_originals(tasks, binding, task_id, before, native, child_pending, *,
                                     allow_recovery_predecessor=False):
-    with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
+    from src.application.runtime.framework_native_schema import native_schema_read_scope
+
+    with postgres_connect(tasks._settings) as connection, connection.cursor() as cur, native_schema_read_scope(cur):
         configure_runtime_owner_transaction(cur, tasks._settings)
         return _assemble_paused_subagent_originals(cur, tasks, binding, task_id, before, native, child_pending,
             allow_recovery_predecessor=allow_recovery_predecessor)
@@ -1012,16 +1011,24 @@ def _read_paused_subagent_originals(tasks, binding, task_id, before, native, chi
 
 def _assemble_paused_subagent_originals(cur, tasks, binding, task_id, before, native, child_pending, *,
                                          allow_recovery_predecessor=False):
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.application.models.framework_model_evidence import FrameworkModelEvidence
+
     def domain():
         return _assemble_paused_subagent_domain(cur, tasks, binding, task_id, before, native, child_pending,
             allow_recovery_predecessor=allow_recovery_predecessor)
 
     paused = domain()
-    verified = _read_paused_subagent_model_originals(cur, tasks, binding, paused, before[-1])
-    checked = domain()
-    _require(checked == paused, "Paused subagent originals changed after reading child model objects")
-    _require(_read_paused_subagent_model_originals(cur, tasks, binding, checked, before[-1]) == verified,
-        "Paused child model originals changed before digest sealing")
+    objects = ArtifactStorageService(tasks._settings)
+    try:
+        evidence = FrameworkModelEvidence(objects=objects)
+        verified = _read_paused_subagent_model_originals(cur, tasks, binding, paused, before[-1], evidence)
+        checked = domain()
+        _require(checked == paused, "Paused subagent originals changed after reading child model objects")
+        _require(_read_paused_subagent_model_originals(cur, tasks, binding, checked, before[-1], evidence) == verified,
+            "Paused child model originals changed before digest sealing")
+    finally:
+        objects.close_sync()
     _require(read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor) == before,
         "Paused model ledger or source changed during final object read")

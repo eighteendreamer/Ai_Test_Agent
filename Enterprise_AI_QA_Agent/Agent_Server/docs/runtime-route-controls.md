@@ -3074,6 +3074,10 @@ Stage60 Worker 延后领取。Stage61 的 v8 失租恢复证明仍独立延后�
 补写事件与快照。该路径不构建业务工具、不调用模型、不提交图命令。仍由用户显式继续。
 已有部分暂停事件、多个活动子图或原件冲突的情况仍需对账。此变更不启用生产开关。
 
+§1191 中，单次同步复核只在同一游标、物理连接、检查点 schema、来源和冻结输入下复用
+只读图结构及读者。两轮模型原件核验共用一个对象客户端，退出即关闭。检查点、回调、账本和
+对象内容每轮都重读。接管仍依赖原租约自然到期、原件复核及新的合法 owner，租期与心跳不变。
+
 原 `/resume` 从服务端 snapshot/paused owner/predecessor 只读提取 binding 和原 trace/project/run
 scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入事务重新核对所有 snapshot、
 pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或

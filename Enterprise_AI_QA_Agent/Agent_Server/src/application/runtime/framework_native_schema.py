@@ -2,8 +2,30 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import cache
 
 from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+
+_schema_scope: ContextVar[tuple | None] = ContextVar("native_schema_scope", default=None)
+
+
+@contextmanager
+def native_schema_read_scope(cur):
+    """Reuse compiled topology within one synchronous read, never checkpoint data.
+
+    As with execution_context's event sink, nested readers inherit the scope
+    only until the caller exits. Each SDK read still borrows the connection
+    under its own savepoint and restores the caller's search path.
+    """
+    schemas = {}
+    token = _schema_scope.set((cur, schemas))
+    try:
+        yield
+    finally:
+        schemas.clear()
+        _schema_scope.reset(token)
 
 
 def native_graph_schema(graph_input, *, source, saver):
@@ -44,6 +66,19 @@ def native_source_graph(cur, settings, source, preparation):
         path = native_cur.fetchone()["path"]
         native_cur.execute("SELECT set_config('search_path', %s, true)",
             (sql.Identifier(settings.deep_agents.checkpoint_schema).as_string(connection),))
-        reader = BoundPostgresReader(connection, source=source, serde=checkpoint_serializer())
-        yield native_graph_schema(preparation, source=source, saver=reader), reader
+        scope = _schema_scope.get()
+        schemas = scope[1] if scope is not None and scope[0] is cur else None
+        key = (connection, settings.deep_agents.checkpoint_schema, source.model_dump_json(),
+            preparation.model_dump_json()) if schemas is not None else None
+        if schemas is not None and key in schemas:
+            graph, reader = schemas[key]
+        else:
+            reader = BoundPostgresReader(connection, source=source, serde=checkpoint_serializer())
+            graph = native_graph_schema(preparation, source=source, saver=reader)
+            if schemas is not None:
+                child_factory = getattr(graph, "native_subagent_schema", None)
+                if child_factory is not None:
+                    graph.native_subagent_schema = cache(child_factory)
+                schemas[key] = graph, reader
+        yield graph, reader
         native_cur.execute("SELECT set_config('search_path', %s, true)", (path,))

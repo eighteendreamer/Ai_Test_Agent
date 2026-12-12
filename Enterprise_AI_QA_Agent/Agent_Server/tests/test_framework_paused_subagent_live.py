@@ -47,6 +47,7 @@ async def live_model_objects(projection_harness):
     pytest.param(False, False, "after_model", "unchanged", id="user-after-model"),
     pytest.param(False, False, "before_model", "audit-drift", id="user-audit-drift"),
     pytest.param(False, False, "after_model", "cold", id="user-cold-workers"),
+    pytest.param(False, False, "after_model", "killed", id="user-killed-worker"),
 ])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
@@ -117,7 +118,8 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         session.status = SessionStatus.idle
         await h.store.save_session(session)
         binding_options = {}
-        if second_loss == "cold":
+        cold_workers = second_loss in {"cold", "killed"}
+        if cold_workers:
             from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 
             binding_options["dependency_lock_sha256"] = FrameworkWorkerCapabilities.from_artifact(
@@ -244,7 +246,53 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 return read_pending_message_in_transaction(cur, h.tasks, h.binding, h.owner.id,
                     read.root_native_read.proof.model_dump(mode="json"))
 
-        assert transactional_read() == read
+        if boundary:
+            from time import monotonic
+            from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+            from src.application.runtime import framework_native_schema
+
+            builds = {"root": [], "child": []}
+            schema = framework_native_schema.native_graph_schema
+            clients, responses = [], []
+            create_client = ArtifactStorageService._create_rustfs_client
+            response_read = FrameworkModelEvidence.read_response_sync
+
+            def count_client(storage):
+                clients.append(storage)
+                return create_client(storage)
+
+            def count_response(evidence, *args, **kwargs):
+                responses.append(evidence)
+                return response_read(evidence, *args, **kwargs)
+
+            def count_schema(*args, **kwargs):
+                start = monotonic()
+                graph = schema(*args, **kwargs)
+                builds["root"].append(monotonic() - start)
+                child = graph.native_subagent_schema
+
+                def count_child(name):
+                    start = monotonic()
+                    value = child(name)
+                    builds["child"].append(monotonic() - start)
+                    return value
+
+                graph.native_subagent_schema = count_child
+                return graph
+
+            with monkeypatch.context() as instrument:
+                instrument.setattr(framework_native_schema, "native_graph_schema", count_schema)
+                instrument.setattr(ArtifactStorageService, "_create_rustfs_client", count_client)
+                instrument.setattr(FrameworkModelEvidence, "read_response_sync", count_response)
+                start = monotonic()
+                assert transactional_read() == read
+                assert {key: len(times) for key, times in builds.items()} == {"root": 1, "child": 1}, (
+                    monotonic() - start, {key: sum(times) for key, times in builds.items()})
+                assert len(responses) == (2 if boundary == "after_model" else 0)
+                assert len(clients) == (1 if responses else 0)
+                assert all(storage._closed for storage in clients)
+        else:
+            assert transactional_read() == read
         if boundary:
             from dataclasses import asdict
             from tests.test_framework_approval_recovery import expire
@@ -264,7 +312,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             from tests.test_framework_approval_recovery import run_delivery
 
             caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
-            if second_loss == "cold":
+            if cold_workers:
                 h.calls = calls
                 h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:park-child:v2"
             successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
@@ -278,8 +326,9 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             assert link.pause_request_sha256 and await h.tasks.pause_request(successor.id) == (True, "hold child " + boundary)
             assert (await h.tasks.ensure_framework_message_recovery(h.owner.id,
                 native_reader=adapter.open_native_reader)).id == successor.id
-            if second_loss == "cold":
-                await _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs)
+            if cold_workers:
+                await _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs,
+                    kill_before_parking=second_loss == "killed")
                 return
             if second_loss:
                 claimed = await h.tasks.claim(successor.id, worker_id="lost-before-parking", expected_binding=h.binding)
@@ -522,7 +571,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         assert len(requests) == expected_requests and h.effects == before_effects
 
 
-async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs):
+async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, before_jobs, *, kill_before_parking):
     """Exercise the archived reader and real Redis delivery without sharing the original adapter."""
     import asyncio
     import multiprocessing
@@ -543,11 +592,15 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
         group="control-v2", client=h.redis)
     await queue.connect()
 
-    async def deliver(worker_id):
+    def start_worker(worker_id, pause_at="none"):
         worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-            args=(h.settings, h.prefix, h.binding, "none", "settled-model-continue",
+            args=(h.settings, h.prefix, h.binding, pause_at, "settled-model-continue",
                 "inspect_value", True, "openai_chat_completions", url, worker_id))
         worker.start()
+        return worker
+
+    async def deliver(worker_id):
+        worker = start_worker(worker_id)
         try:
             await asyncio.to_thread(worker.join, 90)
             assert worker.exitcode == 0, (worker_id, worker.pid, worker.exitcode)
@@ -578,6 +631,40 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
         pending, = await queue.pending()
         assert pending["message_id"] == old["message_id"] == entries[0][0]
         assert pending["consumer"] == "stage62-reader" and database_state(h) == before
+        lost = None
+        if kill_before_parking:
+            from tests.test_framework_graph_input_asset import (
+                observe_natural_native_owner_expiry, reap_naturally_expired_native_resources,
+            )
+            from tests.test_framework_task_control import wait_gate
+
+            h.settings.orchestration = h.settings.orchestration.model_copy(update={
+                "turn_execution_lease_seconds": 2, "turn_execution_heartbeat_seconds": .1,
+                "resource_default_lease_seconds": 2,
+            })
+            worker = start_worker("child-before-parking", "before_child_parking")
+            try:
+                await wait_gate(h.redis, f"{h.prefix}:control:entered", 60, process=worker)
+                active = await h.tasks.get(successor.id)
+                assert active.status == "running" and active.attempt_no == 1
+                assert not any(event.type == "runtime.pause_applied" for event in await h.store.list_events(h.session_id))
+                worker.terminate()
+                await asyncio.to_thread(worker.join, 10)
+                assert worker.exitcode is not None and worker.exitcode != 0
+                await observe_natural_native_owner_expiry(h, active)
+            finally:
+                if worker.is_alive():
+                    worker.terminate()
+                    await asyncio.to_thread(worker.join, 10)
+            await reap_naturally_expired_native_resources(h)
+            lost = await h.tasks.claim(successor.id, worker_id="child-expiry-observer", expected_binding=h.binding)
+            assert lost.status == "recovery_required" and lost.attempt_no == 1
+            successor = await h.tasks.ensure_framework_message_recovery(lost.id,
+                native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+            assert successor is not None and successor.parent_task_id == lost.id
+            assert await h.outbox.relay_once(queue) == 1
+            entries = await h.redis.xrange(queue.stream)
+            assert len(entries) == 2
         await deliver("cold-child-parking")
         parked = await h.tasks.get(successor.id)
         assert (parked.status, parked.result_status, parked.attempt_no) == ("paused", "paused", 1), parked.error_code
@@ -603,6 +690,8 @@ async def _verify_child_workers(h, tmp_path, url, requests, successor, actual, b
         await queue.enqueue(outbox(h, finished.id)["payload"])
         await deliver("cold-child-duplicates")
         assert await h.tasks.get(parked.id) == parked and await h.tasks.get(finished.id) == finished
+        if lost is not None:
+            assert await h.tasks.get(lost.id) == lost
         assert len(requests) == 4 and await h.redis.get(f"{h.prefix}:framework-adapter-calls") == "1"
         assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
     finally:

@@ -902,8 +902,32 @@ async def test_source_reader_rechecks_interrupted_task_child_with_postgres(check
             assert child_pending.subagent_type == "code-review-researcher"
             assert child_pending.snapshot.values["messages"][-1].id == "pg-child-source"
             assert child_pending.execution_authority is False
+        from src.application.runtime.framework_native_schema import native_schema_read_scope, native_source_graph
+        from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
         with postgres_connect(h.settings) as connection, connection.cursor() as cur:
             configure_runtime_owner_transaction(cur, h.settings)
+            with pytest.raises(FrameworkMessageStageRecoveryRequired, match="original graph execution checkpoint"):
+                with native_schema_read_scope(cur):
+                    with native_source_graph(cur, h.settings, source, preparation) as (first_graph, first_reader):
+                        pass
+                    assert read_native_subagent_pending_original(
+                        cur, h.settings, source, root_pending.proof, child_pending, preparation) == child_pending
+                    with native_source_graph(cur, h.settings, source, preparation) as (same_graph, same_reader):
+                        assert same_graph is first_graph and same_reader is first_reader
+                    other = source.model_copy(update={"worker_id": "different-reader"})
+                    with native_source_graph(cur, h.settings, other, preparation) as (other_graph, other_reader):
+                        assert other_graph is not first_graph and other_reader.runtime_source == other
+                    cur.execute(f"UPDATE {h.settings.deep_agents.checkpoint_schema}.checkpoints "
+                        "SET metadata=metadata - 'source' WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s",
+                        (h.binding.thread_id, h.binding.checkpoint_namespace, root_pending.proof.checkpoint_id))
+                    assert cur.rowcount == 1
+                    read_native_subagent_pending_original(
+                        cur, h.settings, source, root_pending.proof, child_pending, preparation)
+            connection.rollback()
+            configure_runtime_owner_transaction(cur, h.settings)
+            with native_source_graph(cur, h.settings, source, preparation) as (fresh_graph, fresh_reader):
+                assert fresh_graph is not first_graph and fresh_reader is not first_reader
             checked = read_native_subagent_pending_original(
                 cur, h.settings, source, root_pending.proof, child_pending, preparation)
         assert checked == child_pending
