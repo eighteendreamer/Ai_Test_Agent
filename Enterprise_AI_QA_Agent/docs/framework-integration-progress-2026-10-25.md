@@ -41901,3 +41901,19 @@ Agent_Server 独立契约 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/t
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§8.1/§10.1/§11、P0 §8.3 | §1178 | native_pending、framework_message_pending_reader、artifact_storage_service、framework_model_evidence 及四个对应测试 | 事务重读、最后一次 I/O 漂移红绿，实服275通过，契约780通过170跳过 | 其他已完成子图原件，Stage61 写者和领取仍关闭，子图冷恢复、强杀不重放及其余全系统门未验收 | 同节代码提交，见 git log |
+
+## 1179. v4 C §6.2／§10.1／§11：同一 Turn 已完成子代理的原件覆盖（2026-12-12）
+
+§1178 提交 `8de75a9a5`。核对 `runtime_adapter._configure_harness` 的 thread/run 工具限额，默认每回合最多一次委派，测试仅在本次 Runtime 上设为 2。沿用真实 Runtime 和 SDK，根业务工具执行一次，先完成一轮研究子图，随后另一个同名子图中断。总计五个本机模型请求。原 reader 仅选当前命名空间，真实 **1 failed／21.42s，assert 1 == 2**（`c1179-sibling-red.xml`），账本有两次子代理调用却只有一份原件证明。
+
+固定版 `deepagents/middleware/subagents.py::_return_command_with_state_update` 说明父图只保留 task 返回的 ToolMessage，不能从该结果反推完整子图。复用项目 turn_projection 生命周期、native_source_graph、官方 child.get_state 和检查点序列化，按每次 completed 的命名空间精确读取已消费祖先上 task_id、task_path、tool_call_id 和父 messages 原写入，再验证子图已终止、无 pending writes、原生消息闭合。取各自完整模型历史，按对应命名空间复用 §1177/1178 核验。父、已完成子图、暂停子图共用原业务工具投影与全局序号。真实样本的业务 Job 在根图，子图业务 Job 联合序号及遗漏拒绝另由领域单测证明；默认受限研究子代理仍未授予业务工具。
+
+首轮定向 **1 passed／40.49s** 后，以替换内存中已完成子图的 checkpoint_id 补负例，**1 failed／21.65s**（`c1179-sibling-digest-red.xml`），缓存的 domain 摘要未体现读取对象本身被替换。v8 对存在的 completed_children 逐项重算检查点身份和实际 SDK 快照摘要；原来没有已完成子图的材料保持原形状。再次定向 `'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[completed-then-paused]'` **1 passed／41.46s**，`c1179-sibling-fixed.xml` SHA256 `1A80DC7A1C0767CF5AA33FCF6B1F0B960E79416B2BC51490835BDEE845E02A82`。覆盖缓存 ID、消息正文、父任务路径、此前已完成子图的 request/response 丢失及损坏、模型写入漂移、回滚后同值与无额外调用。
+
+Agent_Server 独立契约 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_message_pending_recovery.py tests/test_framework_paused_subagent_domain.py tests/test_framework_model_evidence.py tests/test_agent_v2_worker_contract.py tests/test_artifact_storage_service.py tests/test_framework_message_pending_reader.py tests/test_framework_native_position_sdk.py tests/test_framework_event_completion.py tests/test_framework_message_summary_recovery_contract.py tests/test_framework_graph_execution_errors.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py -q -rs --tb=short --junitxml=.codex-logs/c1179-contract.xml` **959 passed、176 skipped／27.63s**（134 PG/Redis、42 RustFS），SHA256 `587A4CE0951160773232B23F39B589438BE1A54769E21AF21C1296C7DF606476`。限定 compileall 与 diff --check 通过。
+
+实服回归 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_paused_subagent_domain.py tests/test_framework_paused_subagent_live.py tests/test_framework_native_position_sdk.py tests/test_framework_message_pending_reader.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_message_summary_recovery_contract.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --basetemp=.codex-logs/c1179-final-tmp --junitxml=.codex-logs/c1179-final.xml` **259 passed／219.47s，0 skipped、0 deselected**，SHA256 `5CA6D30B5C3A22B4FEF86A3AB204D8E5EBD770230DBCA87F2FF9FEB153A67B42`。含审批拒绝强杀、严格终态和 Delta 位置；模型与子图 interrupt 是 fixture，使用原 bigdata-major 的 PG19 独立目录、Redis DB12 与 RustFS，五个测试目录逐个核对后清理，共享 main:5432 online。未拉镜像、新增供应商请求、启用生产路由。未独立执行 lint/类型检查。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§10.1/§11、P0 §8.3 | §1179 | native_pending、framework_message_pending_reader、paused_subagent_domain/live | 先完成后暂停及缓存篡改红绿，实服259通过，契约959通过176跳过 | 同时多个未决子图、真实安全暂停点的继续资格、Stage61准入与领取、独立Worker冷恢复、全系统及发布门 | 同节代码提交，见 git log |

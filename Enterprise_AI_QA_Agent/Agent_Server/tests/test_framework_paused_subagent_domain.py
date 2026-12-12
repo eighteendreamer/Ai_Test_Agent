@@ -180,6 +180,30 @@ def test_paused_domain_verifies_parent_and_child_with_one_global_ordinal_sequenc
         read_domain(h)
 
 
+def test_completed_child_jobs_share_the_paused_turn_ordinals(paused_domain, monkeypatch):
+    from dataclasses import replace
+    from langgraph.types import StateSnapshot
+    from src.application.deep_agents.native_pending import NativeCompletedSubagentRead
+
+    h = paused_domain
+    earlier = NativeCompletedSubagentRead(checkpoint_namespace="tools:earlier", subagent_type="research",
+        checkpoint_id="terminal", tool_call_id="first", root_write_checkpoint_id="parent",
+        checkpoint_sha256="a" * 64, pending_writes_sha256="b" * 64,
+        snapshot=StateSnapshot(values={"messages": []}, next=(), config={}, metadata={}, created_at=None,
+            parent_config=None, tasks=(), interrupts=()))
+    h.paused = replace(h.paused, completed_children=(earlier,))
+    monkeypatch.setattr(reader, "read_paused_subagent_pending_original", lambda *_args: h.paused)
+    attach_tool(h, ordinal=1, namespace="", messages=h.paused.root_native_read.snapshot.values["messages"])
+    attach_tool(h, ordinal=2, namespace=earlier.checkpoint_namespace, messages=earlier.snapshot.values["messages"])
+    attach_tool(h, ordinal=3, namespace="tools:current", messages=h.paused.child_pending.snapshot.values["messages"])
+    result = read_domain(h)
+    assert [item["message"]["metadata"]["ordinal"]
+        for item in result.domain_originals["tool_materials"]] == [1, 2, 3]
+    earlier.snapshot.values["messages"].clear()
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="unprepared business tool"):
+        read_domain(h)
+
+
 @pytest.mark.parametrize("changed", ["domain", "native"])
 def test_paused_domain_rechecks_originals_after_object_io(paused_domain, monkeypatch, changed):
     h = paused_domain

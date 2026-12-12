@@ -36,11 +36,15 @@ async def live_model_objects(projection_harness):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("read_before_pause", [False, True], ids=["single", "read-then-pause"])
+@pytest.mark.parametrize(("read_before_pause", "previous_child"), [
+    pytest.param(False, False, id="single"),
+    pytest.param(True, False, id="read-then-pause"),
+    pytest.param(False, True, id="completed-then-paused"),
+])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
 async def test_main_reader_authenticates_persisted_paused_child_domain(
-        projection_harness, live_model_objects, tmp_path, monkeypatch, read_before_pause):
+        projection_harness, live_model_objects, tmp_path, monkeypatch, read_before_pause, previous_child):
     from langchain_core.tools import tool
     from langgraph.types import interrupt
     from src.application.deep_agents.result_projection import DeepAgentRuntimeError
@@ -54,7 +58,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
     from src.schemas.framework_model_call import FrameworkModelBudget
     from src.schemas.session import ExecutionRequest, SendMessageRequest, SessionStatus
     from tests.test_framework_approval_runtime import build_runtime
-    from tests.test_framework_chat_models import _config, _provider, _tool_reply
+    from tests.test_framework_chat_models import _config, _provider, _reply, _tool_reply
     from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
     @tool
@@ -67,6 +71,8 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
     def response(body):
         messages = body["messages"]
         names = {item["function"]["name"] for item in body.get("tools", [])}
+        if previous_child and "pause_for_review" in names and "Finish the first task" in json.dumps(messages):
+            return _reply("openai_chat_completions")
         if "pause_for_review" in names and read_before_pause and not any(
                 item.get("role") == "tool" for item in messages):
             name, arguments = "read_file", {"file_path": "/evidence.txt"}
@@ -75,6 +81,11 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         elif not any(item.get("role") == "tool" for item in messages):
             name, arguments = "inspect_value", {"value": "A"}
         elif "task" in names:
+            if previous_child and not any(item.get("tool_call_id") == "call-previous" for item in messages):
+                reply = _tool_reply("openai_chat_completions", tool_calls=[("call-previous", "task",
+                    {"description": "Finish the first task", "subagent_type": "code-review-researcher"})])
+                reply["id"] = "chatcmpl_previous"
+                return reply
             name, arguments = "task", {"description": "Inspect the fixed evidence",
                 "subagent_type": "code-review-researcher"}
         else:
@@ -88,7 +99,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
     h = projection_harness
     if read_before_pause:
         (tmp_path / "evidence.txt").write_text("fixture-child-read-ok", encoding="utf-8")
-    expected_requests = 4 if read_before_pause else 3
+    expected_requests = 3 + int(read_before_pause) + 2 * int(previous_child)
     with _provider("openai_chat_completions", response_factory=response) as (url, requests):
         config = _config("openai_chat_completions", url, key="fake")
         await h.tasks.finish(h.owner, status="completed", result_status="completed")
@@ -123,6 +134,8 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         h.runtime._model_runtime_service = models
         h.runtime._deep_agent_read_only_filesystem_enabled = True
         h.runtime._deep_agent_cognitive_subagents_enabled = True
+        if previous_child:
+            h.runtime._deep_agent_max_subagent_calls_per_turn = 2
         adapter = h.runtime._deep_agent_bound_runtime_adapter
         adapter._model_resolver = models.resolve_langchain_chat_model
         configure = adapter._configure_harness
@@ -161,6 +174,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         if read_before_pause:
             assert "fixture-child-read-ok" in json.dumps(requests[-1]["body"]["messages"])
         assert [item.type for item in before_events].count("graph.subagent_paused") == 1
+        assert [item.type for item in before_events].count("graph.subagent_completed") == int(previous_child)
         read = await read_pending_message(h.tasks, h.binding, h.owner.id,
             native_reader=adapter.open_native_reader)
         assert read.execution_authority is False
@@ -185,7 +199,36 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         assert transactional_read() == read
         child_calls = [call for call in before_budget.calls if call.intent.purpose == "subagent"]
         child_proofs = read.domain_originals["child_model_originals"]
-        assert len(child_proofs) == len(child_calls) == expected_requests - 2
+        assert len(child_proofs) == len(child_calls) == 1 + int(read_before_pause) + int(previous_child)
+        if previous_child:
+            from copy import deepcopy
+            from dataclasses import replace
+            from src.runtime.framework_message_pending_reader import pending_recovery_sha256
+
+            sibling, = read.domain_originals["completed_subagents"]
+            assert sibling["tool_call_id"] == "call-previous"
+            assert sibling["checkpoint_namespace"] != read.child_pending.checkpoint_namespace
+            assert child_calls[0].intent.checkpoint_namespace.startswith(sibling["checkpoint_namespace"] + "|model:")
+            prior, = read.completed_children
+            changed = replace(read, completed_children=(replace(prior, checkpoint_id="foreign"),))
+            assert pending_recovery_sha256(changed, version=8) != read.original_sha256
+            changed = deepcopy(read)
+            changed.completed_children[0].snapshot.values["messages"][-1].content = "foreign"
+            assert pending_recovery_sha256(changed, version=8) != read.original_sha256
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                configure_runtime_owner_transaction(cur, h.settings)
+                cur.execute(f"UPDATE {h.settings.deep_agents.checkpoint_schema}.checkpoint_writes "
+                    "SET task_path=%s WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s "
+                    "AND task_id=%s AND channel='messages'", ("foreign", h.binding.thread_id,
+                        h.binding.checkpoint_namespace, prior.root_write_checkpoint_id,
+                        prior.checkpoint_namespace.removeprefix("tools:")))
+                assert cur.rowcount == 1
+                try:
+                    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="consumed parent task write"):
+                        read_pending_message_in_transaction(cur, h.tasks, h.binding, h.owner.id,
+                            read.root_native_read.proof.model_dump(mode="json"))
+                finally:
+                    connection.rollback()
         assert [item["model_attempt_id"] for item in child_proofs] == [
             call.intent.attempt_id for call in child_calls]
         assert len({item["native_message_sha256"] for item in child_proofs}) == len(child_calls)

@@ -59,6 +59,29 @@ class NativeSubagentPendingRead:
 
 
 @dataclass(frozen=True)
+class NativeCompletedSubagentRead:
+    checkpoint_namespace: str
+    subagent_type: str
+    checkpoint_id: str
+    tool_call_id: str
+    root_write_checkpoint_id: str
+    checkpoint_sha256: str
+    pending_writes_sha256: str
+    snapshot: StateSnapshot
+    execution_authority: Literal[False] = False
+
+    def proof(self):
+        from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
+
+        return {"checkpoint_namespace": self.checkpoint_namespace, "subagent_type": self.subagent_type,
+            "checkpoint_id": self.checkpoint_id, "tool_call_id": self.tool_call_id,
+            "root_write_checkpoint_id": self.root_write_checkpoint_id,
+            "checkpoint_sha256": self.checkpoint_sha256, "pending_writes_sha256": self.pending_writes_sha256,
+            "snapshot_sha256": _native_hash(checkpoint_serializer(), _snapshot_material(self.snapshot)),
+            "execution_authority": self.execution_authority}
+
+
+@dataclass(frozen=True)
 class NativePendingRead:
     proof: NativePendingProof
     snapshot: StateSnapshot
@@ -173,6 +196,82 @@ def _native_subagent_pending_material(root_pending, saver, namespace, subagent_t
         snapshot_sha256=_native_hash(saver.serde, _snapshot_material(snapshot)),
         pending_writes_sha256=_native_hash(saver.serde, original.pending_writes),
         snapshot=deepcopy(snapshot))
+
+
+def checkpoint_ancestor_positions(head, parents):
+    """Follow the same parent links as framework_consistent_backup._read_backup_closure."""
+    ancestors = {}
+    current = head
+    while current:
+        _require(current in parents and current not in ancestors,
+            "Subagent checkpoint ancestry is incomplete or cyclic")
+        ancestors[current] = len(ancestors)
+        current = parents[current]
+    return ancestors
+
+
+def read_completed_subagents(cur, settings, source, preparation, root, callbacks):
+    """Bind completed sibling callbacks to consumed parent writes and frozen child heads."""
+    from langchain_core.messages import ToolMessage
+    from psycopg import sql
+    from src.application.deep_agents.native_terminal import require_closed_native_messages
+    from src.application.runtime.framework_native_schema import native_source_graph
+
+    if not callbacks:
+        return ()
+    # turn_projection has already authenticated matching start/end identities.
+    completed = [item for item in callbacks if item["type"] == "completed"]
+    namespaces = {item.get("checkpoint_namespace") for item in completed}
+    _require(len(callbacks) == 2 * len(completed) and len(namespaces) == len(completed)
+        and all(ns and ns.startswith("tools:") and "|" not in ns for ns in namespaces),
+        "Earlier subagent lifecycle lacks a unique completed native position")
+    binding = source.binding
+    schema = settings.deep_agents.checkpoint_schema
+    cur.execute(sql.SQL("SELECT checkpoint_id,parent_checkpoint_id FROM {} "
+        "WHERE thread_id=%s AND checkpoint_ns=%s").format(sql.Identifier(schema, "checkpoints")),
+        (binding.thread_id, binding.checkpoint_namespace))
+    ancestors = checkpoint_ancestor_positions(root.proof.checkpoint_id,
+        {row["checkpoint_id"]: row["parent_checkpoint_id"] for row in cur.fetchall()})
+    results = []
+    with native_source_graph(cur, settings, source, preparation) as (graph, reader):
+        for callback in completed:
+            namespace = callback["checkpoint_namespace"]
+            task_id = namespace.removeprefix("tools:")
+            cur.execute(sql.SQL("SELECT checkpoint_id,task_path,type,blob FROM {} WHERE thread_id=%s "
+                "AND checkpoint_ns=%s AND task_id=%s AND channel='messages'").format(
+                    sql.Identifier(schema, "checkpoint_writes")),
+                (binding.thread_id, binding.checkpoint_namespace, task_id))
+            rows = cur.fetchall()
+            _require(len(rows) == 1 and ancestors.get(rows[0]["checkpoint_id"], 0) > 0
+                and rows[0]["task_path"] == callback["task_path"],
+                "Completed subagent has no exact consumed parent task write")
+            row, = rows
+            value = reader.serde.loads_typed((row["type"], bytes(row["blob"])))
+            values = value if isinstance(value, list) else [value]
+            _require(len(values) == 1 and isinstance(values[0], ToolMessage)
+                and values[0].tool_call_id == callback["tool_call_id"]
+                and values[0] in root.snapshot.values["messages"],
+                "Completed subagent parent result differs from the original task write")
+            child_graph = graph.native_subagent_schema(callback["name"])
+            snapshot = child_graph.get_state({"configurable": {"thread_id": binding.thread_id,
+                "checkpoint_ns": namespace, CONFIG_KEY_CHECKPOINTER: reader}}, subgraphs=True)
+            position = snapshot.config["configurable"]
+            _require(position.get("thread_id") == binding.thread_id and position.get("checkpoint_ns") == namespace
+                and position.get("checkpoint_id") and not snapshot.next and not snapshot.tasks,
+                "Completed subagent has no exact terminal checkpoint")
+            original = reader.get_tuple(snapshot.config)
+            _require(original is not None and original.checkpoint.get("id") == position["checkpoint_id"]
+                and not original.pending_writes, "Completed subagent terminal writes are unresolved")
+            require_closed_native_messages(snapshot.values.get("messages"))
+            results.append(NativeCompletedSubagentRead(checkpoint_namespace=namespace,
+                subagent_type=callback["name"], checkpoint_id=position["checkpoint_id"],
+                tool_call_id=callback["tool_call_id"], root_write_checkpoint_id=row["checkpoint_id"],
+                checkpoint_sha256=_native_hash(reader.serde, original.checkpoint),
+                pending_writes_sha256=_native_hash(reader.serde, original.pending_writes),
+                snapshot=deepcopy(snapshot)))
+    logger.info("framework_completed_subagent_originals_read", extra={
+        "binding_id": binding.binding_id, "task_id": source.task_id, "child_count": len(results)})
+    return tuple(results)
 
 
 def _require_native_subagent_root(saver, root_config, agent, root_pending):

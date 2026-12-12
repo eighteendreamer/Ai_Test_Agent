@@ -20,7 +20,8 @@ from langchain_core.messages import AIMessage, ToolMessage, messages_from_dict, 
 from pydantic import ValidationError
 
 from src.application.deep_agents.native_pending import (
-    NativePendingRead, collect_native_pending, read_native_pending_original,
+    NativeCompletedSubagentRead, NativePendingRead, checkpoint_ancestor_positions,
+    collect_native_pending, read_completed_subagents, read_native_pending_original,
 )
 from src.application.deep_agents.native_terminal import _require
 from src.application.models.framework_model_budget_projection import read_model_budget_material
@@ -210,6 +211,7 @@ class FrameworkPausedSubagentOriginalRead:
     source: RuntimeCheckpointSource | None = None
     execution_authority: Literal[False] = False
     domain_originals: dict[str, Any] | None = field(default=None, repr=False)
+    completed_children: tuple[NativeCompletedSubagentRead, ...] = field(default=(), repr=False)
 
 
 def read_paused_subagent_pending_original(
@@ -235,6 +237,9 @@ def read_paused_subagent_pending_original(
         if item.get("checkpoint_namespace") == checked_child.checkpoint_namespace)
     checked_callbacks = validate_native_subagent_callback_position(
         source.binding, root_pending, checked_child, callbacks)
+    completed_children = read_completed_subagents(cur, settings, source, preparation, root_pending,
+        [item for item in facts.subagent_events
+            if item.get("checkpoint_namespace") != checked_child.checkpoint_namespace])
     rechecked_child = read_native_subagent_pending_original(
         cur, settings, source, root_pending.proof, checked_child, preparation)
     _require(rechecked_child == checked_child,
@@ -243,7 +248,7 @@ def read_paused_subagent_pending_original(
     read = FrameworkPausedSubagentOriginalRead(root_native_read=root_pending,
         child_pending=checked_child, checkpoint_event_prefix=prefix, event_log=tuple(deepcopy(event_log)),
         event_references=event_references, subagent_events=deepcopy(checked_callbacks),
-        original_sha256="", source=source)
+        original_sha256="", source=source, completed_children=completed_children)
     original_sha256 = _paused_subagent_original_sha256(read)
     logger.info("framework_paused_subagent_original_read", extra={
         "binding_id": source.binding.binding_id, "task_id": source.task_id,
@@ -274,6 +279,8 @@ def _paused_subagent_original_sha256(read):
     }
     if read.domain_originals is not None:
         value["domain_originals"] = read.domain_originals
+    if read.completed_children:
+        value["completed_children"] = [item.proof() for item in read.completed_children]
     return approval_value_hash(value)
 
 
@@ -283,13 +290,7 @@ def _child_model_history(namespace, head, parents, writes, expected_tasks, messa
     As in framework_consistent_backup._read_backup_closure, follow the exact
     parent chain. Neither ledger timestamps nor task/checkpoint IDs order it.
     """
-    ancestors = {}
-    current = head
-    while current:
-        _require(current in parents and current not in ancestors,
-            "Child model checkpoint ancestry is incomplete or cyclic")
-        ancestors[current] = len(ancestors)
-        current = parents[current]
+    ancestors = checkpoint_ancestor_positions(head, parents)
     positions = {}
     by_task = {}
     for physical, checkpoint, task, values in writes:
@@ -925,24 +926,27 @@ def _read_paused_subagent_model_originals(cur, tasks, binding, paused, budget):
     from src.application.artifacts.artifact_storage_service import ArtifactStorageService
     from src.application.models.framework_model_evidence import FrameworkModelEvidence
 
-    child = paused.child_pending
-    prefix = child.checkpoint_namespace + "|"
-    calls = [call for call in budget.calls if (call.intent.checkpoint_namespace or "").startswith(prefix)]
-    _require(all(call.intent.purpose == "subagent"
-        and call.intent.checkpoint_namespace.startswith(prefix + "model:") for call in calls),
-        "Paused child model evidence has no collected native checkpoint position")
+    children = {item.checkpoint_namespace: item for item in (*paused.completed_children, paused.child_pending)}
+    calls = []
+    for call in budget.calls:
+        namespace = call.intent.checkpoint_namespace or ""
+        if call.intent.purpose != "subagent" and namespace.partition("|")[0] not in children:
+            continue
+        parent, separator, task_id = namespace.rpartition("|model:")
+        _require(call.intent.purpose == "subagent" and separator and parent in children and task_id,
+            "Paused child model evidence has no collected native checkpoint position")
+        calls.append((call, children[parent], task_id))
     objects = ArtifactStorageService(tasks._settings)
     responses = []
     try:
         evidence = FrameworkModelEvidence(objects=objects)
-        for call in calls:
+        for call, child, model_task_id in calls:
             namespace = call.intent.checkpoint_namespace
-            model_task_id = namespace.rsplit("|model:", 1)[-1]
             selected = require_settled_pending_subagent_model_call(binding, paused.source, child, budget,
                 model_task_id=model_task_id, branch_name=child.subagent_type, checkpoint_namespace=namespace)
             _, messages = _read_child_response(evidence, binding, selected)
             _require(selected == call, "Child model selection differs from the paused ledger")
-            responses.append((call, model_task_id, messages))
+            responses.append((call, child.checkpoint_namespace, model_task_id, messages))
     except (ValueError, RuntimeError) as exc:
         logger.warning("framework_paused_child_model_evidence_rejected", extra={
             "binding_id": binding.binding_id, "task_id": paused.source.task_id,
@@ -953,10 +957,11 @@ def _read_paused_subagent_model_originals(cur, tasks, binding, paused, budget):
         objects.close_sync()
     # The final object read can outlive an earlier checkpoint observation.
     # Resolve the entire native sequence only after all object I/O has ended.
-    history = _read_child_model_history(cur, tasks._settings, binding, child, budget)
+    histories = {ns: _read_child_model_history(cur, tasks._settings, binding, child, budget)
+        for ns, child in children.items()}
     verified = []
-    for call, model_task_id, messages in responses:
-        _require(history.get(model_task_id) == messages,
+    for call, child_namespace, model_task_id, messages in responses:
+        _require(histories[child_namespace].get(model_task_id) == messages,
             "Settled child response differs from its exact original model writes")
         verified.append({"model_attempt_id": call.intent.attempt_id,
             "model_call_sha256": approval_value_hash(call.model_dump(mode="json")),
@@ -1069,6 +1074,7 @@ def _assemble_paused_subagent_domain(cur, tasks, binding, task_id, before, nativ
     # Verify their union once, rather than independently demanding that
     # each graph account for every ToolJob in the turn.
     messages = [*native.snapshot.values.get("messages", []),
+        *(message for child in paused.completed_children for message in child.snapshot.values["messages"]),
         *paused.child_pending.snapshot.values.get("messages", [])]
     materials = read_unapproved_tool_materials(original, binding, messages, jobs,
         event_log=paused.event_log, projected_outputs=outputs, applied_materials=applied)
@@ -1091,6 +1097,8 @@ def _assemble_paused_subagent_domain(cur, tasks, binding, task_id, before, nativ
         "tool_artifacts_sha256": artifacts_hash,
         "tool_external_objects_sha256": objects_hash,
     }
+    if paused.completed_children:
+        domain["completed_subagents"] = [child.proof() for child in paused.completed_children]
     checked = replace(paused, domain_originals=deepcopy(domain))
     logger.info("framework_paused_subagent_domain_originals_read", extra={
         "binding_id": binding.binding_id, "task_id": task_id, "model_call_count": len(budget.calls),
