@@ -42171,3 +42171,13 @@ Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。设置 `$env:RUN_LI
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12–13、H07 | §1196 | 复用 compatibility_browser_controlled_case 及原链，未改代码 | 原矩阵8通过，正常与故障各4 | 失败项创建独立回归、真实供应商、逐模式发布与跨机验收 | 本节同提交，见 git log |
+
+## 1197. v4 E §12–13、§17.2 浏览器失败项的新回归与原版保留（2026-12-13）
+
+§1196 提交 `639ee723c`。对照 §670、test_compatibility_regression_controlled_case 及 AgentRegressionService。沿用 §1196 的环境开关与隔离 helper，Agent_Server 下运行 `& $py -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_compatibility_regression_controlled_case.py -v -rs --tb=short --basetemp=.codex-logs/e1197-regression-tmp --junitxml=.codex-logs/e1197-regression.xml`。**4 passed、0 skipped、0 deselected、1 warning／579.29s**（Starlette 的 anyio BlockingPortal 弃用警告）。JUnit SHA256 `027045E811403289624FE5DD297DA0BE42B65E6E76CC60EF1FB2BB4A189BB2E1`。复用 bigdata-major 现有服务与容器内隔离 PG19，已停机并清理本次测试目录，Redis DB12 仍为1条既有 stream，未改共享 main、路由或依赖。
+
+四种本机受控 HTTP 模型协议各运行一对真实 Chromium 父子场。先令本机页面 DOM 断言失败，再启用新版，ASGI 路由重复提交同一失败结果 ID，201 只创建一个零尝试条目。恢复页面后以原冻结版本执行子运行，父记录未变，父子终态不可重领，已通过结果再次创建回归返回409。独立复读4份 lifecycle 和8份 query-outcome，核对8个不同运行、父子 result/item/attempt 身份、来源、版本、公开与 Job 裁决、每次6条原生消息及12个模型资产，每次页面请求仅一次。私有清单 e1197-verified.json SHA256 `86a961d65b8649e1315c741986de1efea6585fa54ce75b91f6426a3df2eb36fb`。本组单引擎，未调用真实供应商、未做跨机验收。未改产品或测试，未跑独立 lint/类型检查。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12–13、§17.2 | §1197 | 原 compatibility_regression_controlled_case、正式运行与回归链 | 4通过，原失败保留、新运行通过 | A1/A2/A3 当前阶段格式消费、逐模式真实供应商与跨机发布 | 本节同提交，见 git log |
