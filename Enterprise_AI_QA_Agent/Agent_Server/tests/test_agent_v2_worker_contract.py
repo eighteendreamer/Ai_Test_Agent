@@ -849,7 +849,11 @@ def test_stage_format_reader_retains_each_existing_version(version):
 def test_paused_child_digest_stage61_is_deferred_by_workers_that_only_read_stage60():
     value = stage_record(schema_version=61)
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        FrameworkWorkerCapabilities("a" * 64, True).require_message_stage_format(value)
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=60).require_message_stage_format(value)
+    reader = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
+    assert reader.require_message_stage_format(value).schema_version == 61
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        reader.require_message_stage(62)
 
 
 def test_stage61_paused_child_continuation_requires_source_proof_and_event_references():
@@ -885,6 +889,8 @@ def test_stage61_paused_child_continuation_requires_source_proof_and_event_refer
         recoveries=[link.model_dump(mode="json")])
 
     assert validate_message_stage(candidate).recoveries[0].pending_sha256_version == 8
+    with pytest.raises(TaskDeferred, match="framework_subagent_recovery_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=61).require_message_stage_format(candidate)
     with pytest.raises(FrameworkMessageStageRecoveryRequired):
         validate_message_stage({**candidate, "schema_version": 60})
     malformed = {**candidate, "recoveries": [{**link.model_dump(mode="json"), "native_event_references": None}]}

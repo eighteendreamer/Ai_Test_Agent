@@ -143,6 +143,7 @@ class RuntimeService:
         deep_agent_pause_requests_enabled: bool = False,
         turn_context_assembly: TurnContextAssembly | None = None,
         framework_capabilities=None,
+        deep_agent_subagent_pause_enabled: bool = False,
     ) -> None:
         self._graph = graph
         self._model_runtime_service = model_runtime_service
@@ -163,6 +164,7 @@ class RuntimeService:
         self._deep_agent_new_turns_enabled = bool(deep_agent_new_turns_enabled)
         self._deep_agent_pause_requests_enabled = bool(deep_agent_pause_requests_enabled)
         self._framework_capabilities = framework_capabilities
+        self._deep_agent_subagent_pause_enabled = bool(deep_agent_subagent_pause_enabled)
         self._turn_context_assembly = turn_context_assembly
         self._deep_agent_pilot_mode_keys = frozenset(deep_agent_pilot_mode_keys or ("code_review",))
         self._deep_agent_read_only_filesystem_enabled = bool(deep_agent_read_only_filesystem_enabled)
@@ -702,7 +704,8 @@ class RuntimeService:
             state["context_bundle"].pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
             if continuation_plan is not None:
                 subagent_pause_version = continuation_plan.subagent_pause_version
-            elif (self._deep_agent_pause_requests_enabled and harness_settings is not None
+            elif (self._deep_agent_pause_requests_enabled and self._deep_agent_subagent_pause_enabled
+                and harness_settings is not None
                 and harness_settings.cognitive_subagents_enabled and harness_settings.read_only_filesystem_enabled
                 and self._framework_capabilities is not None and self._framework_capabilities.deepagents_available
                 and self._framework_capabilities.message_stage_max_version >= FRAMEWORK_SUBAGENT_PAUSE_STAGE_VERSION):

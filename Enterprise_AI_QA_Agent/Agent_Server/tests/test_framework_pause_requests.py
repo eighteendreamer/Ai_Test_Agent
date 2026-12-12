@@ -147,6 +147,8 @@ def owner_row(h):
 def test_framework_pause_requests_are_an_explicit_default_closed_control():
     assert DeepAgentsConfig().model_dump().get("pause_requests_enabled") is False
     assert DeepAgentsConfig(pause_requests_enabled=True).model_dump()["pause_requests_enabled"] is True
+    assert DeepAgentsConfig(pause_requests_enabled=True).model_dump().get("subagent_pause_enabled") is False
+    assert DeepAgentsConfig(subagent_pause_enabled=True).model_dump()["subagent_pause_enabled"] is True
 
 
 @pytest.mark.asyncio

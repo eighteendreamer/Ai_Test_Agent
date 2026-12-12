@@ -13,7 +13,7 @@ from tests.test_agent_task_dispatch import harness
 
 def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_gate=None, settlement_only=False,
                                     finalization_gate=None, finalization_only=False, freeze_gate=None, pause_after_model=False,
-                                    tool_key=None, message_stage_max_version=None):
+                                    tool_key=None):
     """Execute the queued native pause continuation in a fresh Worker process."""
     import asyncio
     import json
@@ -51,12 +51,7 @@ def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_g
         build_runtime(h)
         sessions._runtime_service = h.runtime
         dispatcher._framework_native_reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
-        capabilities = FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True)
-        if message_stage_max_version is not None:
-            from dataclasses import replace
-
-            capabilities = replace(capabilities, message_stage_max_version=message_stage_max_version)
-        dispatcher.set_framework_capabilities(capabilities)
+        dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True))
 
         class ChildModel(FakeMessagesListChatModel):
             _calls: int = PrivateAttr(default=0)
@@ -1769,8 +1764,8 @@ async def test_persisted_child_pause_resumes_in_a_fresh_worker_process(admission
             tool_registry=ToolRegistry(), runtime_control=RuntimeControlRegistry(),
             deep_agent_bound_runtime_adapter=adapter, deep_agent_enabled=True, deep_agent_pause_requests_enabled=True,
             deep_agent_read_only_filesystem_enabled=True, deep_agent_cognitive_subagents_enabled=True,
-            framework_capabilities=FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True,
-                message_stage_max_version=61))
+            deep_agent_subagent_pause_enabled=True,
+            framework_capabilities=FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
         h.sessions._runtime_service = runtime
         runtime.register_pause_probe(h.session_id, probe)
         try:
@@ -1800,7 +1795,7 @@ async def test_persisted_child_pause_resumes_in_a_fresh_worker_process(admission
         assert await h.outbox.relay_once(queue) == 1
         result_key = f"{h.prefix}:native-resume-worker-result"
         process = multiprocessing.get_context("spawn").Process(target=native_pause_resume_worker_process,
-            args=(h.settings, h.prefix, h.binding, result_key), kwargs={"message_stage_max_version": 61})
+            args=(h.settings, h.prefix, h.binding, result_key))
         process.start()
         await asyncio.to_thread(process.join, 60)
         observed = await h.redis.get(result_key)

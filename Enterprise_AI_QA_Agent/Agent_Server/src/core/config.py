@@ -562,6 +562,7 @@ class DeepAgentsConfig(BaseModel):
     enabled: bool = False
     new_turns_enabled: bool = True
     pause_requests_enabled: bool = False
+    subagent_pause_enabled: bool = False
     release_store: Path | None = None
     release_reference: Path | None = None
     message_submission_policy: FrameworkMessageSubmissionPolicy | None = None

@@ -3048,6 +3048,13 @@ H07、跨主机、任意次数/审批混合暂停及整个 H10。
 节点读取 pause_requested，原图保存 native checkpoint 后由既有 Worker finally 释放临时资源。
 重复暂停保留第一条请求和审计，排队输入、失租、旧图及原件损坏返回冲突。
 
+§1181–1184 的动态子图暂停使用独立写入开关 `DEEP_AGENTS__SUBAGENT_PAUSE_ENABLED=false`。
+先部署能读取 Stage61 的兼容 Worker，再为需要该能力的新回合启用。只有同时允许暂停请求、
+使用只读文件系统和认知子代理，且具备相应 Deep Agents 执行能力的准备阶段才会冻结
+`framework_subagent_pause_version=1`。客户端上下文不能选择版本。已经暂停的回合在关闭写入
+后仍按原图继续。v3 暂停位置同时绑定父任务和子图检查点，人工继续前重新核验两级原件。
+Stage60 Worker 延后领取。Stage61 的 v8 失租恢复证明仍独立延后，不会自动代替用户继续。
+
 原 `/resume` 从服务端 snapshot/paused owner/predecessor 只读提取 binding 和原 trace/project/run
 scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入事务重新核对所有 snapshot、
 pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或

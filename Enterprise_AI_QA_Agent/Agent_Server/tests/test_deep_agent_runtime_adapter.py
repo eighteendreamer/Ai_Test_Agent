@@ -1819,10 +1819,11 @@ async def test_deep_agent_runtime_emits_frozen_graph_input_asset_before_adapter_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("stage", "enabled", "available", "selected"), [
-    (60, True, True, False), (61, False, True, False), (61, True, False, False), (61, True, True, True)])
+@pytest.mark.parametrize(("stage", "enabled", "writer", "available", "selected"), [
+    (60, True, True, True, False), (61, False, True, True, False), (61, True, False, True, False),
+    (61, True, True, False, False), (61, True, True, True, True)])
 async def test_new_child_pause_needs_both_compatible_worker_and_explicit_policy(
-        tmp_path, stage, enabled, available, selected):
+        tmp_path, stage, enabled, writer, available, selected):
     from src.runtime.execution_context import framework_owner_scope
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from src.schemas.framework_graph_input import FrameworkProjectionIdentity, parse_graph_input_asset
@@ -1848,6 +1849,7 @@ async def test_new_child_pause_needs_both_compatible_worker_and_explicit_policy(
     runtime = RuntimeService(graph=None, model_runtime_service=_ModelRuntimeStub(),
         tool_runtime_service=object(), tool_registry=ToolRegistry(), runtime_control=RuntimeControlRegistry(),
         deep_agent_bound_runtime_adapter=Adapter(), deep_agent_enabled=True, deep_agent_pause_requests_enabled=enabled,
+        deep_agent_subagent_pause_enabled=writer,
         deep_agent_read_only_filesystem_enabled=True, deep_agent_cognitive_subagents_enabled=True,
         framework_capabilities=FrameworkWorkerCapabilities(binding.dependency_lock_sha256, available,
             message_stage_max_version=stage))

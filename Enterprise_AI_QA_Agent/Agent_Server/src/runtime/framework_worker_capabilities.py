@@ -38,7 +38,7 @@ class FrameworkWorkerCapabilities:
     dependency_lock_sha256: str
     deepagents_available: bool
     runtime_version: str = FRAMEWORK_RUNTIME_VERSION
-    message_stage_max_version: int = 60
+    message_stage_max_version: int = 61
     context_transcript_enabled: bool = True
     turn_context_assembly_enabled: bool = True
     native_summary_coverage_enabled: bool = True
@@ -312,6 +312,10 @@ class FrameworkWorkerCapabilities:
             raise TaskDeferred(reason)
         self.require_message_stage(value.get("schema_version", 3))
         stage = self._read_compatible(FrameworkMessageStage.model_validate, value, reason)
+        # Stage 61 also reserves v8 for crash recovery. The manual pause
+        # reader cannot turn an interrupted child into a recovery grant.
+        if any(link.pending_sha256_version == 8 for link in stage.recoveries):
+            raise TaskDeferred("framework_subagent_recovery_unavailable")
         for archive in stage.paused_invocations.values():
             if "paused_invocations" in archive.original_stage:
                 raise TaskDeferred(reason)

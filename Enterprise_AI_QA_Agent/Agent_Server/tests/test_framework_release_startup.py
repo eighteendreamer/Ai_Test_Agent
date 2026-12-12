@@ -221,6 +221,11 @@ def test_initializer_wires_preflight_capability_into_the_original_dispatcher():
     assert len(calls) == 1
     keywords = {item.arg: ast.unparse(item.value) for item in calls[0].keywords}
     assert keywords.get("framework_capabilities") == "app.state.framework_worker_capabilities"
+    runtime, = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name) and node.func.id == "RuntimeService"]
+    options = {item.arg: ast.unparse(item.value) for item in runtime.keywords}
+    assert options.get("framework_capabilities") == keywords["framework_capabilities"]
+    assert options.get("deep_agent_subagent_pause_enabled") == "settings.deep_agents.subagent_pause_enabled"
 
 
 @pytest.mark.asyncio
