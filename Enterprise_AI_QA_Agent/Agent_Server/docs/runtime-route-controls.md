@@ -3063,6 +3063,10 @@ Stage60 Worker 延后领取。Stage61 的 v8 失租恢复证明仍独立延后�
 仅结算和仅投影后继不继承执行意图。普通失租继续直接读取冻结的 GraphInput 和已确认事件，
 安全点停车后仍须显式 `/resume`。Stage61 及更早读者应延后领取。此路径不消费 v8 子图中断。
 
+§1188 只在原图冻结子图暂停能力、父子检查点和已确认回调相符、模型及工具原件通过复核后，
+由同一个适配器投影器重建 `domain_originals.native_pause_result`。v8 摘要覆盖全部原生消息。
+该材料只供核对，不能凭它发布执行任务、提交应用暂停或消费中断。普通工具中断不产生用户暂停材料。
+
 原 `/resume` 从服务端 snapshot/paused owner/predecessor 只读提取 binding 和原 trace/project/run
 scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入事务重新核对所有 snapshot、
 pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或

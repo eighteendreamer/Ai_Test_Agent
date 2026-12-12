@@ -42027,3 +42027,15 @@ Agent_Server 使用 E:\MiniConda3\envs\Agent\python.exe，先运行同下命令�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、F §14.1 | §1187 | framework_pending_message_fixture、test_framework_message_pending_recovery | 目标1通过，历史读者及实服组10通过 | 子图停车投影前失租、跨主机 E4、其余 §1186 出口 | 本节同提交，见 git log |
+
+## 1188. v4 C §10.1/§11 从子图原生暂停原件重建适配器结果（2026-12-12）
+
+§1187 提交 `b0ecefeb2`。真实 Deep Agents 子任务进入 before_model / after_model，持久请求暂停，测试在正常 RuntimeService._build_deep_agent_paused_result 入口截断并只保留适配器返回作为对照。原读者已验证父子原件但未保留可投影的完整结果。c1188-red.xml 两例均因 native_pause_result 缺失失败（2 failed／32.85s），沿用 native_pause.subagent_pause_position 的父子位置校验、turn_projection 的已确认回调事实和正常 project_deep_agent_result，在模型对象和原件最终重读后重建。c1188-check.xml 2 passed／39.40s。核对全部字段，修改原生 framework_messages 内容会改变 v8 摘要。失租后重读不执行模型、工具或恢复；另三场普通工具中断没有此材料。此时尚不签发后继。同步 runtime-route-controls。
+
+Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。契约命令 `& $py -m pytest tests/test_framework_message_pending_recovery.py tests/test_framework_paused_subagent_domain.py tests/test_framework_message_pending_reader.py tests/test_framework_native_position_sdk.py tests/test_framework_pause_adapter.py tests/test_framework_event_completion.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=.codex-logs/c1188-contract.xml`。实服命令 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; & $py -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_paused_subagent_live.py tests/test_framework_paused_subagent_domain.py tests/test_framework_native_position_sdk.py tests/test_framework_message_pending_reader.py tests/test_framework_graph_input_asset.py::test_persisted_child_pause_resumes_in_a_fresh_worker_process tests/test_framework_message_pending_recovery.py::test_native_recovery_keeps_pause_until_explicit_resume tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --basetemp=.codex-logs/c1188-live-tmp --junitxml=.codex-logs/c1188-live.xml`。
+
+契约 **968 passed、171 skipped／33.09s**（129 需 PG/Redis、42 需 RustFS），SHA256 `56B87CEE85994DBEC5F2F9E913764E801E5C437175E219D625001A32DE9F4B2F`。实服组 **90 passed、0 skipped、0 deselected／303.19s**，SHA256 `C18E03854D81EFB1D27C95C675284C30FC0DDB17316176FB411E9AFC609B168D`。官方框架、本机 HTTP 模型、既有 bigdata-major 内隔离 PG19、Redis、RustFS；含冷进程人工继续、P0 §53/54 原审批强杀和严格 messages 回归。保留 relay 重置日志，pytest 和 helper 均退出 0。未重跑全部跳过场景。限定 compileall、git diff --check 通过，未跑独立 lint/类型检查。仅清理三次已停专属测试目录，共享 main:5432 online，未拉镜像、未改生产开关、未付费。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10.1/§11、P0 §8.3 | §1188 | native_pause、framework_message_pending_reader、test_framework_paused_subagent_live | 两例红转绿，契约968通过171跳过，实服组90通过 | 子图未写暂停快照失租后继、再次失租及人工继续、逐模式和跨主机验收 | 本节同提交，见 git log |

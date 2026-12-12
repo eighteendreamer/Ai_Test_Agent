@@ -1,4 +1,5 @@
 """Actual persisted child interrupt, ACK events and domain originals."""
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -9,7 +10,9 @@ import pytest
 import pytest_asyncio
 
 from src.runtime.execution_context import framework_owner_scope
-from src.runtime.framework_message_pending_reader import read_pending_message, read_pending_message_in_transaction
+from src.runtime.framework_message_pending_reader import (
+    pending_recovery_sha256, read_pending_message, read_pending_message_in_transaction,
+)
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness
 from tests.test_framework_approval_projection import projection_harness
@@ -36,15 +39,17 @@ async def live_model_objects(projection_harness):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("read_before_pause", "previous_child"), [
-    pytest.param(False, False, id="single"),
-    pytest.param(True, False, id="read-then-pause"),
-    pytest.param(False, True, id="completed-then-paused"),
+@pytest.mark.parametrize(("read_before_pause", "previous_child", "boundary"), [
+    pytest.param(False, False, None, id="single"),
+    pytest.param(True, False, None, id="read-then-pause"),
+    pytest.param(False, True, None, id="completed-then-paused"),
+    pytest.param(False, False, "before_model", id="user-before-model"),
+    pytest.param(False, False, "after_model", id="user-after-model"),
 ])
 @pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1",
     reason="requires existing RustFS and fixture-owned model evidence objects")
 async def test_main_reader_authenticates_persisted_paused_child_domain(
-        projection_harness, live_model_objects, tmp_path, monkeypatch, read_before_pause, previous_child):
+        projection_harness, live_model_objects, tmp_path, monkeypatch, read_before_pause, previous_child, boundary):
     from langchain_core.tools import tool
     from langgraph.types import interrupt
     from src.application.deep_agents.result_projection import DeepAgentRuntimeError
@@ -71,6 +76,8 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
     def response(body):
         messages = body["messages"]
         names = {item["function"]["name"] for item in body.get("tools", [])}
+        if boundary and "task" not in names:
+            return _reply("openai_chat_completions")
         if previous_child and "pause_for_review" in names and "Finish the first task" in json.dumps(messages):
             return _reply("openai_chat_completions")
         if "pause_for_review" in names and read_before_pause and not any(
@@ -99,7 +106,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
     h = projection_harness
     if read_before_pause:
         (tmp_path / "evidence.txt").write_text("fixture-child-read-ok", encoding="utf-8")
-    expected_requests = 3 + int(read_before_pause) + 2 * int(previous_child)
+    expected_requests = 3 + int(read_before_pause) + 2 * int(previous_child) - int(boundary == "before_model")
     with _provider("openai_chat_completions", response_factory=response) as (url, requests):
         config = _config("openai_chat_completions", url, key="fake")
         await h.tasks.finish(h.owner, status="completed", result_status="completed")
@@ -145,7 +152,15 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             options["subagents"][0]["tools"] = [pause_for_review]
             return options, cleanup
 
-        monkeypatch.setattr(adapter, "_configure_harness", configure_fixture)
+        if boundary is None:
+            monkeypatch.setattr(adapter, "_configure_harness", configure_fixture)
+        else:
+            from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+
+            h.settings.deep_agents.pause_requests_enabled = True
+            h.runtime._deep_agent_pause_requests_enabled = True
+            h.runtime._deep_agent_subagent_pause_enabled = True
+            h.runtime._framework_capabilities = FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True)
         session = await h.store.get_session(h.session_id)
         request = ExecutionRequest(session_id=h.session_id, turn_id=h.binding.turn_id,
             trace_id=h.owner.trace_id, user_message=payload.content, normalized_input=payload.content,
@@ -160,9 +175,32 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id="paused-assistant",
             snapshot_id="paused-snapshot", snapshot_version=1, snapshot_created_at=datetime(2026, 12, 10))
         sink = SessionEventSink(h.store, h.session_id, capacity=1, fence={}, runtime_owner=h.owner.runtime_owner)
-        with framework_owner_scope(h.owner.runtime_owner), pytest.raises(DeepAgentRuntimeError):
-            await sink.run(h.runtime.execute_turn, session, request, projection_identity=identity,
-                on_graph_input=lambda raw: stages.record_graph_input(h.owner.runtime_owner, raw))
+        class BeforePauseProjection(Exception):
+            pass
+
+        oracle = []
+
+        async def capture_before_projection(*args, result, **kwargs):
+            oracle.append(result)
+            raise BeforePauseProjection
+
+        async def probe():
+            if len(requests) == expected_requests and any(
+                    event.type == "graph.subagent_started" for event in await h.store.list_events(h.session_id)):
+                assert await h.tasks.pause(h.session_id, reason="hold child " + boundary)
+            return await h.tasks.pause_request(h.owner.id)
+
+        if boundary:
+            h.runtime.register_pause_probe(h.session_id, probe)
+            monkeypatch.setattr(h.runtime, "_build_deep_agent_paused_result", capture_before_projection)
+        try:
+            with framework_owner_scope(h.owner.runtime_owner), pytest.raises(
+                    BeforePauseProjection if boundary else DeepAgentRuntimeError):
+                await sink.run(h.runtime.execute_turn, session, request, projection_identity=identity,
+                    on_graph_input=lambda raw: stages.record_graph_input(h.owner.runtime_owner, raw))
+        finally:
+            if boundary:
+                h.runtime.unregister_pause_probe(h.session_id, probe)
         before_stage = stages.get(h.owner.id, h.session_id)
         before_jobs = [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)]
         before_events = await h.store.list_events(h.session_id)
@@ -197,13 +235,32 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                     read.root_native_read.proof.model_dump(mode="json"))
 
         assert transactional_read() == read
+        if boundary:
+            from dataclasses import asdict
+            from tests.test_framework_approval_recovery import expire
+
+            actual, = oracle
+            assert actual.metadata["native_pause"]["boundary"] == boundary
+            assert actual.metadata["native_pause"]["schema_version"] == 3
+            assert read.domain_originals.get("native_pause_result") == asdict(actual)
+            changed = deepcopy(read)
+            changed.domain_originals["native_pause_result"]["framework_messages"][-1]["data"]["content"] = "foreign"
+            assert pending_recovery_sha256(changed, version=8) != read.original_sha256
+            assert not any(event.type == "runtime.pause_applied" for event in before_events)
+            await expire(h, h.owner)
+            reopened = await read_pending_message(h.tasks, h.binding, h.owner.id,
+                native_reader=adapter.open_native_reader)
+            assert reopened == read and reopened.execution_authority is False
+            assert await h.tasks.ensure_framework_message_recovery(h.owner.id,
+                native_reader=adapter.open_native_reader) is None
+            assert len(requests) == expected_requests and h.effects == before_effects
+            return
+        assert "native_pause_result" not in read.domain_originals
         child_calls = [call for call in before_budget.calls if call.intent.purpose == "subagent"]
         child_proofs = read.domain_originals["child_model_originals"]
         assert len(child_proofs) == len(child_calls) == 1 + int(read_before_pause) + int(previous_child)
         if previous_child:
-            from copy import deepcopy
             from dataclasses import replace
-            from src.runtime.framework_message_pending_reader import pending_recovery_sha256
 
             sibling, = read.domain_originals["completed_subagents"]
             assert sibling["tool_call_id"] == "call-previous"
@@ -258,7 +315,6 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 await live_model_objects.delete_object_uri(reference.storage_uri)
                 assert await live_model_objects.restore_object_uri_if_absent(
                     reference.storage_uri, content=loaded["content"], content_type=loaded["content_type"])
-        from copy import deepcopy
         from src.runtime.framework_event_completion import read_checkpoint_event_prefix, read_paused_subagent_event_tail
         from src.schemas.framework_graph_input import parse_graph_input_asset
 

@@ -11,7 +11,7 @@ import asyncio
 from copy import deepcopy
 import hashlib
 import json
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 import logging
 from typing import Any, Literal
 
@@ -37,7 +37,7 @@ from src.runtime.framework_message_stages import (
 from src.runtime.framework_tool_materials import read_projected_job_outputs, read_unapproved_tool_materials
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.schemas.framework_approval import framework_tool_call_id, approval_value_hash
-from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
+from src.schemas.framework_graph_input import FRAMEWORK_SUBAGENT_PAUSE_KEY, FrameworkPreparedGraphInputAsset
 from src.schemas.framework_native_task import CHILD_EXECUTION_KEY, FrameworkNativeToolTask, NATIVE_TASK_KEY
 from src.schemas.framework_model_call import FrameworkModelCallRecord, FrameworkModelEvidenceUpload
 from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
@@ -1029,8 +1029,37 @@ def _assemble_paused_subagent_originals(cur, tasks, binding, task_id, before, na
     expected = replace(checked, domain_originals=None)
     _require(current == replace(expected, original_sha256=_paused_subagent_original_sha256(expected)),
         "Paused native checkpoint or callbacks changed during final object read")
-    result = replace(checked, domain_originals={**checked.domain_originals, "child_model_originals": verified})
+    originals = {**checked.domain_originals, "child_model_originals": verified}
+    if FRAMEWORK_SUBAGENT_PAUSE_KEY in before[0].feature_flags:
+        originals["native_pause_result"] = _project_native_child_pause(checked, before[0], before[-1])
+    result = replace(checked, domain_originals=originals)
     return replace(result, original_sha256=_paused_subagent_original_sha256(result))
+
+
+def _project_native_child_pause(read, original, budget):
+    """Reconstruct the adapter return, never a Command or an execution grant."""
+    from src.application.deep_agents.native_pause import subagent_pause_position
+    from src.application.deep_agents.result_projection import project_deep_agent_result
+    from src.application.models.framework_model_budget_projection import capture_model_budget_material
+    from src.application.runtime.turn_projection import project_deep_agent_checkpoint_callback_facts
+
+    binding = read.source.binding
+    root = read.root_native_read
+    pause = subagent_pause_position(binding, root, read.child_pending)
+    _require(pause.matches_subagent_topology(original, original.required_message_stage_version),
+        "Paused child has no matching original pause topology")
+    facts = project_deep_agent_checkpoint_callback_facts(original.runtime_preparation,
+        event_log=read.event_log, returned_event_offset=read.checkpoint_event_prefix.returned_event_offset)
+    result = project_deep_agent_result(
+        {**root.snapshot.values, "__interrupt__": root.snapshot.tasks[0].interrupts},
+        stage=facts.adapter_stage, subagent_events=facts.subagent_events,
+        native_pause=pause.model_dump(mode="json"), root_model_budget=capture_model_budget_material(binding, budget),
+        structured_output_version=original.feature_flags.get("structured_output_version"),
+        summary_coverage_version=original.feature_flags.get("summary_coverage_version"))
+    logger.info("framework_native_child_pause_result_reconstructed", extra={
+        "binding_id": binding.binding_id, "task_id": read.source.task_id, "boundary": pause.boundary,
+        "checkpoint_id": pause.checkpoint_id, "child_checkpoint_id": pause.subagent.checkpoint_id})
+    return asdict(result)
 
 
 def _assemble_paused_subagent_domain(cur, tasks, binding, task_id, before, native, child_pending, *,

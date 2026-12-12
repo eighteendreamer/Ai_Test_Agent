@@ -104,7 +104,7 @@ def approval_checkpoint_pause(snapshot, native_interrupts, *, turn_id: str, reas
     }).model_dump(mode="json")
 
 
-def _subagent_pause(binding, root, child):
+def subagent_pause_position(binding, root, child):
     """Seal the native position only. A user resume still needs its owned command."""
     from src.application.deep_agents.native_pending import validate_native_subagent_position
     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
@@ -144,7 +144,7 @@ async def _read_subagent_pause(graph, saver, config, *, events=None):
     child = await collect_native_subagent_pending(graph, saver, config, root)
     if events is not None:
         validate_native_subagent_callback_position(binding, root, child, events[-2:])
-    return _subagent_pause(binding, root, child)
+    return subagent_pause_position(binding, root, child)
 
 
 async def require_subagent_resume(graph, saver, config, snapshot, invoke_input, expected, binding):
@@ -269,7 +269,7 @@ def require_native_pause_original(cur, settings, source, preparation, pause, fra
     if pause.schema_version == 3:
         child = collect_native_subagent_pending_in_transaction(cur, settings, source, root.proof, preparation)
         if (not pause.matches_subagent_topology(preparation, preparation.required_message_stage_version)
-            or _subagent_pause(binding, root, child) != pause):
+            or subagent_pause_position(binding, root, child) != pause):
             raise FrameworkMessageStageRecoveryRequired("Original subagent pause differs from the frozen child position")
         return []
     stack, native_tasks = [snapshot], []
