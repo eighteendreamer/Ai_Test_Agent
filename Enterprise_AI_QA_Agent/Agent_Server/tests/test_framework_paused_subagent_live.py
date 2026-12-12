@@ -9,7 +9,7 @@ import pytest
 import pytest_asyncio
 
 from src.runtime.execution_context import framework_owner_scope
-from src.runtime.framework_message_pending_reader import read_pending_message
+from src.runtime.framework_message_pending_reader import read_pending_message, read_pending_message_in_transaction
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness
 from tests.test_framework_approval_projection import projection_harness
@@ -172,7 +172,17 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
         assert [item.model_dump(mode="json") for item in await h.jobs.list_jobs(h.session_id)] == before_jobs
         assert await h.store.list_events(h.session_id) == before_events
         assert stages.get(h.owner.id, h.session_id) == before_stage
+        from src.infrastructure.postgres_runtime import postgres_connect
         from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+        from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
+
+        def transactional_read():
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                configure_runtime_owner_transaction(cur, h.settings)
+                return read_pending_message_in_transaction(cur, h.tasks, h.binding, h.owner.id,
+                    read.root_native_read.proof.model_dump(mode="json"))
+
+        assert transactional_read() == read
         child_calls = [call for call in before_budget.calls if call.intent.purpose == "subagent"]
         child_proofs = read.domain_originals["child_model_originals"]
         assert len(child_proofs) == len(child_calls) == expected_requests - 2
@@ -190,10 +200,14 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
             await live_model_objects.delete_object_uri(reference.storage_uri)
             try:
                 with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                    transactional_read()
+                with pytest.raises(FrameworkMessageStageRecoveryRequired):
                     await read_pending_message(h.tasks, h.binding, h.owner.id,
                         native_reader=adapter.open_native_reader)
                 assert await live_model_objects.restore_object_uri_if_absent(
                     reference.storage_uri, content=b'{"corrupted":true}', content_type=loaded["content_type"])
+                with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                    transactional_read()
                 with pytest.raises(FrameworkMessageStageRecoveryRequired):
                     await read_pending_message(h.tasks, h.binding, h.owner.id,
                         native_reader=adapter.open_native_reader)
@@ -202,9 +216,7 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 assert await live_model_objects.restore_object_uri_if_absent(
                     reference.storage_uri, content=loaded["content"], content_type=loaded["content_type"])
         from copy import deepcopy
-        from src.infrastructure.postgres_runtime import postgres_connect
         from src.runtime.framework_event_completion import read_checkpoint_event_prefix, read_paused_subagent_event_tail
-        from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
         from src.schemas.framework_graph_input import parse_graph_input_asset
 
         preparation = parse_graph_input_asset(before_stage.source_manifest["graph_input_asset"])
@@ -271,24 +283,49 @@ async def test_main_reader_authenticates_persisted_paused_child_domain(
                 original_type, original_blob, changed_type, changed_blob)
         writes_table, model_task_id, checkpoint_ns, checkpoint_id, write_index, channel, \
             original_type, original_blob, changed_type, changed_blob = model_write_drift
-        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        def replace_write(cur, value_type, blob):
             cur.execute(f"UPDATE {writes_table} SET type=%s,blob=%s "
                 "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s "
                 "AND task_id=%s AND idx=%s AND channel=%s",
-                (changed_type, changed_blob, h.binding.thread_id, checkpoint_ns,
+                (value_type, blob, h.binding.thread_id, checkpoint_ns,
                     checkpoint_id, model_task_id, write_index, channel))
+            assert cur.rowcount == 1
+
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            replace_write(cur, changed_type, changed_blob)
         try:
+            with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                transactional_read()
             with pytest.raises(FrameworkMessageStageRecoveryRequired):
                 await read_pending_message(h.tasks, h.binding, h.owner.id,
                     native_reader=adapter.open_native_reader)
         finally:
             with postgres_connect(h.settings) as connection, connection.cursor() as cur:
-                cur.execute(f"UPDATE {writes_table} SET type=%s,blob=%s "
-                    "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s "
-                    "AND task_id=%s AND idx=%s AND channel=%s",
-                    (original_type, original_blob, h.binding.thread_id, checkpoint_ns,
-                        checkpoint_id, model_task_id, write_index, channel))
+                replace_write(cur, original_type, original_blob)
+        # Change the first task's write during the last response read. The
+        # active transaction must see its own update before sealing evidence.
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur, monkeypatch.context() as patch:
+            configure_runtime_owner_transaction(cur, h.settings)
+            original_read = FrameworkModelEvidence.read_response_sync
+            observed = []
+
+            def drift_after_read(self, binding, intent, reference):
+                payload = original_read(self, binding, intent, reference)
+                observed.append(intent.attempt_id)
+                if len(observed) == 2 * len(child_calls):
+                    replace_write(cur, changed_type, changed_blob)
+                return payload
+
+            patch.setattr(FrameworkModelEvidence, "read_response_sync", drift_after_read)
+            try:
+                with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                    read_pending_message_in_transaction(cur, h.tasks, h.binding, h.owner.id,
+                        read.root_native_read.proof.model_dump(mode="json"))
+                assert len(observed) == 2 * len(child_calls)
+            finally:
+                connection.rollback()
         restored = await read_pending_message(h.tasks, h.binding, h.owner.id,
             native_reader=adapter.open_native_reader)
         assert restored.original_sha256 == read.original_sha256
+        assert transactional_read() == read
         assert len(requests) == expected_requests and h.effects == before_effects

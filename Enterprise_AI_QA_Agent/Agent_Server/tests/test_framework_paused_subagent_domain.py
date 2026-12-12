@@ -1,5 +1,4 @@
 """Paused source reads bind domain originals without granting continuation."""
-from contextlib import contextmanager
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -75,21 +74,10 @@ def paused_domain(monkeypatch):
     artifact_reads = []
     outputs = {}
 
-    class Connection:
-        @contextmanager
-        def cursor(self):
-            yield object()
-
-    @contextmanager
-    def connection(_settings):
-        yield Connection()
-
     def artifacts(_cur, _settings, jobs, **kwargs):
         artifact_reads.append((tuple(jobs), kwargs))
         return outputs, "a" * 64, "e" * 64
 
-    monkeypatch.setattr(reader, "postgres_connect", connection)
-    monkeypatch.setattr(reader, "configure_runtime_owner_transaction", lambda *_args: None)
     monkeypatch.setattr(reader, "read_message_originals", lambda *_args, **_kwargs: current)
     monkeypatch.setattr(reader, "read_paused_subagent_pending_original", lambda *_args: paused)
     monkeypatch.setattr(reader, "read_projected_job_outputs", artifacts)
@@ -98,7 +86,7 @@ def paused_domain(monkeypatch):
 
 
 def read_domain(h):
-    return reader._read_paused_subagent_originals(h.tasks, h.binding, h.paused.source.task_id,
+    return reader._assemble_paused_subagent_domain(object(), h.tasks, h.binding, h.paused.source.task_id,
         h.current, h.paused.root_native_read, h.paused.child_pending)
 
 

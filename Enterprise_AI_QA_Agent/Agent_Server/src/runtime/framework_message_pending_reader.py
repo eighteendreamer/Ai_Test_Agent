@@ -337,6 +337,31 @@ def _read_child_model_history(cur, settings, binding, child_pending, budget):
         set(task_ids), child_pending.snapshot.values.get("messages", []))
 
 
+def _read_child_response(evidence, binding, candidate):
+    from src.application.models.framework_model_call_policy import (
+        canonical_model_input, decode_completed_graph_response,
+    )
+
+    if candidate.phase != "completed" or candidate.request is None or candidate.settled_response_id is None:
+        raise FrameworkMessageStageRecoveryRequired("Child model has no settled original request and response")
+    request_payload = evidence.read_sync(candidate.request)
+    _require(hashlib.sha256(canonical_model_input(request_payload)).hexdigest()
+        == candidate.intent.request_sha256
+        and isinstance(request_payload, dict)
+        and request_payload.get("configuration_fingerprint") == candidate.intent.model_config_fingerprint
+        and isinstance(request_payload.get("messages"), list)
+        and isinstance(request_payload.get("tools"), list)
+        and isinstance(request_payload.get("options"), dict),
+        "Child model request evidence differs from its original intent")
+    selected, = [item for item in candidate.response_observations
+        if item.observation_id == candidate.settled_response_id]
+    payload = evidence.read_response_sync(binding, candidate.intent, selected.response)
+    response = decode_completed_graph_response(payload, candidate.usage)
+    response_ai_messages = [message for message in response.result if isinstance(message, AIMessage)]
+    _require(response_ai_messages, "Child settled model response has no AI message")
+    return response, response_ai_messages
+
+
 async def read_settled_pending_subagent_original(
         tasks, binding, source, root_proof, child_pending, preparation, *,
         model_task_id: str, branch_name: str, checkpoint_namespace: str, evidence):
@@ -347,9 +372,7 @@ async def read_settled_pending_subagent_original(
     application asset, while model-task writes live under the child graph's
     parent namespace. Both must resolve to the same native task identity.
     """
-    from src.application.models.framework_model_call_policy import (
-        canonical_model_input, decode_completed_graph_response, graph_model_checkpoint_namespace,
-    )
+    from src.application.models.framework_model_call_policy import graph_model_checkpoint_namespace
 
     _require(graph_model_checkpoint_namespace(checkpoint_namespace=checkpoint_namespace,
         task_id=model_task_id) == child_pending.checkpoint_namespace,
@@ -361,23 +384,8 @@ async def read_settled_pending_subagent_original(
     candidate = require_settled_pending_subagent_model_call(
         binding, source, child_pending, before, model_task_id=model_task_id,
         branch_name=branch_name, checkpoint_namespace=checkpoint_namespace)
-    if candidate.phase != "completed" or candidate.request is None or candidate.settled_response_id is None:
-        raise FrameworkMessageStageRecoveryRequired("Child model has no settled original request and response")
-    request_payload = await evidence.read(candidate.request)
-    _require(hashlib.sha256(canonical_model_input(request_payload)).hexdigest()
-        == candidate.intent.request_sha256
-        and isinstance(request_payload, dict)
-        and request_payload.get("configuration_fingerprint") == candidate.intent.model_config_fingerprint
-        and isinstance(request_payload.get("messages"), list)
-        and isinstance(request_payload.get("tools"), list)
-        and isinstance(request_payload.get("options"), dict),
-        "Child model request evidence differs from its original intent")
-    selected, = [item for item in candidate.response_observations
-        if item.observation_id == candidate.settled_response_id]
-    payload = await evidence.read_response(binding, candidate.intent, selected.response)
-    response = decode_completed_graph_response(payload, candidate.usage)
-    response_ai_messages = [message for message in response.result if isinstance(message, AIMessage)]
-    _require(response_ai_messages, "Child settled model response has no AI message")
+    response, response_ai_messages = await asyncio.to_thread(
+        _read_child_response, evidence, binding, candidate)
 
     from src.application.deep_agents.native_pending import (
         read_native_subagent_pending_original,
@@ -665,11 +673,17 @@ def _assemble_originals(cur, tasks, binding, task_id, before, native, *, allow_r
 
 def read_pending_message_in_transaction(cur, tasks, binding, task_id, proof, *, allow_recovery_predecessor=False,
                                         verify_external_objects=True):
-    """Revalidate the exact ordinary pending source while caller locks are held."""
+    """Revalidate the exact pending source while caller locks are held."""
     before = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
         allow_recovery_predecessor=allow_recovery_predecessor)
     original, source = before[:2]
     native = read_native_pending_original(cur, tasks._settings, source, proof, original)
+    if _is_paused_subagent_root(native):
+        from src.application.deep_agents.native_pending import collect_native_subagent_pending_in_transaction
+
+        child = collect_native_subagent_pending_in_transaction(cur, tasks._settings, source, proof, original)
+        return _assemble_paused_subagent_originals(cur, tasks, binding, task_id, before, native, child,
+            allow_recovery_predecessor=allow_recovery_predecessor)
     return _assemble_originals(cur, tasks, binding, task_id, before, native,
         allow_recovery_predecessor=allow_recovery_predecessor,
         verify_external_objects=verify_external_objects)
@@ -878,11 +892,9 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
         if _is_paused_subagent_root(native):
             child_pending = await _collect_pending_paused_subagent(
                 original, source, binding, native, native_reader)
-            paused = await asyncio.to_thread(_read_paused_subagent_originals, tasks, binding,
+            return await asyncio.to_thread(_read_paused_subagent_originals, tasks, binding,
                 task_id, before, native, child_pending,
                 allow_recovery_predecessor=allow_recovery_predecessor)
-            return await _read_paused_subagent_model_originals(tasks, binding, task_id, before,
-                original, paused, allow_recovery_predecessor=allow_recovery_predecessor)
         # Match the completed-message reader's boundary: disposing native I/O
         # can yield too. Recheck application originals only after that boundary.
         assembled = await asyncio.to_thread(_read_originals, tasks, binding, task_id, before, native,
@@ -908,73 +920,52 @@ async def read_pending_message(tasks, binding, task_id, *, native_reader, allow_
     return assembled
 
 
-async def _read_paused_subagent_model_originals(tasks, binding, task_id, before, original, paused, *,
-                                               allow_recovery_predecessor=False):
-    """Read immutable child model assets, then rebuild the complete source transaction."""
+def _read_paused_subagent_model_originals(cur, tasks, binding, paused, budget):
+    """Authenticate every selected object against the same transaction's native history."""
     from src.application.artifacts.artifact_storage_service import ArtifactStorageService
     from src.application.models.framework_model_evidence import FrameworkModelEvidence
 
-    _require(paused.domain_originals is not None,
-        "Paused subagent model evidence requires verified domain originals")
-    budget = before[-1]
-    child_namespace = paused.child_pending.checkpoint_namespace
-    child_model_calls = [call for call in budget.calls
-        if (call.intent.checkpoint_namespace or "").startswith(child_namespace + "|")]
-    direct_prefix = child_namespace + "|model:"
+    child = paused.child_pending
+    prefix = child.checkpoint_namespace + "|"
+    calls = [call for call in budget.calls if (call.intent.checkpoint_namespace or "").startswith(prefix)]
     _require(all(call.intent.purpose == "subagent"
-        and (call.intent.checkpoint_namespace or "").startswith(direct_prefix)
-        for call in child_model_calls),
+        and call.intent.checkpoint_namespace.startswith(prefix + "model:") for call in calls),
         "Paused child model evidence has no collected native checkpoint position")
-    from langchain_core.messages import AIMessage
-
-    child_ai_messages = [message for message in paused.child_pending.snapshot.values.get("messages", [])
-        if isinstance(message, AIMessage)]
-    _require(not child_ai_messages or child_model_calls,
-        "Paused child checkpoint messages have no original model ledger calls")
-    selected = child_model_calls
     objects = ArtifactStorageService(tasks._settings)
-    verified = []
+    responses = []
     try:
         evidence = FrameworkModelEvidence(objects=objects)
-        for call in selected:
+        for call in calls:
             namespace = call.intent.checkpoint_namespace
-            _require(namespace is not None and "|model:" in namespace,
-                "Paused child model original has no exact native model task")
-            read = await read_settled_pending_subagent_original(tasks, binding, paused.source,
-                paused.root_native_read.proof, paused.child_pending, original,
-                model_task_id=namespace.rsplit("|model:", 1)[-1],
-                branch_name=paused.child_pending.subagent_type,
-                checkpoint_namespace=namespace, evidence=evidence)
-            _require(read.model_call == call, "Paused child model changed while verifying original evidence")
-            verified.append({"model_attempt_id": call.intent.attempt_id,
-                "model_call_sha256": approval_value_hash(call.model_dump(mode="json")),
-                "checkpoint_namespace": read.checkpoint_namespace, "model_task_id": read.model_task_id,
-                "native_message_sha256": read.native_message_sha256})
-        checked = await asyncio.to_thread(_read_paused_subagent_originals, tasks, binding, task_id, before,
-            paused.root_native_read, paused.child_pending,
-            allow_recovery_predecessor=allow_recovery_predecessor)
-        _require(checked == paused, "Paused subagent originals changed after reading child model objects")
-        for call, proof in zip(selected, verified, strict=True):
-            namespace = call.intent.checkpoint_namespace
-            rechecked = await read_settled_pending_subagent_original(tasks, binding, paused.source,
-                paused.root_native_read.proof, paused.child_pending, original,
-                model_task_id=namespace.rsplit("|model:", 1)[-1],
-                branch_name=paused.child_pending.subagent_type,
-                checkpoint_namespace=namespace, evidence=evidence)
-            _require(rechecked.model_call == call
-                and rechecked.native_message_sha256 == proof["native_message_sha256"],
-                "Paused child model originals changed before digest sealing")
-        domain = {**deepcopy(paused.domain_originals), "child_model_originals": verified}
-        result = replace(paused, domain_originals=domain)
-        logger.info("framework_paused_child_model_originals_read", extra={
-            "binding_id": binding.binding_id, "task_id": task_id, "model_original_count": len(verified)})
-        return replace(result, original_sha256=_paused_subagent_original_sha256(result))
+            model_task_id = namespace.rsplit("|model:", 1)[-1]
+            selected = require_settled_pending_subagent_model_call(binding, paused.source, child, budget,
+                model_task_id=model_task_id, branch_name=child.subagent_type, checkpoint_namespace=namespace)
+            _, messages = _read_child_response(evidence, binding, selected)
+            _require(selected == call, "Child model selection differs from the paused ledger")
+            responses.append((call, model_task_id, messages))
     except (ValueError, RuntimeError) as exc:
         logger.warning("framework_paused_child_model_evidence_rejected", extra={
-            "binding_id": binding.binding_id, "task_id": task_id, "error_type": type(exc).__name__})
-        raise FrameworkMessageStageRecoveryRequired("Paused child model original evidence is unavailable or changed") from exc
+            "binding_id": binding.binding_id, "task_id": paused.source.task_id,
+            "error_type": type(exc).__name__})
+        raise FrameworkMessageStageRecoveryRequired(
+            "Paused child model original evidence is unavailable or changed") from exc
     finally:
-        await objects.close()
+        objects.close_sync()
+    # The final object read can outlive an earlier checkpoint observation.
+    # Resolve the entire native sequence only after all object I/O has ended.
+    history = _read_child_model_history(cur, tasks._settings, binding, child, budget)
+    verified = []
+    for call, model_task_id, messages in responses:
+        _require(history.get(model_task_id) == messages,
+            "Settled child response differs from its exact original model writes")
+        verified.append({"model_attempt_id": call.intent.attempt_id,
+            "model_call_sha256": approval_value_hash(call.model_dump(mode="json")),
+            "checkpoint_namespace": call.intent.checkpoint_namespace, "model_task_id": model_task_id,
+            "native_message_sha256": approval_value_hash(messages_to_dict(messages))})
+    logger.info("framework_paused_child_model_originals_read", extra={
+        "binding_id": binding.binding_id, "task_id": paused.source.task_id,
+        "model_original_count": len(verified)})
+    return verified
 
 
 def _is_paused_subagent_root(native):
@@ -1010,72 +1001,101 @@ def _read_paused_subagent_originals(tasks, binding, task_id, before, native, chi
                                     allow_recovery_predecessor=False):
     with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
         configure_runtime_owner_transaction(cur, tasks._settings)
-        current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+        return _assemble_paused_subagent_originals(cur, tasks, binding, task_id, before, native, child_pending,
             allow_recovery_predecessor=allow_recovery_predecessor)
-        _require(current == before, "Paused subagent original message materials changed during native read")
-        original, source, completion, jobs, model_hash, tool_hash, stage_hash, applied, budget = current
-        paused = read_paused_subagent_pending_original(
-            cur, tasks, source, native, child_pending, original)
-        _require(completion is None and all(call.phase == "completed" for call in budget.calls),
-            "Paused subagent has unresolved model attempts or an existing graph completion")
-        prefix = paused.checkpoint_event_prefix
-        _require(prefix.schema_version in {2, 3},
-            "Paused subagent checkpoint has no original model budget")
-        prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
-        prefix_calls = {call.intent.attempt_id: call for call in prefix_budget.calls}
-        current_calls = {call.intent.attempt_id: call for call in budget.calls}
-        _require(prefix_budget.policy == budget.policy
-            and len(prefix_calls) == len(prefix_budget.calls)
-            and len(current_calls) == len(budget.calls)
-            and all(current_calls.get(key) == value for key, value in prefix_calls.items()),
-            "Paused subagent checkpoint model settlement differs from its original ledger")
-        for key, call in current_calls.items():
-            if key in prefix_calls:
-                continue
-            namespace = call.intent.checkpoint_namespace or ""
-            _require("|model:" in namespace,
-                "Paused subagent added model call has no exact child native position")
-            selected = require_settled_pending_subagent_model_call(
-                binding, source, paused.child_pending, budget,
-                model_task_id=namespace.rsplit("|model:", 1)[-1],
-                branch_name=paused.child_pending.subagent_type, checkpoint_namespace=namespace)
-            _require(selected == call,
-                "Paused subagent added model call differs from its native position")
-        _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
-            "Paused subagent still has an unsettled tool effect")
-        outputs, artifacts_hash, objects_hash = read_projected_job_outputs(
-            cur, tasks._settings, jobs, include_artifact_digest=True, verify_external_objects=True)
-        # Parent and dynamic child share one application ordinal sequence.
-        # Verify their union once, rather than independently demanding that
-        # each graph account for every ToolJob in the turn.
-        messages = [*native.snapshot.values.get("messages", []),
-            *paused.child_pending.snapshot.values.get("messages", [])]
-        materials = read_unapproved_tool_materials(original, binding, messages, jobs,
-            event_log=paused.event_log, projected_outputs=outputs, applied_materials=applied)
-        after = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+
+
+def _assemble_paused_subagent_originals(cur, tasks, binding, task_id, before, native, child_pending, *,
+                                         allow_recovery_predecessor=False):
+    def domain():
+        return _assemble_paused_subagent_domain(cur, tasks, binding, task_id, before, native, child_pending,
             allow_recovery_predecessor=allow_recovery_predecessor)
-        _require(after == current,
-            "Paused subagent domain originals changed while verifying external effects")
-        _require(read_paused_subagent_pending_original(
-            cur, tasks, source, native, child_pending, original) == paused,
-            "Paused subagent native or event originals changed while verifying external effects")
-        domain = {
-            "graph_input_sha256": original.asset_sha256,
-            "stage_source_sha256": stage_hash,
-            "model_calls_sha256": model_hash,
-            "model_budget": budget.model_dump(mode="json"),
-            "tool_jobs_sha256": tool_hash,
-            "tool_jobs": [job.model_dump(mode="json") for job in jobs],
-            "tool_materials": [item.model_dump(mode="json") for item in materials],
-            "projected_outputs": deepcopy(outputs),
-            "tool_artifacts_sha256": artifacts_hash,
-            "tool_external_objects_sha256": objects_hash,
-        }
-        checked = replace(paused, domain_originals=deepcopy(domain))
-        logger.info("framework_paused_subagent_domain_originals_read", extra={
-            "binding_id": binding.binding_id, "task_id": task_id, "model_call_count": len(budget.calls),
-            "tool_job_count": len(jobs), "tool_material_count": len(materials)})
-        return replace(checked, original_sha256=_paused_subagent_original_sha256(checked))
+
+    paused = domain()
+    verified = _read_paused_subagent_model_originals(cur, tasks, binding, paused, before[-1])
+    checked = domain()
+    _require(checked == paused, "Paused subagent originals changed after reading child model objects")
+    _require(_read_paused_subagent_model_originals(cur, tasks, binding, checked, before[-1]) == verified,
+        "Paused child model originals changed before digest sealing")
+    _require(read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+        allow_recovery_predecessor=allow_recovery_predecessor) == before,
+        "Paused model ledger or source changed during final object read")
+    current = read_paused_subagent_pending_original(cur, tasks, checked.source, native, child_pending, before[0])
+    expected = replace(checked, domain_originals=None)
+    _require(current == replace(expected, original_sha256=_paused_subagent_original_sha256(expected)),
+        "Paused native checkpoint or callbacks changed during final object read")
+    result = replace(checked, domain_originals={**checked.domain_originals, "child_model_originals": verified})
+    return replace(result, original_sha256=_paused_subagent_original_sha256(result))
+
+
+def _assemble_paused_subagent_domain(cur, tasks, binding, task_id, before, native, child_pending, *,
+                                      allow_recovery_predecessor=False):
+    current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+        allow_recovery_predecessor=allow_recovery_predecessor)
+    _require(current == before, "Paused subagent original message materials changed during native read")
+    original, source, completion, jobs, model_hash, tool_hash, stage_hash, applied, budget = current
+    paused = read_paused_subagent_pending_original(
+        cur, tasks, source, native, child_pending, original)
+    _require(completion is None and all(call.phase == "completed" for call in budget.calls),
+        "Paused subagent has unresolved model attempts or an existing graph completion")
+    prefix = paused.checkpoint_event_prefix
+    _require(prefix.schema_version in {2, 3},
+        "Paused subagent checkpoint has no original model budget")
+    prefix_budget = read_model_budget_material(binding, prefix.root_model_budget_material)
+    prefix_calls = {call.intent.attempt_id: call for call in prefix_budget.calls}
+    current_calls = {call.intent.attempt_id: call for call in budget.calls}
+    _require(prefix_budget.policy == budget.policy
+        and len(prefix_calls) == len(prefix_budget.calls)
+        and len(current_calls) == len(budget.calls)
+        and all(current_calls.get(key) == value for key, value in prefix_calls.items()),
+        "Paused subagent checkpoint model settlement differs from its original ledger")
+    for key, call in current_calls.items():
+        if key in prefix_calls:
+            continue
+        namespace = call.intent.checkpoint_namespace or ""
+        _require("|model:" in namespace,
+            "Paused subagent added model call has no exact child native position")
+        selected = require_settled_pending_subagent_model_call(
+            binding, source, paused.child_pending, budget,
+            model_task_id=namespace.rsplit("|model:", 1)[-1],
+            branch_name=paused.child_pending.subagent_type, checkpoint_namespace=namespace)
+        _require(selected == call,
+            "Paused subagent added model call differs from its native position")
+    _require(all(job.status.value in SETTLED_TOOL_STATUSES and job.completed_at is not None for job in jobs),
+        "Paused subagent still has an unsettled tool effect")
+    outputs, artifacts_hash, objects_hash = read_projected_job_outputs(
+        cur, tasks._settings, jobs, include_artifact_digest=True, verify_external_objects=True)
+    # Parent and dynamic child share one application ordinal sequence.
+    # Verify their union once, rather than independently demanding that
+    # each graph account for every ToolJob in the turn.
+    messages = [*native.snapshot.values.get("messages", []),
+        *paused.child_pending.snapshot.values.get("messages", [])]
+    materials = read_unapproved_tool_materials(original, binding, messages, jobs,
+        event_log=paused.event_log, projected_outputs=outputs, applied_materials=applied)
+    after = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True,
+        allow_recovery_predecessor=allow_recovery_predecessor)
+    _require(after == current,
+        "Paused subagent domain originals changed while verifying external effects")
+    _require(read_paused_subagent_pending_original(
+        cur, tasks, source, native, child_pending, original) == paused,
+        "Paused subagent native or event originals changed while verifying external effects")
+    domain = {
+        "graph_input_sha256": original.asset_sha256,
+        "stage_source_sha256": stage_hash,
+        "model_calls_sha256": model_hash,
+        "model_budget": budget.model_dump(mode="json"),
+        "tool_jobs_sha256": tool_hash,
+        "tool_jobs": [job.model_dump(mode="json") for job in jobs],
+        "tool_materials": [item.model_dump(mode="json") for item in materials],
+        "projected_outputs": deepcopy(outputs),
+        "tool_artifacts_sha256": artifacts_hash,
+        "tool_external_objects_sha256": objects_hash,
+    }
+    checked = replace(paused, domain_originals=deepcopy(domain))
+    logger.info("framework_paused_subagent_domain_originals_read", extra={
+        "binding_id": binding.binding_id, "task_id": task_id, "model_call_count": len(budget.calls),
+        "tool_job_count": len(jobs), "tool_material_count": len(materials)})
+    return replace(checked, original_sha256=_paused_subagent_original_sha256(checked))
 
 
 async def _collect_pending_native(original, source, binding, native_reader):

@@ -115,13 +115,17 @@ class ArtifactStorageService:
         await asyncio.to_thread(self._delete_object, bucket, object_name)
 
     async def read_object_uri(self, uri: str) -> dict[str, Any]:
+        return await asyncio.to_thread(self.read_object_uri_sync, uri)
+
+    def read_object_uri_sync(self, uri: str) -> dict[str, Any]:
+        """Read the same object from an existing synchronous transaction."""
         if not self.enabled:
             raise RuntimeError("Artifact storage backend is not enabled.")
         if not uri.startswith("rustfs://"):
             raise ValueError(f"Unsupported artifact URI: {uri}")
 
         bucket, object_name = self._parse_rustfs_uri(uri)
-        return await asyncio.to_thread(self._read_object, uri, bucket, object_name)
+        return self._read_object(uri, bucket, object_name)
 
     async def read_object_uri_if_exists(self, uri: str) -> dict[str, Any] | None:
         """Read an operator target; only S3's confirmed NoSuchKey means absent."""

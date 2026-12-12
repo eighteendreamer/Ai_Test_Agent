@@ -134,9 +134,18 @@ class FrameworkModelEvidence:
     async def read(self, reference: FrameworkModelObject):
         return json.loads(await self._read_bytes(reference))
 
+    def read_sync(self, reference: FrameworkModelObject):
+        reference = FrameworkModelObject.model_validate(reference.model_dump())
+        loaded = self._objects.read_object_uri_sync(reference.storage_uri)
+        return json.loads(self._verified_bytes(reference, loaded))
+
     async def _read_bytes(self, reference: FrameworkModelObject):
         reference = FrameworkModelObject.model_validate(reference.model_dump())
         loaded = await self._objects.read_object_uri(reference.storage_uri)
+        return self._verified_bytes(reference, loaded)
+
+    @staticmethod
+    def _verified_bytes(reference, loaded):
         content = loaded["content"]
         if len(content) != reference.size_bytes or hashlib.sha256(content).hexdigest() != reference.sha256:
             raise ValueError("Model evidence object digest or size does not match its reference")
@@ -164,6 +173,9 @@ class FrameworkModelEvidence:
     async def read_response(self, binding, intent, reference: FrameworkModelObject):
         payload = await self.read(reference)
         return self._validate_response(binding, intent, payload)
+
+    def read_response_sync(self, binding, intent, reference: FrameworkModelObject):
+        return self._validate_response(binding, intent, self.read_sync(reference))
 
     @staticmethod
     def _validate_response(binding, intent, payload):

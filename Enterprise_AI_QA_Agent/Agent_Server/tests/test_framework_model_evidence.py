@@ -232,12 +232,17 @@ async def test_response_codec_preserves_native_blocks_and_rejects_tampered_asset
     asset = await evidence.store_response(owner, selected, ModelResponse(result=[message]),
         response_kind="langchain_messages")
     saved = await evidence.read_response(binding, selected, asset)
+    assert evidence.read_response_sync(binding, selected, asset) == saved
     assert messages_from_dict(saved["data"]["messages"]) == [message]
     assert b"fixture-lease" not in (await objects.read_object_uri(asset.storage_uri))["content"]
     with pytest.raises(ValueError, match="identity"):
         await evidence.read_response(binding, selected.model_copy(update={"attempt_id": "other"}), asset)
+    with pytest.raises(ValueError, match="identity"):
+        evidence.read_response_sync(binding, selected.model_copy(update={"attempt_id": "other"}), asset)
     key = next(iter(client.objects))
     original, content_type = client.objects[key]
     client.objects[key] = (original.replace(b"native-id", b"tamper-id"), content_type)
     with pytest.raises(ValueError, match="digest"):
         await evidence.read(asset)
+    with pytest.raises(ValueError, match="digest"):
+        evidence.read_sync(asset)

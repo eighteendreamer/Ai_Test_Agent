@@ -217,6 +217,18 @@ def _native_subagent_position(agent, root_pending):
 
 def read_native_subagent_pending_original(cur, settings, source, root_proof, expected, preparation):
     """Recheck the dynamic child head with the same frozen schema and transaction."""
+    current = collect_native_subagent_pending_in_transaction(cur, settings, source, root_proof, preparation)
+    if current != expected:
+        logger.warning("framework_native_subagent_pending_original_rejected", extra={
+            "binding_id": source.binding.binding_id, "task_id": source.task_id,
+            "error_type": "child_position_changed"})
+        raise FrameworkMessageStageRecoveryRequired(
+            "Original native child head, tasks or writes changed before recheck")
+    return current
+
+
+def collect_native_subagent_pending_in_transaction(cur, settings, source, root_proof, preparation):
+    """Derive the child from the verified current root without an in-memory child hint."""
     from src.application.runtime.framework_native_schema import native_source_graph
 
     try:
@@ -242,8 +254,6 @@ def read_native_subagent_pending_original(cur, settings, source, root_proof, exp
             child_tuple = reader.get_tuple(child_snapshot.config)
             current = _native_subagent_pending_material(
                 root_read, reader, namespace, subagent_type, child_snapshot, child_tuple)
-            _require(current == expected,
-                "Original native child head, tasks or writes changed before recheck")
     except (FrameworkMessageStageRecoveryRequired, ValueError) as exc:
         logger.warning("framework_native_subagent_pending_original_rejected", extra={
             "binding_id": source.binding.binding_id, "task_id": source.task_id,
@@ -254,8 +264,8 @@ def read_native_subagent_pending_original(cur, settings, source, root_proof, exp
         raise
     logger.info("framework_native_subagent_pending_original_read", extra={
         "binding_id": source.binding.binding_id, "task_id": source.task_id,
-        "root_checkpoint_id": proof.checkpoint_id, "child_checkpoint_id": expected.checkpoint_id,
-        "checkpoint_namespace": expected.checkpoint_namespace})
+        "root_checkpoint_id": proof.checkpoint_id, "child_checkpoint_id": current.checkpoint_id,
+        "checkpoint_namespace": current.checkpoint_namespace})
     return current
 
 

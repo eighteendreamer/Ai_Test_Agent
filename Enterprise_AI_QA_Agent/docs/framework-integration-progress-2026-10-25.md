@@ -41885,3 +41885,19 @@ TDD：新增主 reader 组合测试先得到 **5 failed**，包括缺失返回�
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.2/§10.1/§11 | §1177 | framework_message_pending_reader、paused_subagent_domain/live | 多轮红测转绿，实服286通过，独立契约758通过96跳过 | 同事务重读、已结束子图、准入/领取、强杀无重放及其余全系统门 | 同节代码提交，见 git log |
+
+## 1178. v4 C §6.2／§8.1／§10.1／§11：暂停原件在调用方事务中重建（2026-12-12）
+
+§1177 提交 `37cd29270`。真实双轮 child 样本异步读取成功，但将根证明以 JSON 传入 `read_pending_message_in_transaction` 时 **1 failed／19.17s**，`Ordinary pending checkpoint model settlement differs from its original ledger`（`c1178-transaction-red.xml`）。旧事务入口只有普通模型／工具分支，把 child 发生前的根预算前缀当成了所有调用的终态。另补模型对象读者契约，原实现没有 `read_response_sync`（`c1178-codec-red.xml`）。
+
+复用 `native_pending.read_native_subagent_pending_original` 的冻结 schema 和 current head 读取，抽出同游标动态 child 采集；沿用 `ArtifactStorageService` 的同步事务读取和 close_sync 边界，模型对象同步、异步端口共用大小、哈希、响应身份与 SDK 解码规则。主异步入口与事务入口共用 `_assemble_paused_subagent_originals`，在调用方 cursor 上核对预算前缀、精确子调用、外部对象、原生写入、事件回执与领域材料，不借用第二个数据库连接或嵌套事件循环。普通工具预算相等契约保留。此处事务是 PG 读取边界，RustFS 无跨库原子提交能力。SDK 内存路由测试移除已消失的异步分支替身，领域单测直接调用抽出的领域函数。
+
+首轮定向五模块 **54 passed／77.98s**（`c1178-transaction-green.xml`）。随后在最后一次真实 response 读回后，通过同一 PG 事务修改本 fixture 首轮 messages 写入，旧顺序 **1 failed／31.18s，DID NOT RAISE FrameworkMessageStageRecoveryRequired**（`c1178-last-io-red.xml`）。此前在读对象前已加载 history。改为对象 I/O 结束后再解析完整父链，返回前复查原始账本、原生 head 与 callbacks。该负例用同事务可见写入和 rollback 验证时序，不代表独立并发进程验收。原件缺失／损坏、已提交写入漂移均在异步和事务两个入口验证，恢复后检查完整读值一致。
+
+Agent_Server 独立契约 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_message_pending_recovery.py tests/test_framework_paused_subagent_domain.py tests/test_framework_model_evidence.py tests/test_agent_v2_worker_contract.py tests/test_artifact_storage_service.py tests/test_framework_message_pending_reader.py tests/test_framework_native_position_sdk.py tests/test_framework_event_completion.py tests/test_framework_message_summary_recovery_contract.py -q -rs --tb=short --junitxml=.codex-logs/c1178-contract.xml` **780 passed、170 skipped／21.95s**（128 PG/Redis、42 RustFS），SHA256 `599826DDFDC955F35218873BD7165BC84D311D83DF8D5225060C7C66DEE391B7`。限定 compileall、diff --check 通过，独立 lint／类型检查未运行。
+
+最终实服回归 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_paused_subagent_live.py tests/test_framework_paused_subagent_domain.py tests/test_framework_native_position_sdk.py tests/test_framework_model_evidence.py tests/test_artifact_storage_service.py tests/test_framework_message_pending_reader.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --basetemp=.codex-logs/c1178-final-tmp --junitxml=.codex-logs/c1178-final.xml`，**275 passed／186.53s，0 skipped、0 deselected**。SHA256 `D052470E4FD17CFD8CF8D357BB83580631FA632A51E8651E5899E4615F6D80FC`。含 P0 原审批独立进程强杀，日志保存强杀时 relay 的 ConnectionResetError，JUnit errors/failures 均为 0。PG19、Redis DB12、RustFS 复用 bigdata-major，模型及暂停工具为本机 fixture，本节四次自建 PG 测试目录已逐一核对停库后清理，共享 main:5432 online。未拉镜像或调用真实供应商。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2/§8.1/§10.1/§11、P0 §8.3 | §1178 | native_pending、framework_message_pending_reader、artifact_storage_service、framework_model_evidence 及四个对应测试 | 事务重读、最后一次 I/O 漂移红绿，实服275通过，契约780通过170跳过 | 其他已完成子图原件，Stage61 写者和领取仍关闭，子图冷恢复、强杀不重放及其余全系统门未验收 | 同节代码提交，见 git log |
