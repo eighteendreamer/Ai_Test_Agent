@@ -24,6 +24,7 @@ from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.framework_transcript import uses_turn_context_assembly
 from src.schemas.framework_summary import require_summary_coverage_version
 from src.schemas.framework_transcript import SUMMARY_CONTEXT_RUNTIME_VERSION
+from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, FrameworkNativePause
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,8 @@ class DeepAgentRuntimeRequest:
     resume_approval_checkpoint: dict[str, Any] | None = None
     structured_output_version: int | None = None
     summary_coverage_version: int | None = None
+    subagent_pause_input: FrameworkPreparedGraphInputAsset | None = None
+    resume_subagent_pause: FrameworkNativePause | None = None
 
 
 ModelResolver = Callable[[str], Awaitable[Any]]
@@ -222,6 +225,20 @@ class DeepAgentRuntimeAdapter:
         root_model_budget = None
         summary_values = None
         output_options = _structured_output_options(request.structured_output_version)
+        subagent_graph = None
+        if request.subagent_pause_input is not None:
+            from src.schemas.framework_graph_input import FRAMEWORK_SUBAGENT_PAUSE_KEY, parse_graph_input_asset
+
+            original = parse_graph_input_asset(request.subagent_pause_input)
+            if (execution_owner is None or self._agent_factory is not None or request.pause_probe is None
+                or FRAMEWORK_SUBAGENT_PAUSE_KEY not in original.feature_flags
+                or original.runtime_preparation.identity.binding != execution_owner.binding
+                or original.model_key != request.model_key or original.context != request.context
+                or any(getattr(request, key) != value for key, value in original.harness_settings.adapter_options().items())):
+                raise DeepAgentRuntimeError("Framework subagent pause requires its original bound harness.")
+            subagent_graph = self.native_schema(original, source=checkpointer.runtime_source, saver=checkpointer)
+        elif request.resume_subagent_pause is not None:
+            raise DeepAgentRuntimeError("Framework subagent pause resume requires its original graph input.")
         try:
             model = await self._model_resolver(request.model_key)
             cleanup = None
@@ -269,6 +286,8 @@ class DeepAgentRuntimeAdapter:
             if request.pause_probe is not None:
                 from src.application.deep_agents.native_pause import FrameworkPauseMiddleware
 
+                if subagent_graph is not None:
+                    _configure_subagent_pause(harness_kwargs, turn_id=request.turn_id, pause_probe=request.pause_probe)
                 harness_kwargs = {
                     **harness_kwargs,
                     "middleware": [*list(harness_kwargs.get("middleware") or []),
@@ -319,6 +338,7 @@ class DeepAgentRuntimeAdapter:
                     model_call_policy=self._model_call_policy, execution_deadline=execution_deadline,
                     approval_checkpoint_pause_enabled=request.context.get("framework_approval_checkpoint_pause_version") == 1,
                     pause_probe=request.pause_probe, resume_approval_checkpoint=request.resume_approval_checkpoint,
+                    subagent_pause_graph=subagent_graph, resume_subagent_pause=request.resume_subagent_pause,
                     invoke_with_events=(lambda options: _invoke_with_subagent_events(agent, invoke_input, invoke_config,
                         on_event=request.on_subagent_event, on_model_chunk=request.on_model_chunk,
                         persistence_options=options))
@@ -355,7 +375,7 @@ class DeepAgentRuntimeAdapter:
             summary_values=summary_values,
             native_pause=outcome.native_pause,
         )
-        if request.summary_coverage_version is not None and not projected.interrupts:
+        if request.summary_coverage_version is not None and not projected.interrupts and outcome.native_pause is None:
             coverage = projected.metadata["native_summary_coverage"]
             logger.info("framework_native_summary_coverage_captured", extra={
                 "binding_id": execution_owner.binding.binding_id,

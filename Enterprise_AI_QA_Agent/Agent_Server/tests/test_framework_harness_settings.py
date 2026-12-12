@@ -103,12 +103,12 @@ async def test_approval_cannot_downgrade_original_pause_topology(prepared_approv
     assert h.adapter_requests == h.effects == []
 
 
-def original_asset(*, cognitive=False):
+def original_asset(*, cognitive=False, binding=None):
     settings = FrameworkHarnessSettings(pilot_stage="DA-E4", read_only_filesystem_enabled=cognitive,
         read_only_max_file_size_mb=7, read_only_max_output_chars=9000, cognitive_planning_enabled=cognitive,
         cognitive_subagents_enabled=cognitive, max_subagent_calls_per_turn=2,
         subagent_model_call_limit=4, subagent_tool_call_limit=8)
-    raw = prepared_graph_input(make_binding("session", "turn"), "trace").model_dump(mode="json")
+    raw = prepared_graph_input(binding or make_binding("session", "turn"), "trace").model_dump(mode="json")
     raw["context"][HARNESS_SETTINGS_KEY] = settings.model_dump()
     raw["runtime_preparation"]["initial_state"]["context_bundle"][HARNESS_SETTINGS_KEY] = settings.model_dump()
     raw["feature_flags"].update(harness_settings_version=1, read_only_filesystem=cognitive,

@@ -104,7 +104,66 @@ def approval_checkpoint_pause(snapshot, native_interrupts, *, turn_id: str, reas
     }).model_dump(mode="json")
 
 
-async def collect_native_pause_interrupt(agent, checkpointer, invoke_config, *, values, turn_id: str):
+def _subagent_pause(binding, root, child):
+    """Seal the native position only. A user resume still needs its owned command."""
+    from src.application.deep_agents.native_pending import validate_native_subagent_position
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from src.schemas.framework_approval import approval_value_hash
+    from src.schemas.framework_graph_input import FrameworkNativePause
+
+    parent, _ = validate_native_subagent_position(binding, root, child)
+    if len(child.snapshot.tasks) != 1 or len(parent.interrupts) != 1:
+        raise FrameworkMessageStageRecoveryRequired("Framework subagent pause needs one isolated child task")
+    task, = child.snapshot.tasks
+    signal, = parent.interrupts
+    value = signal.value
+    if (not _is_framework_pause(value, binding.turn_id)
+        or set(value) != {"protocol", "schema_version", "turn_id", "boundary", "reason"}
+        or task.error is not None or task.name != "framework_pause." + value["boundary"]
+        or child.snapshot.next != (task.name,)):
+        raise FrameworkMessageStageRecoveryRequired("Framework subagent pause has no exact native model boundary")
+    digest = approval_value_hash({"root": root.proof.model_dump(mode="json"),
+        "child_checkpoint": child.checkpoint_sha256, "child_snapshot": child.snapshot_sha256,
+        "child_writes": child.pending_writes_sha256})
+    return FrameworkNativePause.model_validate({
+        **value, "schema_version": 3, "interrupt_id": signal.id, "checkpoint_id": root.proof.checkpoint_id,
+        "task_id": parent.id, "task_name": parent.name, "task_path": list(parent.path),
+        "resume_value": {"type": FRAMEWORK_PAUSE_RESUME_TYPE, "turn_id": binding.turn_id},
+        "subagent": {"checkpoint_namespace": child.checkpoint_namespace, "checkpoint_id": child.checkpoint_id,
+            "subagent_type": child.subagent_type, "task_id": task.id, "task_name": task.name,
+            "task_path": list(task.path), "originals_sha256": digest}})
+
+
+async def _read_subagent_pause(graph, saver, config, *, events=None):
+    from src.application.deep_agents.native_pending import (
+        collect_native_pending, collect_native_subagent_pending, validate_native_subagent_callback_position,
+    )
+
+    binding = saver.runtime_source.binding
+    root = await collect_native_pending(graph, saver, config)
+    child = await collect_native_subagent_pending(graph, saver, config, root)
+    if events is not None:
+        validate_native_subagent_callback_position(binding, root, child, events[-2:])
+    return _subagent_pause(binding, root, child)
+
+
+async def require_subagent_resume(graph, saver, config, snapshot, invoke_input, expected, binding):
+    from langgraph.types import Command
+    from src.application.deep_agents.result_projection import DeepAgentRuntimeError
+
+    pending = any(task.name == "tools" and _is_framework_pause(item.value, binding.turn_id)
+        for task in snapshot.tasks for item in task.interrupts)
+    if not pending and expected is None:
+        return
+    if (not pending or graph is None or expected is None or expected.schema_version != 3
+        or not isinstance(invoke_input, Command) or invoke_input.resume != {expected.interrupt_id: expected.resume_value}
+        or await _read_subagent_pause(graph, saver, config) != expected):
+        logger.warning("framework_subagent_pause_resume_rejected", extra={"binding_id": binding.binding_id})
+        raise DeepAgentRuntimeError("Framework subagent pause differs from the current child or resume command.")
+
+
+async def collect_native_pause_interrupt(agent, checkpointer, invoke_config, *, values, turn_id: str,
+                                         subagent_graph=None, events=()):
     """Require a returned pause signal to match one durable native checkpoint task."""
     from src.application.deep_agents.result_projection import DeepAgentRuntimeError
 
@@ -127,8 +186,7 @@ async def collect_native_pause_interrupt(agent, checkpointer, invoke_config, *, 
                     pending.append((task, item))
             if task.state is not None and hasattr(task.state, "tasks"):
                 stack.append(task.state)
-    durable = [(task, item) for task, item in pending
-        if item.id == interrupt.id and item.value == interrupt.value]
+    durable = [(task, item) for task, item in pending if item == interrupt]
     if len(pending) != 1 or len(durable) != 1:
         raise DeepAgentRuntimeError("Framework pause is not backed by one matching native checkpoint task.")
     task, item = durable[0]
@@ -136,6 +194,18 @@ async def collect_native_pause_interrupt(agent, checkpointer, invoke_config, *, 
     checkpoint_id = str(configurable.get("checkpoint_id") or "")
     if not checkpoint_id or not snapshot.next:
         raise DeepAgentRuntimeError("Framework pause checkpoint has no resumable native graph position.")
+    if task.name == "tools":
+        if subagent_graph is None:
+            raise DeepAgentRuntimeError("Framework subagent pause requires its frozen child topology.")
+        pause = await _read_subagent_pause(subagent_graph, checkpointer, invoke_config, events=events)
+        if (pause.checkpoint_id != checkpoint_id or pause.task_id != task.id or pause.interrupt_id != item.id
+            or pause.boundary != item.value["boundary"] or pause.reason != item.value["reason"]
+            or snapshot.values.get("messages") != values.get("messages")):
+            raise DeepAgentRuntimeError("Framework subagent pause changed during native inspection.")
+        logger.info("framework_subagent_pause_captured", extra={"turn_id": turn_id,
+            "checkpoint_id": checkpoint_id, "child_checkpoint_id": pause.subagent.checkpoint_id,
+            "interrupt_id": pause.interrupt_id, "boundary": pause.boundary})
+        return pause.model_dump(mode="json")
     value = dict(item.value)
     pause = {
         "schema_version": FRAMEWORK_PAUSE_VERSION,
@@ -176,30 +246,32 @@ def require_native_pause_original(cur, settings, source, preparation, pause, fra
     approval batch is inspected with the existing identity kernel; no Command,
     interrupt consumption or alternate state reducer is introduced here.
     """
-    from psycopg import sql
-    from psycopg.rows import dict_row
-    from src.application.deep_agents.checkpoint_provider import checkpoint_serializer
-    from src.application.deep_agents.fenced_postgres_saver import BoundPostgresReader
     from src.application.deep_agents.framework_transcript import serialize_messages
     from src.application.deep_agents.native_interrupts import collect_pending_tool_interrupts_from_snapshot
-    from src.application.runtime.framework_native_schema import native_graph_schema
+    from src.application.runtime.framework_native_schema import native_source_graph
+    from src.application.deep_agents.native_pending import (
+        read_native_pending_head, collect_native_subagent_pending_in_transaction,
+    )
     from src.runtime.framework_approval_journal import FrameworkApprovalJournal
     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
     binding = source.binding
-    with cur.postgres_driver_connection() as connection, connection.cursor(row_factory=dict_row) as native_cur:
-        native_cur.execute("SELECT current_setting('search_path') AS path")
-        path = native_cur.fetchone()["path"]
-        native_cur.execute("SELECT set_config('search_path', %s, true)",
-            (sql.Identifier(settings.deep_agents.checkpoint_schema).as_string(connection),))
-        reader = BoundPostgresReader(connection, source=source, serde=checkpoint_serializer())
-        config = {"configurable": {"thread_id": binding.thread_id}}
-        graph = native_graph_schema(preparation, source=source, saver=reader)
-        snapshot = graph.get_state(config, subgraphs=True)
-        native_cur.execute("SELECT set_config('search_path', %s, true)", (path,))
+    config = {"configurable": {"thread_id": binding.thread_id}}
+    with native_source_graph(cur, settings, source, preparation) as (graph, reader):
+        if pause.schema_version == 3:
+            root = read_native_pending_head(graph, reader, config)
+            snapshot = root.snapshot
+        else:
+            snapshot = graph.get_state(config, subgraphs=True)
     if (snapshot.config is None or snapshot.config["configurable"].get("checkpoint_id") != pause.checkpoint_id
         or not snapshot.next or serialize_messages(snapshot.values.get("messages")) != framework_messages):
         raise FrameworkMessageStageRecoveryRequired("Paused result differs from its original native checkpoint or messages")
+    if pause.schema_version == 3:
+        child = collect_native_subagent_pending_in_transaction(cur, settings, source, root.proof, preparation)
+        if (not pause.matches_subagent_topology(preparation, preparation.required_message_stage_version)
+            or _subagent_pause(binding, root, child) != pause):
+            raise FrameworkMessageStageRecoveryRequired("Original subagent pause differs from the frozen child position")
+        return []
     stack, native_tasks = [snapshot], []
     while stack:
         for task in stack.pop().tasks:

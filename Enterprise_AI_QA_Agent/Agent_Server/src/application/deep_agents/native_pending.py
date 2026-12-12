@@ -119,14 +119,9 @@ async def collect_native_subagent_pending(agent, saver, root_config, root_pendin
     return read
 
 
-def validate_native_subagent_callback_position(binding, root_pending, child_pending, callback_events):
-    """Compare a paused callback pair to the exact native root/child task.
-
-    This does not authenticate event persistence. The caller must supply the
-    exact event rows after validating their durable ACK source.
-    """
+def validate_native_subagent_position(binding, root_pending, child_pending):
+    """Require one task delegation and identical native parent and child interrupts."""
     from langchain_core.messages import AIMessage
-    from langgraph.pregel._algo import task_path_str
 
     root = root_pending.snapshot
     _require(root_pending.proof.binding_fingerprint == binding.fingerprint
@@ -158,6 +153,14 @@ def validate_native_subagent_callback_position(binding, root_pending, child_pend
         and len({item.id for item in child_interrupts}) == len(child_interrupts)
         and tuple(task.interrupts) == child_interrupts,
         "Paused subagent callback has no matching root and child native interrupt")
+    return task, call
+
+
+def validate_native_subagent_callback_position(binding, root_pending, child_pending, callback_events):
+    """Compare callbacks to native positions; durable ACKs are checked separately."""
+    from langgraph.pregel._algo import task_path_str
+
+    task, call = validate_native_subagent_position(binding, root_pending, child_pending)
     _require(isinstance(callback_events, (list, tuple)) and len(callback_events) == 2,
         "Paused subagent callback lifecycle is incomplete")
     started, paused = callback_events
@@ -171,7 +174,7 @@ def validate_native_subagent_callback_position(binding, root_pending, child_pend
             for key in ("name", "parent_run_id", "tool_call_id", "checkpoint_namespace", "task_path"))
         and started.get("name") == child_pending.subagent_type
         and started.get("tool_call_id") == call["id"]
-        and started.get("checkpoint_namespace") == expected_namespace
+        and started.get("checkpoint_namespace") == child_pending.checkpoint_namespace
         and started.get("task_path") == task_path_str(tuple(task.path)),
         "Paused subagent callback differs from its exact native task position")
     return tuple(deepcopy(callback_events))
@@ -430,6 +433,12 @@ async def collect_native_pending(agent, saver, config) -> NativePendingRead:
     return read
 
 
+def read_native_pending_head(graph, reader, config):
+    """Read the current root on a borrowed native_source_graph connection."""
+    snapshot = graph.get_state(_pending_config(reader, config), subgraphs=True)
+    return _pending_read(graph, reader, config, snapshot, reader.get_tuple(snapshot.config))
+
+
 def read_native_pending_original(cur, settings, source, proof, preparation):
     """Re-read the exact current head on the caller's existing transaction.
 
@@ -448,9 +457,7 @@ def read_native_pending_original(cur, settings, source, proof, preparation):
             "Original native pending proof differs from its bound source")
         config = {"configurable": {"thread_id": source.binding.thread_id, "checkpoint_id": proof.checkpoint_id}}
         with native_source_graph(cur, settings, source, preparation) as (graph, reader):
-            snapshot = graph.get_state(_pending_config(reader, config), subgraphs=True)
-            original = reader.get_tuple(snapshot.config)
-            read = _pending_read(graph, reader, config, snapshot, original)
+            read = read_native_pending_head(graph, reader, config)
             _require(read.proof == proof, "Original native pending head, tasks or writes changed before admission")
     except (FrameworkMessageStageRecoveryRequired, ValueError) as exc:
         logger.warning("framework_native_pending_original_rejected", extra={"binding_id": source.binding.binding_id,

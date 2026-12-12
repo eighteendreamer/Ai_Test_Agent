@@ -1869,10 +1869,14 @@ async def test_bound_pause_probe_projects_a_frozen_native_pause_snapshot():
         snapshot_id="pause-snapshot", snapshot_version=1, snapshot_created_at=datetime.now(UTC))
     with framework_owner_scope(owner):
         result = await runtime.execute_turn(session,
-            _runtime_request(session.id, turn_id).model_copy(update={"runtime_binding": binding}),
+            _runtime_request(session.id, turn_id).model_copy(update={"runtime_binding": binding,
+                "context": {"framework_subagent_pause_version": 1}}),
             on_graph_input=capture_graph_input, projection_identity=projection_identity)
 
     assert probe_calls == ["read"]
+    for material in (graph_inputs[0]["feature_flags"], graph_inputs[0]["context"],
+                     graph_inputs[0]["runtime_preparation"]["initial_state"]["context_bundle"]):
+        assert "framework_subagent_pause_version" not in material
     assert graph_inputs[0]["feature_flags"]["framework_pause_version"] == 1
     assert graph_inputs[0]["runtime_preparation"]["initial_state"]["context_bundle"]["framework_pause_version"] == 1
     assert result.snapshot.stage == "paused"

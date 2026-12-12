@@ -78,6 +78,13 @@ def project_deep_agent_result(
             or interrupts[0]["id"] != native_pause.get("interrupt_id")
             or interrupts[0]["value"].get("protocol") != native_pause.get("protocol")):
             raise DeepAgentRuntimeError("Framework pause projection differs from its native interrupt.")
+        if native_pause.get("schema_version") == 3:
+            from src.schemas.framework_graph_input import FrameworkNativePause
+
+            pause = FrameworkNativePause.model_validate(native_pause)
+            if native_interrupts or interrupts[0]["value"] != {"protocol": pause.protocol, "schema_version": 1,
+                "turn_id": pause.turn_id, "boundary": pause.boundary, "reason": pause.reason}:
+                raise DeepAgentRuntimeError("Framework subagent pause differs from its native interrupt.")
         interrupts = []
     if (interrupts or native_pause is not None) and native_terminal is not None:
         raise DeepAgentRuntimeError("An interrupted result cannot also carry native terminal evidence.")

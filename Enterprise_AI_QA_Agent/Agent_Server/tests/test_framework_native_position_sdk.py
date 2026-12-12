@@ -621,6 +621,124 @@ async def test_child_safe_pause_reopens_fenced_postgres_before_resume(checkpoint
         await _exercise_child_safe_pause(h.binding, boundary, open_saver)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["before_model", "after_model"])
+async def test_adapter_captures_and_rechecks_the_dynamic_child_before_resume(tmp_path, boundary):
+    from contextlib import nullcontext
+    from tests.test_runtime_binding_persistence import make_binding
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    binding = make_binding("audit-session", "audit-turn")
+    saver = ObservedMemorySaver()
+    saver.runtime_source = RuntimeCheckpointSource(binding=binding, task_id="source", owner_epoch=1,
+        attempt_id="attempt", worker_id="worker")
+    saver.runtime_owner = SimpleNamespace(binding=binding)
+    await _exercise_adapter_pause(tmp_path, boundary, binding, lambda: nullcontext(saver))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["before_model", "after_model"])
+async def test_adapter_reopens_postgres_and_rechecks_the_dynamic_child(checkpoint_harness, tmp_path, boundary):
+    from contextlib import asynccontextmanager
+    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+    from tests.test_framework_checkpoint_fencing import start
+
+    h = checkpoint_harness
+    await start(h)
+    await h.tasks.renew_framework_execution(h.owner, 120)
+    owner = h.owner.runtime_owner
+
+    @asynccontextmanager
+    async def open_saver():
+        provider = DeepAgentCheckpointProvider(h.settings)
+        try:
+            async with provider.open(owner=owner) as saver:
+                yield saver
+        finally:
+            await provider.close()
+
+    def verify_transaction(original, pause, messages):
+        from src.application.deep_agents.native_pause import require_native_pause_original
+        from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+        from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+        source = RuntimeCheckpointSource.model_validate(owner.model_dump(exclude={"owner_token"}))
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            assert require_native_pause_original(cur, h.settings, source, original, pause, messages) == []
+            changed = pause.model_copy(update={"subagent": pause.subagent.model_copy(
+                update={"checkpoint_id": "foreign-child-head"})})
+            with pytest.raises(FrameworkMessageStageRecoveryRequired, match="subagent pause"):
+                require_native_pause_original(cur, h.settings, source, original, changed, messages)
+
+    with framework_owner_scope(owner):
+        await _exercise_adapter_pause(tmp_path, boundary, h.binding, open_saver, verify_transaction)
+
+
+async def _exercise_adapter_pause(tmp_path, boundary, binding, open_saver, verify_transaction=None):
+    from dataclasses import replace
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter, DeepAgentRuntimeError
+    from src.schemas.framework_graph_input import FrameworkNativePause, parse_graph_input_asset
+    from tests.test_deep_agent_runtime_adapter import subagent_audit_fixture
+    from tests.test_framework_harness_settings import original_asset, with_child_pause
+    from tests.test_framework_pause_adapter import PauseProbe
+
+    events = []
+    probe = PauseProbe()
+
+    async def on_event(event):
+        events.append(event)
+        if len(events) == 1 and boundary == "before_model":
+            probe.requested = True
+
+    async def on_model(number):
+        if number == 2 and boundary == "after_model":
+            probe.requested = True
+
+    adapter, request, calls = subagent_audit_fixture(tmp_path, on_event, before_model=on_model)
+    raw = original_asset(cognitive=True, binding=binding)
+    raw["context"].pop("skill_keys")
+    raw["context"].update(request.context)
+    raw.update(messages=request.messages, system_prompt=request.system_prompt)
+    original = parse_graph_input_asset(with_child_pause(raw))
+    request = replace(request, session_id=binding.session_id, turn_id=binding.turn_id,
+        checkpoint_namespace=binding.checkpoint_namespace, trace_id=original.trace_id, model_key=original.model_key,
+        context=original.context, pause_probe=probe, subagent_pause_input=original,
+        **original.harness_settings.adapter_options())
+
+    async def execute(**changes):
+        fresh = DeepAgentRuntimeAdapter(model_resolver=adapter._model_resolver, checkpointer_factory=open_saver)
+        return await fresh.execute(replace(request, **changes))
+
+    result = await execute()
+    assert [event["type"] for event in events] == ["started", "paused"]
+    assert len(calls) == (1 if boundary == "before_model" else 2)
+    pause = FrameworkNativePause.model_validate(result.metadata["native_pause"])
+    assert pause.schema_version == 3 and pause.boundary == boundary
+    assert pause.task_name == "tools" and pause.subagent.checkpoint_namespace == "tools:" + pause.task_id
+    assert pause.subagent.task_name == "framework_pause." + boundary
+    assert pause.subagent.checkpoint_id and pause.subagent.checkpoint_id != pause.checkpoint_id
+    assert not result.interrupts and not result.native_interrupts and not result.output_text
+    if verify_transaction is not None:
+        await asyncio.to_thread(verify_transaction, original, pause, result.framework_messages)
+    resume = {pause.interrupt_id: pause.resume_value}
+    probe.requested = False
+    for field in ("checkpoint_id", "task_id"):
+        changed = pause.model_dump(mode="json")
+        changed["subagent"][field] = "foreign"
+        with pytest.raises(DeepAgentRuntimeError, match="subagent pause"):
+            await execute(resume=resume, resume_subagent_pause=FrameworkNativePause.model_validate(changed))
+    with pytest.raises(DeepAgentRuntimeError, match="subagent pause"):
+        await execute(resume=resume)
+    with pytest.raises(DeepAgentRuntimeError, match="subagent pause"):
+        await execute(resume=resume, subagent_pause_input=None)
+    assert len(events) == 2 and len(calls) == (1 if boundary == "before_model" else 2)
+    resumed = await execute(resume=resume, resume_subagent_pause=pause)
+    assert resumed.output_text == "parent answer" and len(calls) == 3
+    assert [event["type"] for event in events] == ["started", "paused", "started", "completed"]
+    assert {item["checkpoint_namespace"] for item in events} == {pause.subagent.checkpoint_namespace}
+    assert [item["content"] for item in resumed.messages if item["role"] == "tool"] == ["child evidence"]
+
+
 async def _exercise_child_safe_pause(binding, boundary, open_saver):
     from dataclasses import replace
     from deepagents.middleware import SubAgentMiddleware

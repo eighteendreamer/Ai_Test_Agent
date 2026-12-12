@@ -34,11 +34,24 @@ FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY = "framework_approval_pause_version"
 FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY = "framework_approval_checkpoint_pause_version"
 
 
-class FrameworkNativePause(BaseModel):
-    """A native pause interrupt (v1) or an audited approval checkpoint hold (v2)."""
+class FrameworkSubagentPausePosition(BaseModel):
+    """Dynamic child head, tied to the parent task and its interrupt."""
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    schema_version: Literal[1, 2]
+    checkpoint_namespace: str = Field(min_length=1)
+    checkpoint_id: str = Field(min_length=1)
+    subagent_type: str = Field(min_length=1)
+    task_id: str = Field(min_length=1)
+    task_name: str = Field(min_length=1)
+    task_path: list[str] = Field(min_length=1)
+    originals_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class FrameworkNativePause(BaseModel):
+    """A root interrupt (v1), approval hold (v2) or dynamic child interrupt (v3)."""
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    schema_version: Literal[1, 2, 3]
     protocol: Literal["enterprise_ai_qa_agent.framework_pause.v1"]
     turn_id: str = Field(min_length=1)
     boundary: Literal["before_model", "after_model", "waiting_approval"]
@@ -49,6 +62,15 @@ class FrameworkNativePause(BaseModel):
     task_name: str = Field(min_length=1)
     task_path: list[str | int | bool]
     resume_value: dict[str, str]
+    subagent: FrameworkSubagentPausePosition | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def require_position_format(cls, value):
+        if isinstance(value, dict) and (type(value.get("schema_version")) is not int
+            or ("subagent" in value) != (value.get("schema_version") == 3)):
+            raise ValueError("Framework pause position differs from its selected version")
+        return value
 
     @model_validator(mode="after")
     def verify_resume_identity(self):
@@ -66,9 +88,18 @@ class FrameworkNativePause(BaseModel):
         valid_path = bool(self.task_path) and all(not isinstance(part, str) or bool(part) for part in self.task_path)
         if self.schema_version == 1:
             valid_path = valid_path and all(type(part) is str for part in self.task_path)
+        if self.schema_version == 3:
+            valid_path = (valid_path and self.task_name == "tools" and self.subagent is not None
+                and self.subagent.checkpoint_namespace == f"tools:{self.task_id}"
+                and self.subagent.task_name == f"framework_pause.{self.boundary}"
+                and all(self.subagent.task_path))
         if not valid_path or not valid_resume:
             raise ValueError("Framework native pause resume identity is invalid")
         return self
+
+    def matches_subagent_topology(self, prepared, stage_version):
+        return self.schema_version != 3 or (stage_version >= FRAMEWORK_SUBAGENT_PAUSE_STAGE_VERSION
+            and prepared.feature_flags.get(FRAMEWORK_SUBAGENT_PAUSE_KEY) == FRAMEWORK_SUBAGENT_PAUSE_VERSION)
 
 
 class FrameworkTerminalEventPreparation(BaseModel):

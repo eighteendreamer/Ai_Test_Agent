@@ -268,11 +268,12 @@ class FrameworkApprovalContinuation:
         else:
             receipt = self._journal.mark_sending_in_transaction(cur, approval_id)
         from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
-        from src.schemas.framework_graph_input import parse_graph_input_asset
+        from src.schemas.framework_graph_input import FRAMEWORK_SUBAGENT_PAUSE_KEY, parse_graph_input_asset
 
         cur.execute(f"SELECT record FROM {message_stage_table(self._settings)} WHERE binding_id=%s", (binding.binding_id,))
         row = cur.fetchone()
         harness_settings = None
+        subagent_pause_version = None
         if row is not None:
             stage = validate_message_stage(row["record"])
             raw = (stage.source_manifest or {}).get("graph_input_asset")
@@ -281,7 +282,9 @@ class FrameworkApprovalContinuation:
                 if (stage.binding_id != binding.binding_id or original.runtime_preparation.identity.binding != binding):
                     raise FrameworkApprovalRecoveryRequired("Harness settings have no original prepared binding")
                 harness_settings = original.harness_settings
-        return plan.model_copy(update={"receipt": receipt, "harness_settings": harness_settings})
+                subagent_pause_version = original.feature_flags.get(FRAMEWORK_SUBAGENT_PAUSE_KEY)
+        return plan.model_copy(update={"receipt": receipt, "harness_settings": harness_settings,
+            "subagent_pause_version": subagent_pause_version})
 
     def reconcile_delivery_in_transaction(self, cur, owner, plan, task):
         """Project an already verified consumed decision, never send it again.

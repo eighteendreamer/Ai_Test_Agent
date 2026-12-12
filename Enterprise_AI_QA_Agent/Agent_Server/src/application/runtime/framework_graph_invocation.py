@@ -54,7 +54,8 @@ class FrameworkGraphOutcome:
 async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config,
         checkpointer, execution_owner, model_call_policy, execution_deadline,
         invoke_with_events=None, approval_checkpoint_pause_enabled=False,
-        pause_probe=None, resume_approval_checkpoint=None) -> FrameworkGraphOutcome:
+        pause_probe=None, resume_approval_checkpoint=None,
+        subagent_pause_graph=None, resume_subagent_pause=None) -> FrameworkGraphOutcome:
     """Keep original sync durability, cancellation and strict native checks.
 
     ``invoke_with_events`` is the existing Deep Agents event transport, not a
@@ -64,6 +65,10 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
     if checkpointer is not None and execution_owner is not None:
         snapshot = await agent.aget_state(invoke_config, subgraphs=True)
         await _require_no_native_task_errors(snapshot, execution_owner, model_call_policy)
+        from src.application.deep_agents.native_pause import require_subagent_resume
+
+        await require_subagent_resume(subagent_pause_graph, checkpointer, invoke_config,
+            snapshot, invoke_input, resume_subagent_pause, execution_owner.binding)
     persistence_options = {"durability": "sync"} if checkpointer is not None else {}
     turn_id = str((invoke_config.get("configurable") or {}).get("thread_id") or "")
     audited_pending = None
@@ -97,7 +102,7 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
     from src.application.deep_agents.native_pause import collect_native_pause_interrupt
 
     native_pause = await collect_native_pause_interrupt(agent, checkpointer, invoke_config,
-        values=values, turn_id=turn_id)
+        values=values, turn_id=turn_id, subagent_graph=subagent_pause_graph, events=events)
     native_interrupts, terminal = [], None
     if native_pause is None and execution_owner is not None:
         from src.application.deep_agents.native_interrupts import collect_pending_tool_interrupts

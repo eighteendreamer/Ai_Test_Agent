@@ -186,7 +186,7 @@ class FrameworkPausedRuntimeResultAsset(_FrameworkApplicationResultAsset):
             or len(set(ids)) != len(ids) or len(set(approval_ids)) != len(approval_ids) or set(ids) != set(approval_ids)
             or any(approval_value_hash(state.get("pending_approvals")) != approval_value_hash(result.approvals)
                 for state in states)
-            or (pause.schema_version == 1 and ids) or (pause.schema_version == 2 and not ids)):
+            or (pause.schema_version != 2 and ids) or (pause.schema_version == 2 and not ids)):
             raise ValueError("Paused application material changed its undecided approval identities")
         messages = result.state.get("framework_messages")
         if (not isinstance(messages, list) or not messages or messages != result.snapshot.graph_state.get("framework_messages")

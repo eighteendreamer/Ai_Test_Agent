@@ -88,6 +88,7 @@ from src.schemas.framework_transcript import FrameworkTranscriptAsset
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.framework_graph_input import (
     FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkNativePause, FrameworkProjectionIdentity,
+    FRAMEWORK_SUBAGENT_PAUSE_KEY, FRAMEWORK_SUBAGENT_PAUSE_VERSION,
     FRAMEWORK_APPROVAL_PAUSE_VERSION, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY,
     FrameworkRuntimePreparation, RESULT_PROJECTION_VERSION_KEY,
     FrameworkTerminalEventPreparation, TERMINAL_EVENT_PREPARATION_KEY,
@@ -304,6 +305,7 @@ class RuntimeService:
             state["context_bundle"].pop(RESULT_PROJECTION_VERSION_KEY, None)
             state["context_bundle"].pop(TERMINAL_EVENT_PREPARATION_KEY, None)
             state["context_bundle"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
+            state["context_bundle"].pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
             state["context_bundle"].pop(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, None)
             state["context_bundle"].pop(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY, None)
             if projection_identity is not None:
@@ -499,7 +501,8 @@ class RuntimeService:
                 mismatch_fields.append("turn_id")
             if framework_graph_input.model_key != state.get("selected_model_key"):
                 mismatch_fields.append("model_key")
-            for key in (FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY):
+            for key in (FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_SUBAGENT_PAUSE_KEY,
+                        FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY):
                 if framework_graph_input.feature_flags.get(key) != state["context_bundle"].get(key):
                     mismatch_fields.append(key)
             if (request.runtime_binding is None or framework_graph_input.runtime_preparation.initial_state
@@ -592,6 +595,12 @@ class RuntimeService:
             raise FrameworkPauseRecoveryRequired("Framework pause resume tool topology differs from its frozen graph input")
         adapter_context = dict(state["context_bundle"] if request.runtime_binding is not None
             and request.runtime_binding.runtime_version in IDENTITY_CONTEXT_RUNTIME_VERSIONS else request.context)
+        adapter_context.pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
+        if continuation_plan is not None:
+            state["context_bundle"].pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
+            if continuation_plan.subagent_pause_version is not None:
+                state["context_bundle"][FRAMEWORK_SUBAGENT_PAUSE_KEY] = continuation_plan.subagent_pause_version
+                adapter_context[FRAMEWORK_SUBAGENT_PAUSE_KEY] = continuation_plan.subagent_pause_version
         if request.runtime_binding is None:
             adapter_context.pop("runtime_binding", None)
         pause_version = state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY)
@@ -649,6 +658,7 @@ class RuntimeService:
             completed_model_response=framework_completed_model_response,
             ready_model_call=framework_ready_model_call,
             resume_approval_checkpoint=state.pop("_deep_agent_resume_approval_checkpoint", None),
+            resume_subagent_pause=state.pop("_deep_agent_resume_subagent_pause", None),
             structured_output_version=state["context_bundle"].get("framework_structured_output_version"),
             summary_coverage_version=state["context_bundle"].get(SUMMARY_COVERAGE_VERSION_KEY),
         )
@@ -773,6 +783,8 @@ class RuntimeService:
                         **({"terminal_event_projection_version": 1}
                             if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"] else {}),
                         **({FRAMEWORK_PAUSE_VERSION_KEY: pause_version} if pause_version is not None else {}),
+                        **({FRAMEWORK_SUBAGENT_PAUSE_KEY: continuation_plan.subagent_pause_version}
+                            if continuation_plan is not None and continuation_plan.subagent_pause_version is not None else {}),
                         **({FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY: state["context_bundle"][FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY]}
                             if FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY in state["context_bundle"] else {}),
                         **({FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY: state["context_bundle"][FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY]}
@@ -783,6 +795,8 @@ class RuntimeService:
                 )
                 runtime_preparation = frozen_input.runtime_preparation if projection_identity is not None else None
                 await on_graph_input(frozen_input.model_dump(mode="json"))
+            if FRAMEWORK_SUBAGENT_PAUSE_KEY in frozen_input.feature_flags:
+                adapter_request = replace(adapter_request, subagent_pause_input=frozen_input)
             if frozen_input.feature_flags.get("terminal_event_projection_version") == 1:
                 from src.runtime.execution_context import current_graph_event_sink
                 from src.runtime.session_event_sink import SessionEventSink
@@ -965,7 +979,9 @@ class RuntimeService:
             or state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
             or pause is None or pause.turn_id != binding.turn_id
             or result.output_text
-            or (pause.schema_version == 1 and (result.interrupts or result.native_interrupts))
+            or (pause.schema_version != 2 and (result.interrupts or result.native_interrupts))
+            or (pause.schema_version == 3
+                and state["context_bundle"].get(FRAMEWORK_SUBAGENT_PAUSE_KEY) != FRAMEWORK_SUBAGENT_PAUSE_VERSION)
             or (pause.schema_version == 2 and (not result.interrupts or not result.native_interrupts
                 or state["context_bundle"].get(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY) != 1))
             or result.metadata.get("native_terminal") is not None):
@@ -989,7 +1005,7 @@ class RuntimeService:
         state["continue_loop"] = False
         state["pause_reason"] = reason
         state["resume_at"] = "native_checkpoint"
-        if pause["schema_version"] == 1:
+        if pause["schema_version"] != 2:
             state["pending_approvals"] = []
         state["runtime_messages"] = result.messages
         await append_graph_event_durable(state, "runtime.pause_applied", "deepagents",
@@ -1716,13 +1732,14 @@ class RuntimeService:
         pause_value = pending.get("native_pause")
         summary_pause = (state.get("model_response_summary") or {}).get("native_pause")
         try:
-            pause = FrameworkNativePause.model_validate(pause_value)
+            native_position = FrameworkNativePause.model_validate(pause_value)
         except ValidationError as exc:
             raise FrameworkPauseRecoveryRequired("Framework pause snapshot has an invalid native interrupt") from exc
-        pause = pause.model_dump(mode="json")
+        pause = native_position.model_dump(mode="json")
         if (owner is None or owner.binding != binding or owner.binding.session_id != session.id
             or projection_identity.binding != binding or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
             or prepared.runtime_preparation.identity.binding != binding
+            or not native_position.matches_subagent_topology(prepared, prepared.required_message_stage_version)
             or prepared.session_id != session.id or prepared.turn_id != binding.turn_id
             or snapshot.stage != "paused" or state.get("turn_id") != binding.turn_id
             or pending.get("turn_id") != binding.turn_id or pause_value != pause or pause != summary_pause
@@ -1744,6 +1761,8 @@ class RuntimeService:
             state["_deep_agent_resume_approval_checkpoint"] = pause
         else:
             state["_deep_agent_resume"] = {pause["interrupt_id"]: pause["resume_value"]}
+            if native_position.schema_version == 3:
+                state["_deep_agent_resume_subagent_pause"] = native_position
         await append_graph_event_durable(state, "turn.resumed", "deepagents.pause",
             "Owned native pause continuation started.", snapshot_id=snapshot.id,
             checkpoint_id=pause["checkpoint_id"], interrupt_id=pause["interrupt_id"],

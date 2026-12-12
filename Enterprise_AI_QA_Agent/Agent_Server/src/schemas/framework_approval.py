@@ -154,6 +154,7 @@ class FrameworkContinuationPlan(PreparedFrameworkApproval):
 
     receipt: FrameworkDecisionReceipt
     harness_settings: FrameworkHarnessSettings | None = Field(default=None, exclude_if=lambda value: value is None)
+    subagent_pause_version: Literal[1] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def continue_from_checkpoint(self) -> bool:

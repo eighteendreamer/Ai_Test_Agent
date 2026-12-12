@@ -390,6 +390,8 @@ def validate_message_stage(record):
         identities = {stage.task_id, *(link.task_id for link in stage.recoveries)}
         for link in stage.pause_resumes:
             intent = link.intent
+            if not intent.native_pause.matches_subagent_topology(prepared, stage.schema_version):
+                raise FrameworkMessageStageRecoveryRequired("Subagent pause requires its frozen stage61 preparation")
             if intent.native_pause.schema_version == 2 and (
                 stage.schema_version < 39
                 or prepared.feature_flags.get("framework_approval_checkpoint_pause_version") != 1
