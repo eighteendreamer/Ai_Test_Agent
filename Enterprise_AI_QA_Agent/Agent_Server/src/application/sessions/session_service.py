@@ -388,7 +388,8 @@ class SessionService:
                         user_message_id=task.user_message_id,
                         projection_owner=task.runtime_owner,
                         on_graph_input=(
-                            (lambda asset: stages.record_graph_input(task.runtime_owner, asset))
+                            (lambda asset, source: stages.record_graph_input(task.runtime_owner, asset,
+                                submission_source=source))
                             if stages is not None and not native_pending_continuation else None
                         ),
                         **({"framework_graph_input": continuation_graph_input,
@@ -2345,7 +2346,7 @@ class SessionService:
         turn_lease_token: str,
         user_message_id: str | None = None,
         capture_snapshot: bool = False,
-        on_graph_input: Callable[[dict], Awaitable[None]] | None = None,
+        on_graph_input: Callable[[dict, dict], Awaitable[None]] | None = None,
         projection_owner=None,
         framework_graph_input=None,
         continue_from_checkpoint: bool = False,
@@ -2359,6 +2360,7 @@ class SessionService:
         turn_fenced_write = {"turn_lease_token": turn_lease_token}
         superseded_turn_id = ""
         worker_context_messages = list(session.messages) if user_message_id is not None else None
+        submission_source = None
 
         def restore_worker_context_messages(target: SessionRecord) -> None:
             if worker_context_messages is None:
@@ -2476,6 +2478,12 @@ class SessionService:
             target_preferred_model = session.preferred_model
             for attempt in range(3):
                 candidate = await self._require_session(session_id)
+                if on_graph_input is not None:
+                    from src.runtime.framework_message_stages import message_runtime_source_hash
+
+                    # Capture the actual preimage on every rebase, before the
+                    # server projects delivered metadata and input preferences.
+                    before_submission = message_runtime_source_hash(candidate, user_message_id)
                 restore_worker_context_messages(candidate)
                 await self._store.assert_turn_execution(session_id, turn_lease_token)
                 candidate.status = SessionStatus.running
@@ -2509,6 +2517,9 @@ class SessionService:
                 else:
                     user_message.created_at = candidate.messages[existing_message].created_at
                     candidate.messages[existing_message] = user_message
+                if on_graph_input is not None:
+                    submission_source = {"before_sha256": before_submission,
+                        "after_sha256": message_runtime_source_hash(candidate, user_message_id)}
                 try:
                     await self._store.save_session(candidate, **turn_fenced_write)
                     session = candidate
@@ -2680,7 +2691,8 @@ class SessionService:
                 session,
                 execution_request,
                 on_model_chunk=stream_chunk_handler,
-                on_graph_input=on_graph_input,
+                on_graph_input=((lambda asset: on_graph_input(asset, submission_source))
+                    if on_graph_input is not None else None),
                 on_runtime_result=on_runtime_result,
                 **({"framework_graph_input": framework_graph_input,
                     "continue_from_checkpoint": True,

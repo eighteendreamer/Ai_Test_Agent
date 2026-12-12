@@ -750,11 +750,13 @@ STAGE_MATERIAL_KEYS = (
     "approval_graph_inputs", "pause_resume_graph_inputs", "graph_input_asset", "observation_projection_asset",
     "observation_projection_commits", "event_projection_commits", "snapshot_projection_commit",
     "runtime_result_asset", "paused_runtime_result_asset", "paused_projection_parts", "application_projection_commit", "semantic_input",
+    "submission_source",
 )
 
 
 def test_stage_material_schema_inventory_uses_the_original_codec_catalogue():
     from pydantic import TypeAdapter
+    from src.schemas.framework_message_stage import FrameworkSubmissionSource
     from src.runtime import framework_message_stages as module
     from src.schemas.framework_graph_input import (
         FrameworkApprovalGraphInput, FrameworkPauseResumeGraphInput, FrameworkGraphInputAsset, FrameworkPreparedGraphInputAsset,
@@ -764,6 +766,7 @@ def test_stage_material_schema_inventory_uses_the_original_codec_catalogue():
     schemas = module.message_stage_material_schemas()
     assert set(schemas) == set(module.message_stage_material_readers()) == set(STAGE_MATERIAL_KEYS)
     assert schemas["runtime_result_asset"] == FrameworkRuntimeResultAsset.model_json_schema()
+    assert schemas["submission_source"] == FrameworkSubmissionSource.model_json_schema()
     assert schemas["graph_input_asset"] == TypeAdapter(
         FrameworkGraphInputAsset | FrameworkPreparedGraphInputAsset).json_schema()
     assert schemas["approval_graph_inputs"] == TypeAdapter(dict[str, FrameworkApprovalGraphInput]).json_schema()
@@ -862,7 +865,10 @@ def test_paused_child_digest_stage61_is_deferred_by_workers_that_only_read_stage
         FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=63).require_message_stage(64)
     assert reader.require_message_stage_format(stage_record(schema_version=64)).schema_version == 64
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        reader.require_message_stage(65)
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=64).require_message_stage(65)
+    assert reader.require_message_stage_format(stage_record(schema_version=65)).schema_version == 65
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        reader.require_message_stage(66)
 
 
 def test_stage61_paused_child_continuation_requires_source_proof_and_event_references():

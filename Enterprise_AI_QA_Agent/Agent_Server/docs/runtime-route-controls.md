@@ -3086,6 +3086,16 @@ Stage60 Worker 延后领取。Stage61 的 v8 失租恢复证明仍独立延后�
 收尾事务。无应用事件继续使用 Stage63。乱序、重复、来源或签发原件漂移均不授予恢复权。
 若接管者又写入新事件后失租，不能以新摘要替代首次授权材料。此路径本身不消费原生中断。
 
+§1193 的 Stage65 为正式 Session 输入提交保留 `source_manifest.submission_source`。
+部署顺序为先安装含该材料定义的读者，再允许新版 Session 写者处理新消息。最高 Stage64
+的 Worker 领取前延后。原生子图暂停拓扑仍要求 Stage61，消息阶段另受输入材料版本约束。
+
+每次提交冲突后重新取得 Session，绑定写入前的 `before_sha256` 与原编排输入摘要，再将
+服务端投影用户消息、模式、模型和控制信息后的 `after_sha256` 与 GraphInput 冻结事务中
+重读的 Session 对照。普通恢复核对提交后摘要。若已受理暂停，暂停审计还须从这个摘要开始，
+终点须等于当前完整输入。前后任一点漂移均拒绝。已有阶段保留原读取规则，不回填历史摘要。
+合成测试中直接冻结图而未经过 Session 输入提交的路径沿用原格式，不能据其推断完整 Worker 已通过。
+
 原 `/resume` 从服务端 snapshot/paused owner/predecessor 只读提取 binding 和原 trace/project/run
 scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入事务重新核对所有 snapshot、
 pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或

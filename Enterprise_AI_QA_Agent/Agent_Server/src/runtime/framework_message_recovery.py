@@ -449,16 +449,18 @@ def _require_frozen_sources(cur, tasks, session, stage, *, pause_origin=None):
         _reject("Frozen orchestration is missing runtime source admission")
     current = _runtime_session(cur, tasks, session)
     actual = message_runtime_source_hash(current, stage.user_message_id)
+    expected = (manifest["submission_source"]["after_sha256"] if "submission_source" in manifest
+        else manifest["runtime_source_sha256"])
     if pause_origin is not None and pause_origin["pause_requested"]:
         event = _pause_audit(cur, tasks, stage, pause_origin)
         control = current.metadata.get("control") or {}
         if (control.get("last_pause_reason") != pause_origin["pause_reason"]
             or control.get("last_control_source") != event.get("source")
             or event.get("runtime_source_transition") != {
-                "before_sha256": manifest["runtime_source_sha256"], "after_sha256": actual}):
+                "before_sha256": expected, "after_sha256": actual}):
             _reject("Frozen message pause differs from its original source transition")
         return approval_value_hash(event)
-    elif actual != manifest["runtime_source_sha256"]:
+    elif actual != expected:
         _reject("Frozen message runtime sources changed")
 
 

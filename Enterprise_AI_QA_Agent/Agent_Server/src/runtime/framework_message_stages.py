@@ -13,7 +13,7 @@ import logging
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction, runtime_owner_table
 from src.schemas.framework_approval import approval_value_hash
-from src.schemas.framework_message_stage import FrameworkMessageStage, FrameworkPauseResumeLink
+from src.schemas.framework_message_stage import FrameworkMessageStage, FrameworkPauseResumeLink, FrameworkSubmissionSource
 from src.schemas.semantic_input import PreparedSemanticInput
 from src.schemas.runtime_binding import RuntimeBinding
 
@@ -62,6 +62,7 @@ def _message_stage_material_codecs():
         "paused_projection_parts": (parse_paused_projection_parts, FrameworkPausedProjectionParts | FrameworkPausedApplicationParts),
         "application_projection_commit": (FrameworkProjectionCommit.model_validate, FrameworkProjectionCommit),
         "semantic_input": (PreparedSemanticInput.model_validate, PreparedSemanticInput),
+        "submission_source": (FrameworkSubmissionSource.model_validate, FrameworkSubmissionSource),
     }
 
 
@@ -442,6 +443,13 @@ def validate_message_stage(record):
             not required and (payload is not None or digest is not None)):
             raise FrameworkMessageStageRecoveryRequired(f"Initial message stage asset integrity failed: {field}")
     manifest = stage.source_manifest or {}
+    if "submission_source" in manifest:
+        transition = FrameworkSubmissionSource.model_validate(manifest["submission_source"])
+        if (stage.schema_version < 65 or "graph_input_asset" not in manifest
+            or transition.before_sha256 != manifest.get("runtime_source_sha256")):
+            raise FrameworkMessageStageRecoveryRequired("Graph submission source differs from its admission")
+    elif stage.schema_version >= 65 and "graph_input_asset" in manifest:
+        raise FrameworkMessageStageRecoveryRequired("Graph submission source is missing")
     if (stage.schema_version >= 25 and "application_projection_commit" in manifest
         and "runtime_result_asset" in manifest and "post_commit_memory_intent" not in manifest):
         raise FrameworkMessageStageRecoveryRequired("Application commit v25 lost its original Memory intent")
@@ -1180,20 +1188,22 @@ class FrameworkMessageStages:
             "asset_sha256": frozen.graph_input_asset.asset_sha256})
         return frozen
 
-    async def record_graph_input(self, owner, asset):
+    async def record_graph_input(self, owner, asset, *, submission_source=None):
         from src.schemas.framework_graph_input import parse_graph_input_asset
 
         frozen = parse_graph_input_asset(asset)
+        transition = (FrameworkSubmissionSource.model_validate(submission_source)
+            if submission_source is not None else None)
         saved = await self._advance(owner, expected="runtime_submitted", phase="runtime_submitted", values={},
-            graph_input_asset=frozen.model_dump(mode="json"))
+            graph_input_asset=frozen.model_dump(mode="json"), submission_source=transition)
         logger.info("framework_graph_input_frozen", extra={"task_id": owner.task_id,
             "binding_id": owner.binding.binding_id, "owner_epoch": owner.owner_epoch,
             "graph_input_schema_version": frozen.schema_version, "message_stage_schema_version": saved.schema_version,
-            "asset_sha256": frozen.asset_sha256})
+            "asset_sha256": frozen.asset_sha256, "submission_source_bound": transition is not None})
         return saved
 
     async def _advance(self, owner, *, expected, phase, values, recovery_modes_sha256=None,
-        semantic_input=None, graph_input_asset=None):
+        semantic_input=None, graph_input_asset=None, submission_source=None):
         # Snapshot mutable caller dictionaries before crossing the thread boundary.
         values = json.loads(json.dumps(values, ensure_ascii=False, allow_nan=False))
 
@@ -1261,14 +1271,27 @@ class FrameworkMessageStages:
                         or (asset.schema_version == 2 and asset.runtime_preparation.identity.binding != owner.binding)):
                         raise FrameworkMessageStageRecoveryRequired("Graph input asset differs from its runtime binding")
                     manifest = dict(original.source_manifest or {})
+                    transition = submission_source.model_dump(mode="json") if submission_source is not None else None
                     if "graph_input_asset" in manifest:
                         if manifest["graph_input_asset"] != graph_input_asset:
                             raise FrameworkMessageStageRecoveryRequired("Graph input asset is immutable")
+                        if manifest.get("submission_source") != transition:
+                            raise FrameworkMessageStageRecoveryRequired("Graph submission source is immutable")
                         return original
                     manifest["graph_input_asset"] = graph_input_asset
-                    values.update(source_manifest=manifest, source_sha256=approval_value_hash(manifest))
                     if asset.schema_version == 2:
                         values["schema_version"] = max(asset.required_message_stage_version, original.schema_version)
+                    if submission_source is not None:
+                        from src.runtime.framework_message_recovery import _runtime_session
+
+                        session = self._tasks._lock_session(cur, owner.binding.session_id)
+                        current = _runtime_session(cur, self._tasks, session)
+                        if (submission_source.before_sha256 != manifest.get("runtime_source_sha256")
+                            or submission_source.after_sha256 != message_runtime_source_hash(current, original.user_message_id)):
+                            raise FrameworkMessageStageRecoveryRequired("Graph submission source changed before freezing")
+                        manifest["submission_source"] = transition
+                        values["schema_version"] = max(65, original.schema_version)
+                    values.update(source_manifest=manifest, source_sha256=approval_value_hash(manifest))
                 if (recovery_modes_sha256 is not None or (resuming_frozen and expected == "orchestrated")
                     or resuming_projected or (resuming_native and recovery_modes_sha256 is not None)):
                     from src.runtime.framework_message_recovery import require_message_recovery_claim

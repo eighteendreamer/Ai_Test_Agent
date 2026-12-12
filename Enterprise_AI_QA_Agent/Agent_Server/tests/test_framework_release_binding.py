@@ -1358,8 +1358,8 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
     frozen_inputs = []
     original_record = FrameworkMessageStages.record_graph_input
 
-    async def record(stages, owner, asset):
-        result = await original_record(stages, owner, asset)
+    async def record(stages, owner, asset, *, submission_source=None):
+        result = await original_record(stages, owner, asset, submission_source=submission_source)
         frozen_inputs.append(parse_graph_input_asset(asset))
         # The actual model request must use the already assembled original,
         # not reopen mutable Skills/projects after its graph-input was saved.

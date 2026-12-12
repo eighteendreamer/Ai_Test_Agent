@@ -548,6 +548,73 @@ def test_graph_input_asset_rejects_post_freeze_mutation(field):
 
 
 @pytest.mark.asyncio
+async def test_graph_submission_requires_both_original_and_committed_session_digests(admission):
+    from src.runtime.framework_message_stages import (
+        FrameworkMessageStageRecoveryRequired, FrameworkMessageStages, message_runtime_source_hash,
+        message_source_manifest, validate_message_stage,
+    )
+    from src.schemas.framework_approval import approval_value_hash
+    from src.schemas.session import ExecutionRequest
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+
+    h = admission
+    task = await selected(h)
+    stages = FrameworkMessageStages(h.tasks)
+    session = await h.store.get_session(h.session_id)
+    manifest = message_source_manifest(session, h.binding, h.payload, modes=h.sessions._mode_registry.list())
+    await stages.begin(task.runtime_owner, manifest)
+    await stages.freeze_execution(task.runtime_owner, ExecutionRequest(
+        turn_id=h.binding.turn_id, trace_id=task.trace_id, session_id=h.session_id,
+        user_message=h.payload.content, normalized_input=h.payload.content,
+        mode_key="default", model_key="primary", runtime_binding=h.binding))
+    await stages.submit_runtime(task.runtime_owner)
+    asset = prepared_graph_input(h.binding, task.trace_id)
+    session.preferred_model = "primary"
+    session.metadata["pending_turn"] = {}
+    await h.store.save_session(session, turn_lease_token=task.lease_token)
+    transition = {"before_sha256": manifest["runtime_source_sha256"],
+        "after_sha256": message_runtime_source_hash(session, task.user_message_id)}
+    assert transition["before_sha256"] != transition["after_sha256"]
+    for key in transition:
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="submission source"):
+            await stages.record_graph_input(task.runtime_owner, asset, submission_source={**transition, key: "0" * 64})
+        assert "graph_input_asset" not in stages.get(task.id, h.session_id).source_manifest
+    saved = await stages.record_graph_input(task.runtime_owner, asset, submission_source=transition)
+    assert saved.schema_version == 65 and saved.source_manifest["submission_source"] == transition
+    assert saved.source_manifest["runtime_source_sha256"] == transition["before_sha256"]
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.framework_message_recovery import _require_frozen_sources
+
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        current = h.tasks._lock_session(cur, h.session_id)
+        assert _require_frozen_sources(cur, h.tasks, current, saved) is None
+        cur.execute(f"UPDATE {h.settings.database.postgres_message_table} "
+            "SET content='changed after graph submission' WHERE id=%s", (task.user_message_id,))
+        assert cur.rowcount == 1
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="runtime sources changed"):
+            _require_frozen_sources(cur, h.tasks, current, saved)
+        conn.rollback()
+    assert await stages.record_graph_input(task.runtime_owner, asset, submission_source=transition) == saved
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="submission source"):
+        await stages.record_graph_input(task.runtime_owner, asset, submission_source=None)
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=64).require_message_stage_format(
+            saved.model_dump(mode="json"))
+    for changed in ("downgrade", "absent", "before"):
+        record = saved.model_dump(mode="json")
+        if changed == "downgrade":
+            record["schema_version"] = 64
+        elif changed == "absent":
+            record["source_manifest"].pop("submission_source")
+        else:
+            record["source_manifest"]["submission_source"]["before_sha256"] = "0" * 64
+        record["source_sha256"] = approval_value_hash(record["source_manifest"])
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="submission source"):
+            validate_message_stage(record)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("tool_projection_version", [None, 1, 2, 3])
 async def test_runtime_submitted_stage_records_graph_asset_once(admission, tool_projection_version):
     from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
@@ -1778,7 +1845,12 @@ async def test_persisted_child_pause_resumes_in_a_fresh_worker_process(admission
         assert pause.schema_version == 3 and pause.boundary == boundary and pause.reason == reason
         assert len(calls) == (1 if boundary == "before_model" else 2)
         assert await h.tasks.pause_request(origin.id) == (True, reason)
-        assert stages.get(origin.id, h.session_id).schema_version == 61
+        from src.schemas.framework_graph_input import parse_graph_input_asset
+
+        admitted = stages.get(origin.id, h.session_id)
+        assert admitted.schema_version == 65
+        assert parse_graph_input_asset(admitted.source_manifest["graph_input_asset"]).required_message_stage_version == 61
+        assert admitted.source_manifest["submission_source"]["before_sha256"] == admitted.source_manifest["runtime_source_sha256"]
         await h.tasks.finish(origin, status="paused", result_status="paused")
         await provider.close()
         await queue.connect()

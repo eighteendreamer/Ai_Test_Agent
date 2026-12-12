@@ -144,6 +144,31 @@ def _run_framework_worker(
             await wait_gate(redis, f"{prefix}:control:release",
                 60 if pause_at == "before_message_execution" else 25)
 
+        if pause_at == "after_child_pause_applied":
+            from src.runtime.session_event_sink import SessionEventSink
+
+            h.runtime._deep_agent_pause_requests_enabled = True
+            h.runtime._deep_agent_subagent_pause_enabled = True
+            h.runtime._deep_agent_read_only_filesystem_enabled = True
+            h.runtime._deep_agent_cognitive_subagents_enabled = True
+            h.runtime._framework_capabilities = FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True)
+            send = model_policy.invoke
+            persist = SessionEventSink.persist
+
+            async def hold_child_response(**kwargs):
+                response = await send(**kwargs)
+                if kwargs["purpose"] == "subagent":
+                    await redis.rpush(f"{prefix}:child-response", "settled")
+                    await wait_gate(redis, f"{prefix}:child-return", 25)
+                return response
+
+            async def hold_pause_ack(sink, event):
+                await persist(sink, event)
+                if event.type == "runtime.pause_applied":
+                    await pause()
+
+            model_policy.invoke = hold_child_response
+            SessionEventSink.persist = hold_pause_ack
         if pause_at == "before_child_parking":
             build_pause = h.runtime._build_deep_agent_paused_result
 
@@ -293,6 +318,11 @@ def _run_framework_worker(
             if pause_at == "after_native_adoption":
                 await pause()
             result = await execute_adapter(*args, **kwargs)
+            if pause_at == "after_child_pause_applied":
+                import json
+
+                await redis.set(f"{prefix}:child-pause-oracle", json.dumps({
+                    "native_pause": result.metadata["native_pause"], "framework_messages": result.framework_messages}))
             if pause_at == "after_native_return":
                 import json
 
