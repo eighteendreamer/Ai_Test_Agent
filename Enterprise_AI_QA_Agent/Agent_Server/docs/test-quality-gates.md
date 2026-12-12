@@ -153,6 +153,13 @@ stage39 与冻结 eligibility 是旧 Worker 领取前的格式边界；旧模型
 
 ## PostgreSQL 备份恢复与 Delta 前置审计（v4 H12／§14.3）
 
+以下容器示例均以事先核实的测试实例为前提。先将应用的 PostgreSQL 主机、端口和库名指向该实例，
+再将 `FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT` 设为同一实例在容器内的监听端口。
+§1201 使用宿主回环 55439 转到容器内 55440，测试结束后这两个端口即失效。
+本机共享开发实例的 5432 不参与集成验收。仅指定容器名时原生客户端默认使用 5432。
+测试入口将相同的容器内端口传给原生客户端、备份 CLI 的 `--docker-port` 和
+清单采集及恢复 CLI 的 `--postgres-docker-port`。宿主直连客户端仍使用应用的连接设置。
+
 `test_framework_postgres_backup.py` 为每项新建两个隔离数据库，不启停服务。
 全库归档样本先经原 SessionService 完成 B、保留 A 待审批，恢复后比较所有用户表的行数／
 摘要，并在新 Python 进程只读物化原 checkpoint，再由原 claim／审批链执行 A。
@@ -172,6 +179,7 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 $env:RUN_LIVE_REDIS_TESTS='1'
 # 本机没有 native 工具时可显式选择已运行的容器，不会创建／启动它。
 $env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=([int]$testPostgresContainerPort).ToString()
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_postgres_backup.py tests/test_framework_consistent_backup.py -q -rs --tb=short
 ```
 
@@ -205,6 +213,7 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
 $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
 $env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=([int]$testPostgresContainerPort).ToString()
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_execution_cli.py tests/test_framework_postgres_backup.py tests/test_framework_consistent_backup.py -q -rs --tb=short
 ```
 
@@ -385,6 +394,7 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
 $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
 $env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=([int]$testPostgresContainerPort).ToString()
 $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore_live.py -q -rs --tb=short
 ```

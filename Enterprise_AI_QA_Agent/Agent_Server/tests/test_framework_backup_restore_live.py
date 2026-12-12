@@ -47,7 +47,7 @@ from tests.test_framework_approval_recovery import outbox
 from tests.test_framework_approval_runtime import runtime_harness, build_runtime
 from tests.test_framework_checkpoint_fencing import checkpoint_harness, config
 from tests.test_framework_mysql_backup import mysql_pair, mysql_tools, populate
-from tests.test_framework_postgres_backup import backup_databases, postgres_commands, database_rows, inspect_in_new_process
+from tests.test_framework_postgres_backup import backup_cli_options, backup_databases, postgres_commands, database_rows, inspect_in_new_process
 from tests.test_framework_tool_bridge import Model
 
 
@@ -184,10 +184,7 @@ async def test_manifest_cli_restores_four_stores_and_consumes_original_pending_a
             "--mysql-client-options", mysql_tools[2], "--redis-database",
             str(binary_redis.connection_pool.connection_kwargs.get("db", 0)),
             "--runner-destination-root", str(runner_target)]
-        for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
-            ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
-            if os.getenv(variable):
-                arguments += [option, os.environ[variable]]
+        arguments += backup_cli_options("restore")
         async def restore_cli(label):
             observed = await asyncio.to_thread(subprocess.run, arguments, env=environment, capture_output=True,
                 cwd=Path(__file__).resolve().parents[1], timeout=120)

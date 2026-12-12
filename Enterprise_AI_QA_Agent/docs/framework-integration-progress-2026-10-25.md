@@ -42217,3 +42217,15 @@ Agent_Server 下设置 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'`，运行 `& $py -X ut
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1/§14.3 | §1200 | 原 database_manifest、independent_install | 53通过，双归档均max66 | 修复实服验收端口传递、跨主机发布及排空 | 本节同提交，见 git log |
+
+## 1201. v4 F §14.3/H12 备份及恢复子进程沿用隔离实例端口（2026-12-13）
+
+§1200 提交 `9d91b048b`。跨层核对发现测试端 postgres_commands 已读 FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT，但8个子进程命令组装位置仅传容器名。原生工具在容器内按 CLI 默认端口5432运行，可能与宿主连接的独立实例不一致。未向共享 PG 发送复现请求。截获原配对采集入口，`& $py -m pytest tests/test_framework_backup_restore_cli.py -q -rs --tb=short --junitxml=.codex-logs/f1201-red.xml` 实测 **1 failed、5 passed／11.14s**，`assert '--postgres-docker-port' in args`。统一到 test_framework_postgres_backup 的 postgres_container_target / backup_cli_options，复用已有 --docker-port 与 --postgres-docker-port，原生客户端、配对清单、独立制品和恢复 CLI 传相同容器内端口。核验默认端口、显式端口、无容器及 MySQL 参数独立，模块 **8 passed／11.49s**，随后将共用实现放回已有受版本控制的 fixture 模块，最终源码再跑下列组合。同步 Agent_Server/docs/test-quality-gates.md，无产品 CLI、存储结构和服务配置变动。
+
+Agent_Server 中运行 `$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='55440'; $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'; $env:RUN_LIVE_RUSTFS_TESTS='1'; $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'; & $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_backup_restore_cli.py tests/test_framework_postgres_backup.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_backup_restore_live.py tests/test_framework_database_manifest_live.py -v -rs --tb=short --basetemp=.codex-logs/f1201-live-tmp --junitxml=.codex-logs/f1201-live.xml`。隔离入口复制自 §1198，唯一差异为每次生成随机非空测试值以保留原 CLI 不打印凭据的断言。复用原容器内 PG19 专属目录和55440，宿主回环55439，Redis DB12、MySQL 8、RustFS。**26 passed、0 skipped、0 deselected／116.20s**，JUnit SHA256 `317099FA775B0619F733CA71A5FF941D7091BC7506E4E76553D1FCC3FEBF3447`。含8个命令契约、9个 PG、7个清单配对、2个四存储恢复。终端摘要筛选正则报错后直接重读日志及 XML 确认无误。PG 日志中约束拒绝对应 mid_restore 原子回滚反例。复读两个恢复 stdout，均 PostgreSQL/MySQL 恢复成功，第一场恢复3个 Redis 键、1个对象、1个 Runner 日志，第二场恢复1个键、4个对象、1个本地文件。第一场另核原生消息摘要、待审批 PEL 和重复投递无新增执行。模型和工具为受控替身。DB12 仍为原单 stream，隔离实例已停机清理，未触碰共享 main。
+
+8个 Python 文件 compileall 和限定 git diff --check 通过。独立制品消费者 `& $py -B -X utf8 -m pytest tests/test_framework_installed_application_inventory.py tests/test_framework_installed_manifest.py --collect-only -q` 收集7项，本节未运行该7项。未跑独立 lint/type 工具。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.3/H12 | §1201 | 备份 fixture、8处命令消费、CLI 契约与 test-quality-gates | 红1绿5，模块8通过，最终组合26通过 | 独立安装的严格保留及恢复、跨机、旧队列处置 | 本节同提交，见 git log |

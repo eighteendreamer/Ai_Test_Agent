@@ -17,7 +17,7 @@ from tests.test_agent_task_dispatch import harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness
 from tests.test_framework_consistent_backup import model_reference_harness
 from tests.test_framework_database_backup_inventory import inventory_harness
-from tests.test_framework_postgres_backup import backup_databases,postgres_commands,database_rows
+from tests.test_framework_postgres_backup import backup_cli_options, backup_databases,postgres_commands,database_rows
 
 
 @pytest.mark.asyncio
@@ -79,8 +79,7 @@ async def test_paired_dump_cli_publishes_matching_snapshot_metadata(
     env.update(DATABASE=settings.database.model_dump_json(),DEEP_AGENTS=settings.deep_agents.model_dump_json())
     args=[sys.executable,'-m','src.cli.framework_database_backup_inventory','--postgres-database',settings.database.postgres_database,
         '--output',str(output),'--postgres-archive',str(archive),'--postgres-reference',str(reference)]
-    if os.getenv('FRAMEWORK_BACKUP_POSTGRES_CONTAINER'):
-        args += ['--postgres-docker-container',os.environ['FRAMEWORK_BACKUP_POSTGRES_CONTAINER']]
+    args += backup_cli_options("inventory")
     result=await asyncio.to_thread(subprocess.run,args,env=env,capture_output=True,
         cwd=Path(__file__).resolve().parents[1],timeout=120)
     (tmp_path/'paired.stdout').write_bytes(result.stdout)
@@ -215,8 +214,7 @@ async def test_recovery_point_cli_publishes_closure_with_matching_exported_snaps
         '--output',str(tmp_path/'inventory.json'),'--postgres-archive',str(tmp_path/'point.dump'),
         '--postgres-reference',str(tmp_path/'postgres-reference.json'),'--checkpoint-source',str(tmp_path/'source.json'),
         '--checkpoint-config',str(tmp_path/'checkpoint.json'),'--closure-output',str(tmp_path/'closure.json')]
-    if os.getenv('FRAMEWORK_BACKUP_POSTGRES_CONTAINER'):
-        args+=['--postgres-docker-container',os.environ['FRAMEWORK_BACKUP_POSTGRES_CONTAINER']]
+    args += backup_cli_options("inventory")
     result=await asyncio.to_thread(subprocess.run,args,env=env,capture_output=True,
         cwd=Path(__file__).resolve().parents[1],timeout=120)
     (tmp_path/'point.stdout').write_bytes(result.stdout)

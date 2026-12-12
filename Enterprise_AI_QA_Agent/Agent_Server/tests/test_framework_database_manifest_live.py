@@ -37,7 +37,7 @@ from tests.test_framework_checkpoint_fencing import checkpoint_harness
 from tests.test_framework_consistent_backup import model_reference_harness
 from tests.test_framework_database_backup_inventory import inventory_harness
 from tests.test_framework_mysql_backup import mysql_pair, mysql_tools, populate
-from tests.test_framework_postgres_backup import backup_databases, postgres_commands, database_rows
+from tests.test_framework_postgres_backup import backup_cli_options, backup_databases, postgres_commands, database_rows
 
 
 pytestmark=pytest.mark.skipif(any(os.getenv(name)!='1' for name in (
@@ -146,9 +146,7 @@ async def test_v2_cli_restores_database_inventory_objects_and_all_checkpoint_sco
         args=[sys.executable,'-m','src.cli.framework_backup_restore','--manifest',str(path),
             '--postgres-database',target.database.postgres_database,'--mysql-database',target.database.mysql_database,
             '--mysql-client-options',mysql_tools[2],'--redis-database',str(redis.connection_pool.connection_kwargs.get('db',0))]
-        for variable,option in [('FRAMEWORK_BACKUP_POSTGRES_CONTAINER','--postgres-docker-container'),
-            ('FRAMEWORK_BACKUP_MYSQL_CONTAINER','--mysql-docker-container')]:
-            if os.getenv(variable): args += [option,os.environ[variable]]
+        args += backup_cli_options("restore")
         wrong_root=tmp_path/'wrong-root'
         wrong_root.mkdir()
         rejected=await asyncio.to_thread(subprocess.run,[*args,'--local-file-destination-root',str(wrong_root)],

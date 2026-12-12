@@ -16,7 +16,7 @@ from tests.test_framework_installed_manifest import (
     test_independent_manifest_restore_continues_original_pending_approval as run_manifest,
 )
 from tests.test_framework_mysql_backup import mysql_tools
-from tests.test_framework_postgres_backup import postgres_commands
+from tests.test_framework_postgres_backup import backup_cli_options, postgres_commands
 from tests.test_rustfs_installed_sdk import scoped_installed_releases
 
 
@@ -70,8 +70,7 @@ async def test_exact_installed_maintenance_observes_and_retains_pending_then_app
             "--postgres-reference",str(directory/"maintenance-postgres-reference.json"),
             "--checkpoint-source",str(source_file),"--checkpoint-config",str(config_file),
             "--closure-output",str(directory/"closure.json")]
-        if os.getenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER"):
-            args+=["--postgres-docker-container",os.environ["FRAMEWORK_BACKUP_POSTGRES_CONTAINER"]]
+        args += backup_cli_options("inventory")
         before=database_originals(settings)
         summary=await command(settings,processes,"maintenance-pending-paired",*args,
             events=("framework_postgres_inventory_pair_captured","framework_backup_closure_published"))

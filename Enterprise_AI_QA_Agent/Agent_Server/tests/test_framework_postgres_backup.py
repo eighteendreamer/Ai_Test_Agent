@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
+from typing import Literal
 from uuid import uuid4
 
 from deepagents import create_deep_agent
@@ -43,10 +44,28 @@ from tests.test_framework_tool_bridge import Model
 from tests.test_runtime_binding_persistence import make_command
 
 
+def postgres_container_target() -> tuple[str, int]:
+    container = os.getenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "").strip()
+    port = int(os.getenv("FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT", "5432"))
+    return container, port
+
+
+def backup_cli_options(command: Literal["postgres", "inventory", "restore"]) -> list[str]:
+    container, port = postgres_container_target()
+    options = []
+    if container:
+        prefix = "--docker" if command == "postgres" else "--postgres-docker"
+        options.extend([f"{prefix}-container", container, f"{prefix}-port", str(port)])
+    if command == "restore":
+        mysql = os.getenv("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "").strip()
+        if mysql:
+            options.extend(["--mysql-docker-container", mysql])
+    return options
+
+
 @pytest.fixture
 def postgres_commands():
-    container = os.getenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "").strip()
-    container_port = int(os.getenv("FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT", "5432"))
+    container, container_port = postgres_container_target()
     if container:
         from src.cli.framework_postgres_backup import native_postgres_command
         return (native_postgres_command("pg_dump", container, container_port=container_port),
@@ -388,8 +407,7 @@ def test_operator_cli_dumps_and_restores_the_whole_isolated_database(
     env = {key: value for key, value in os.environ.items() if key.upper().split("__")[0] != "DATABASE"}
     env["DATABASE"] = json.dumps(source.database.model_dump(mode="json"))
     archive, reference = tmp_path / "cli.dump", tmp_path / "cli-reference.json"
-    container = os.getenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "").strip()
-    options = ["--docker-container", container] if container else []
+    options = backup_cli_options("postgres")
     command = [sys.executable, "-m", "src.cli.framework_postgres_backup"]
     for operation in ("dump", "restore"):
         result = subprocess.run([*command, operation, "--archive", str(archive), "--reference", str(reference),

@@ -11,7 +11,6 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 from time import monotonic
@@ -37,7 +36,7 @@ from src.runtime.framework_redis_backup import backup_redis_keys
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 from tests.framework_backup_trial import mysql_table_hashes
 from tests.test_execution_worker_cli import child_environment
-from tests.test_framework_postgres_backup import database_rows
+from tests.test_framework_postgres_backup import backup_cli_options, database_rows
 from tests.postgres_test_database import create_postgres_test_database
 
 
@@ -195,10 +194,7 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             args.append("--require-retention-complete")
         if local_reference is not None:
             args += ["--local-file-destination-root", str(local_root)]
-        for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
-            ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
-            if os.getenv(variable):
-                args += [option, os.environ[variable]]
+        args += backup_cli_options("restore")
         child = processes.start("formal-manifest-restore", *args)
         assert await processes.wait(child, timeout=120) == 0, "Inspect formal-manifest-restore stdout/stderr"
         outcome = json.loads((directory / "formal-manifest-restore.stdout").read_bytes())

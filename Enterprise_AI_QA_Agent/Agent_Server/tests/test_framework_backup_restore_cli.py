@@ -38,6 +38,48 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
     )
 
 
+@pytest.mark.asyncio
+async def test_paired_inventory_forwards_the_isolated_port_before_starting_any_client(monkeypatch, tmp_path):
+    from tests.test_framework_postgres_inventory_backup import test_paired_dump_cli_publishes_matching_snapshot_metadata
+
+    class Captured(Exception):
+        pass
+
+    def intercept(args, **kwargs):
+        assert args[2] == "src.cli.framework_database_backup_inventory"
+        assert args[args.index("--postgres-docker-container") + 1] == "fixture-tools"
+        assert "--postgres-docker-port" in args
+        assert args[args.index("--postgres-docker-port") + 1] == "55440"
+        raise Captured
+
+    monkeypatch.setenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "fixture-tools")
+    monkeypatch.setenv("FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT", "55440")
+    monkeypatch.setattr(subprocess, "run", intercept)
+    config = SimpleNamespace(postgres_database="fixture", model_dump_json=lambda: "{}")
+    sample = SimpleNamespace(h=SimpleNamespace(settings=SimpleNamespace(database=config, deep_agents=config)))
+    with pytest.raises(Captured):
+        await test_paired_dump_cli_publishes_matching_snapshot_metadata(sample, None, None, tmp_path)
+
+
+@pytest.mark.parametrize("port", [None, "55440"])
+def test_backup_harness_container_options_are_paired_across_clis(monkeypatch, port):
+    from tests.test_framework_postgres_backup import backup_cli_options
+
+    monkeypatch.delenv("FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT", raising=False)
+    monkeypatch.delenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", raising=False)
+    monkeypatch.setenv("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "mysql-tools")
+    if port:
+        monkeypatch.setenv("FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT", port)
+    mysql = ["--mysql-docker-container", "mysql-tools"]
+    assert backup_cli_options("postgres") == backup_cli_options("inventory") == []
+    assert backup_cli_options("restore") == mysql
+    monkeypatch.setenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "pg-tools")
+    pg = ["--postgres-docker-container", "pg-tools", "--postgres-docker-port", port or "5432"]
+    assert backup_cli_options("postgres") == ["--docker-container", "pg-tools", "--docker-port", port or "5432"]
+    assert backup_cli_options("inventory") == pg
+    assert backup_cli_options("restore") == pg + mysql
+
+
 def test_native_postgres_command_binds_selected_container_port(monkeypatch):
     import src.cli.framework_postgres_backup as cli
 
@@ -51,8 +93,8 @@ def test_native_postgres_command_binds_selected_container_port(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("container", [None, "existing-tools"])
-async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path: Path, container):
+@pytest.mark.parametrize(("container", "port"), [(None, 5432), ("existing-tools", 5432), ("existing-tools", 55440)])
+async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path: Path, container, port):
     import src.cli.framework_backup_restore as cli
 
     class Settings:
@@ -105,7 +147,7 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
         mysql_client_options="private.cnf",
         redis_database=2,
         postgres_docker_container=container,
-        postgres_docker_port=5432,
+        postgres_docker_port=port,
         mysql_docker_container=container,
         timeout=7,
         runner_destination_root=tmp_path / "runner-target",
@@ -128,7 +170,7 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
     assert captured["require_retention_complete"] is True
     if container:
         assert captured["postgres_restore_command"] == (
-            "C:/tools/docker.exe", "exec", "--interactive", "--env", "PGPORT=5432", *(part for key in (
+            "C:/tools/docker.exe", "exec", "--interactive", "--env", f"PGPORT={port}", *(part for key in (
                 "PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
                 for part in ("--env", key)), container, "pg_restore")
         assert captured["mysql_restore_command"] == (

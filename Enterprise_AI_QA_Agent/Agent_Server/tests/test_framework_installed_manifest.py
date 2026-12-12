@@ -2,7 +2,6 @@
 from contextlib import AsyncExitStack, asynccontextmanager
 import hashlib
 import json
-import os
 import shutil
 
 import pytest
@@ -24,7 +23,7 @@ from tests.test_framework_installed_approval import (
 )
 from tests.test_framework_installed_lifecycle import installed_releases
 from tests.test_framework_mysql_backup import mysql_tools
-from tests.test_framework_postgres_backup import database_rows, postgres_commands
+from tests.test_framework_postgres_backup import backup_cli_options, database_rows, postgres_commands
 
 
 @pytest.mark.asyncio
@@ -199,10 +198,7 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
                         "--mysql-database", target.database.mysql_database, "--mysql-client-options", mysql_tools[2],
                         "--redis-database", str(redis.connection_pool.connection_kwargs.get("db", 0)),
                         "--require-quiescence", "--require-retention-complete"]
-                    for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
-                        ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
-                        if os.getenv(variable):
-                            restore_args += [option, os.environ[variable]]
+                    restore_args += backup_cli_options("restore")
                     rejected, error = await command("incomplete-retention-restore", "src.cli.framework_backup_restore",
                         *restore_args, expected=1)
                     assert not rejected.strip()
