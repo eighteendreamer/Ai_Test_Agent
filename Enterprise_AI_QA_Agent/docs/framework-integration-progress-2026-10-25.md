@@ -41989,3 +41989,15 @@ Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。契约命令 `& $py
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、F §14.1/14.2、P0 §8.3 | §1184 | framework_worker_capabilities、config/main、RuntimeService 及启动、Worker、暂停与兼容回归 | 契约1002通过59跳过，实服组851通过 | H07自然租约、子图失租窗口、供应商质量、逐模式及跨主机发布 | 本节同提交，见 git log |
+
+## 1185. v4 C §11、§13.3 H07 原参数强杀与自然失租复验（2026-12-12）
+
+§1184 提交 `27f45cf3c`。保留前述时钟跳变与租约失败。本轮没有改时钟源、校时服务、TTL、心跳或测试断言。在 Agent_Server 使用 E:\MiniConda3\envs\Agent\python.exe，先核对专用 qa_agent_c1155、宿主 55439 和 Redis DB12，复用前节存续期的连接，运行 `& $py -X utf8 -m src.cli.runtime_clock_observations --output .codex-logs/c1185-clock.jsonl --duration-seconds 38 --interval-seconds 0.05 --tolerance-ms 100`，694 个样本、693 个间隔，无超阈值项。原始记录 SHA256 `6FDA247A2B0F6FA7A9F85EA0F370CAB9FCBA3F036C3C65B0E99B23A2B7E52443`，summary.json `900914783F804913296DE4E9ED34766F6288D7BC4643E4FA36251AB4CE6D25EC`。仅描述该采样窗口。
+
+独立执行 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; & $py -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_framework_message_pending_recovery.py::test_killed_ordinary_recovery_worker_gets_a_new_successor_after_natural_expiry 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]' -q -x -rs --tb=short --basetemp=.codex-logs/c1185-live-tmp --junitxml=.codex-logs/c1185-live.xml`，**3 passed、0 skipped、0 deselected／858.12s**，JUnit SHA256 `C9462C80B7394AC01074AC55FDA789C81248C7A06A6B093EDB4B3AAEBCDBA5D9`。普通消息的初始待办由 fixture 构造并显式过期，独立后继在执行前、采用原生状态后分别被强杀并自然失租。人工继续样本用原 2 秒租约，两个失租 owner 的宿主等待约 1.828、2.000 秒；原件 SHA256 `A20C3A0C41E2A67ADB361F6204AA1B14ECB2E22415A78FDB235FC020B84ABFA7`、`69859CD327EA0C76D5015ACF699AF0631BAC6D942D7E12FC9B74C56916F98651`。旧写入拒绝、并发新输入、最终投影与重复投递检查通过。真实 PG/Redis、独立进程、受控模型，非供应商。relay 重置原日志保留，helper 退出 0，已清理本组停库目录，main:5432 online。
+
+本节不改业务代码。长跑期间另有 §1186 草稿及使用独立表、schema 和 Redis 前缀的目标测试，spawn 子进程可能读取阶段性源码，因此仅记录本次实际运行，不作为固定制品或 §1186 最终提交的回归证明。未跑独立 lint/类型检查。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11/§13.3 H07 | §1185 | runtime_clock_observations、message_pending_recovery、graph_input_asset 既有测试 | 3 场自然失租通过，时钟窗口无超限 | 历史间歇跳变未排除，固定制品、跨主机和其余故障窗口保留 | 本节证据提交，见 git log |
