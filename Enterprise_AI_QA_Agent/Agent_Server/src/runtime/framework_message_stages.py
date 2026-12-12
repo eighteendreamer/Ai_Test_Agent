@@ -242,6 +242,11 @@ def validate_message_stage(record):
         raise FrameworkMessageStageRecoveryRequired("Initial message stage v1 has no recovery lineage contract")
     predecessor, identities = stage.task_id, {stage.task_id}
     pause_links = {link.task_id: link for link in stage.pause_resumes}
+    paused_recovery = next((item for item in reversed(stage.recoveries)
+        if item.resume_phase == "native_continuing"), None)
+    resumed_recovery = bool(stage.pause_resumes and paused_recovery and paused_recovery.pause_request_sha256)
+    if resumed_recovery and stage.pause_resumes[0].predecessor_task_id != paused_recovery.task_id:
+        raise FrameworkMessageStageRecoveryRequired("Inherited pause does not follow its last native continuation")
     for link in stage.recoveries:
         if link.predecessor_task_id != predecessor:
             # A projected native-pause owner is a side continuation of the
@@ -255,6 +260,10 @@ def validate_message_stage(record):
         if link.task_id in identities:
             raise FrameworkMessageStageRecoveryRequired("Initial message stage recovery lineage is invalid")
         assets = (link.source_sha256, link.execution_sha256, link.model_calls_sha256)
+        if link.pause_request_sha256 is not None and (
+            stage.schema_version < 62 or link.resume_phase != "native_continuing" or link.pending_sha256_version == 8
+        ):
+            raise FrameworkMessageStageRecoveryRequired("Inherited pause requires a stage62 ordinary native continuation")
         if link.resume_phase == "pause_finalizing":
             # Format validation only. Claim and writer admission must
             # separately prove the expired task/owner and finalizer scope.
@@ -308,13 +317,18 @@ def validate_message_stage(record):
             except (TypeError, ValueError) as exc:
                 raise FrameworkMessageStageRecoveryRequired("Native continuation has no supported pending proof") from exc
             manifest = stage.source_manifest or {}
+            native_source = runtime_result_source(stage)
+            if resumed_recovery:
+                # The native admission predates the separately authenticated
+                # manual invocation. Its digest remains the original input.
+                native_source.pop("pause_resume_graph_inputs", None)
             if (stage.schema_version < 46 or stage.phase not in {"runtime_submitted", "projected"} or not all(assets)
                 or not link.pending_sha256 or link.result_reference is not None or link.result_sha256 is not None
                 or (stage.schema_version >= 48 and link.pending_sha256_version not in {3, 4, 5, 6, 7, 8})
                 or (stage.schema_version == 47 and link.pending_sha256_version != 2)
                 or (stage.schema_version == 46 and link.pending_sha256_version is not None)
                 or (link.pending_sha256_version == 8 and stage.schema_version < 61)
-                or link.source_sha256 != approval_value_hash(runtime_result_source(stage))
+                or link.source_sha256 != approval_value_hash(native_source)
                 or link.execution_sha256 != stage.execution_sha256
                 or pending_proof.execution_authority is not False or pending_proof.checkpoint_namespace != ""):
                 raise FrameworkMessageStageRecoveryRequired("Native continuation differs from its frozen pending stage")
@@ -361,8 +375,16 @@ def validate_message_stage(record):
                     raise FrameworkMessageStageRecoveryRequired("Native continuation result asset is unsupported") from exc
                 producer_task_id = (next(item.task_id for item in reversed(stage.recoveries)
                     if item.resume_phase == "native_continuing") if stage.schema_version >= 49 else link.task_id)
+                expected_source = link.source_sha256
+                if resumed_recovery:
+                    resume = stage.pause_resumes[-1]
+                    producer_task_id = resume.task_id
+                    if ((result.attempt_id, result.owner_epoch) != (resume.owner_attempt_id, resume.owner_epoch)
+                        or producer_task_id not in manifest.get("pause_resume_graph_inputs", {})):
+                        raise FrameworkMessageStageRecoveryRequired("Resumed native result has no matching invocation")
+                    expected_source = approval_value_hash(runtime_result_source(stage))
                 if (result.task_id != producer_task_id or result.binding.binding_id != stage.binding_id
-                    or result.source_sha256 != link.source_sha256
+                    or result.source_sha256 != expected_source
                     or result.execution_sha256 != link.execution_sha256):
                     raise FrameworkMessageStageRecoveryRequired("Native continuation result differs from its admitted predecessor")
         elif (link.pending_source is not None or link.native_event_references is not None or link.pending_sha256 is not None or link.pending_sha256_version is not None
@@ -1006,7 +1028,7 @@ class FrameworkMessageStages:
                 invocation_task_id = pause_resume_origin_task_id(stage, intent.predecessor_task_id)
                 approval_origin = (not links and invocation_task_id in approval_sources)
                 predecessor_id = (links[-1].task_id if links else
-                    intent.predecessor_task_id if approval_origin else stage.task_id)
+                    intent.predecessor_task_id if approval_origin else stage.current_task_id)
                 if links:
                     previous_identity = links[-1].intent.projection_identity
                 elif approval_origin:
@@ -1024,6 +1046,9 @@ class FrameworkMessageStages:
                     or predecessor["runtime_binding"] != owner.binding.model_dump(mode="json")
                     or predecessor["turn_id"] != owner.binding.turn_id):
                     raise FrameworkMessageStageRecoveryRequired("Pause resume predecessor is no longer paused")
+                from src.runtime.framework_message_recovery import require_paused_message_lineage
+
+                require_paused_message_lineage(cur, self._tasks, stage, predecessor, owner.binding, intent.native_pause)
 
                 snapshot = self._tasks._latest_snapshot(cur, owner.binding.session_id)
                 state = (snapshot or {}).get("graph_state") or {}

@@ -85,6 +85,7 @@ def test_legacy_recovery_link_does_not_acquire_a_null_event_inheritance_field():
         admitted_at=datetime(2026, 12, 9, tzinfo=timezone.utc))
     assert "native_event_references" not in link.model_dump(mode="json")
     assert "pending_source" not in link.model_dump(mode="json")
+    assert "pause_request_sha256" not in link.model_dump(mode="json")
     assert FrameworkMessageRecoveryLink.model_validate_json(link.model_dump_json()) == link
 
 
@@ -184,6 +185,103 @@ async def test_paused_subagent_original_is_not_sealed_by_ordinary_recovery(monke
 
     assert admitted is None
     assert len(calls) == 1 and calls[0][1] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("ordinary_pending_message", ["pause_before_expiry"], indirect=True)
+@pytest.mark.parametrize("second_loss", [False, True])
+async def test_native_recovery_keeps_pause_until_explicit_resume(ordinary_pending_message, caplog, second_loss, monkeypatch):
+    from src.schemas.agent_task import AgentTaskCommandV2
+    from src.schemas.session import ResumeSessionRequest
+
+    h = ordinary_pending_message
+    caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
+    original = await h.tasks.get(h.owner.id)
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+    assert successor is not None, [(getattr(item, "recovery_reason", None), getattr(item, "reason", None))
+        for item in caplog.records if item.getMessage() == "framework_message_recovery_not_admitted"]
+    assert await h.tasks.pause_request(successor.id) == (True, "hold after tool settlement")
+    stage = h.pending_stages.get(h.owner.id, h.session_id)
+    assert stage.schema_version == 62
+    audit, = [event for event in await h.store.list_events(h.session_id) if event.type == "runtime.pause_requested"]
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT payload FROM {h.settings.database.postgres_event_table} WHERE id=%s", (audit.id,))
+        raw = cur.fetchone()["payload"]
+    assert raw["_harness_context"]["attempt_id"] == h.owner.attempt_id
+    assert stage.recoveries[-1].pause_request_sha256 == approval_value_hash(raw)
+    if second_loss:
+        from tests.test_framework_approval_recovery import expire
+
+        claimed = await h.tasks.claim(successor.id, worker_id="pause-before-adoption", expected_binding=h.binding)
+        await h.tasks.begin(claimed, resource_id="pause-before-adoption", fencing_token=4)
+        lost = await expire(h, claimed)
+        successor = await h.tasks.ensure_framework_message_recovery(lost.id, native_reader=reader)
+        assert successor is not None and successor.parent_task_id == lost.id
+        assert await h.tasks.pause_request(successor.id) == (True, "hold after tool settlement")
+
+    async def disallow_reassembly(*args, **kwargs):
+        pytest.fail("Native recovery must retain the frozen preparation")
+
+    monkeypatch.setattr(h.runtime, "_prepare_new_deep_agent_state", disallow_reassembly)
+    await run_delivery(h, successor.id)
+    parked = await h.tasks.get(successor.id)
+    assert (parked.status, parked.result_status) == ("paused", "paused"), parked.error_code
+    snapshot = await h.store.get_latest_snapshot(h.session_id)
+    assert snapshot.stage == "paused"
+    pause = snapshot.graph_state["pending_turn"]["native_pause"]
+    assert pause["reason"] == "hold after tool settlement" and pause["boundary"] == "before_model"
+    assert len(h.pending_requests) == 1 and h.effects == h.pending_original_effects
+    assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
+    await run_delivery(h, successor.id)
+    assert (await h.store.get_latest_snapshot(h.session_id)) == snapshot and len(h.pending_requests) == 1
+    binding, parent = await h.tasks.get_framework_pause_resume_context(h.session_id, snapshot.id)
+    assert binding == h.binding and parent.id == successor.id
+    if second_loss:
+        assert await h.tasks.get(lost.id) == lost
+    command = AgentTaskCommandV2(task_id="resume-after-loss", operation="manual_resume", session_id=h.session_id,
+        turn_id=binding.turn_id, request_id="explicit-continue", trace_id=parent.trace_id,
+        runtime_binding=binding, parent_task_id=parent.id, reference_id=snapshot.id, project_id=parent.project_id)
+    resumed = await h.tasks.submit_resume(command, ResumeSessionRequest(reason="continue after loss",
+        client_request_id=command.request_id), idempotency_key=command.request_id)
+    await run_delivery(h, resumed.id)
+    finished = await h.tasks.get(resumed.id)
+    assert (finished.status, finished.result_status) == ("completed", "completed"), finished.error_code
+    assert (await h.store.get_latest_snapshot(h.session_id)).stage == "completed"
+    saved = h.pending_stages.get(h.owner.id, h.session_id, include_continuations=True)
+    assert saved.phase == "projected" and saved.pause_resumes[-1].predecessor_task_id == successor.id
+    assert saved.source_manifest["runtime_result_asset"]["task_id"] == resumed.id
+    assert all(link.pause_request_sha256 == approval_value_hash(raw) for link in saved.recoveries)
+    await run_delivery(h, resumed.id)
+    assert len(h.pending_requests) == 2 and h.effects == h.pending_original_effects
+    assert await h.tasks.get(h.owner.id) == original and await h.tasks.get(successor.id) == parked
+    assert [job.model_dump(mode="json") for job in await h.jobs.list_jobs(h.session_id)] == h.pending_original_jobs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+@pytest.mark.parametrize("ordinary_pending_message", ["pause_before_expiry"], indirect=True)
+@pytest.mark.parametrize("changed", ["message", "audit", "successor"])
+async def test_inherited_pause_rejects_drift_before_execution(ordinary_pending_message, changed):
+    h = ordinary_pending_message
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+    assert successor is not None
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        if changed == "message":
+            cur.execute(f"UPDATE {h.settings.database.postgres_message_table} SET content=%s WHERE id=%s",
+                ("changed after pause", h.owner.user_message_id))
+        elif changed == "audit":
+            cur.execute(f"UPDATE {h.settings.database.postgres_event_table} "
+                "SET payload=payload-'runtime_source_transition' WHERE session_id=%s AND type='runtime.pause_requested'",
+                (h.session_id,))
+        else:
+            cur.execute(f"UPDATE {h.tasks._tasks} SET pause_requested=FALSE WHERE id=%s", (successor.id,))
+        assert cur.rowcount == 1
+    denied = await h.tasks.claim(successor.id, worker_id="changed-proof", expected_binding=h.binding)
+    assert denied.status == "recovery_required" and denied.attempt_no == 0
+    assert len(h.pending_requests) == 1 and h.effects == h.pending_original_effects
 
 
 @pytest.mark.asyncio

@@ -54,6 +54,7 @@ from src.schemas.session import (
 )
 
 logger = logging.getLogger(__name__)
+PAUSE_PREDECESSORS = {"message", "message_recover", "manual_resume"} | APPROVAL_EXECUTIONS
 
 
 class AgentSubmissionConflict(ValueError):
@@ -308,7 +309,7 @@ class PostgresAgentTaskStore:
                         (owner["task_id"], session_id))
                     predecessor = cur.fetchone()
                     if (predecessor is None or predecessor["status"] != "paused"
-                        or predecessor["operation"] not in {"message", "manual_resume"} | APPROVAL_EXECUTIONS
+                        or predecessor["operation"] not in PAUSE_PREDECESSORS
                         or predecessor["runtime_binding"] != binding.model_dump(mode="json")):
                         raise ValueError("Pause has no matching predecessor task")
                 except (TypeError, ValueError) as exc:
@@ -1094,7 +1095,7 @@ class PostgresAgentTaskStore:
                 (command.parent_task_id, command.session_id),
             )
             predecessor = cur.fetchone()
-            if (predecessor is None or predecessor["operation"] not in {"message", "manual_resume"} | APPROVAL_EXECUTIONS
+            if (predecessor is None or predecessor["operation"] not in PAUSE_PREDECESSORS
                 or predecessor["status"] != "paused" or predecessor["turn_id"] != binding.turn_id
                 or predecessor["runtime_binding"] != binding.model_dump(mode="json")
                 or owner["task_id"] != predecessor["id"] or owner["attempt_id"] != predecessor["attempt_id"]
@@ -1112,6 +1113,8 @@ class PostgresAgentTaskStore:
                         raise ValueError("previous pause resume lineage changed")
                 except (ValidationError, ValueError) as exc:
                     raise AgentSubmissionConflict("Framework pause predecessor lineage requires reconciliation") from exc
+            elif predecessor["operation"] == "message_recover":
+                origin_task_id = predecessor["reference_id"]
             elif predecessor["operation"] in APPROVAL_EXECUTIONS:
                 origin_task_id = None
             else:
@@ -1134,6 +1137,9 @@ class PostgresAgentTaskStore:
                 snapshot_state = (snapshot or {}).get("graph_state") or {}
                 pause_value = (snapshot_state.get("pending_turn") or {}).get("native_pause")
                 pause = FrameworkNativePause.model_validate(pause_value)
+                from src.runtime.framework_message_recovery import require_paused_message_lineage
+
+                require_paused_message_lineage(cur, self, stage, predecessor, binding, pause)
             except (KeyError, TypeError, ValueError, ValidationError, FrameworkMessageStageRecoveryRequired) as exc:
                 raise AgentSubmissionConflict("Framework pause snapshot or frozen input requires reconciliation") from exc
             pause_wire = pause.model_dump(mode="json")
@@ -1143,7 +1149,7 @@ class PostgresAgentTaskStore:
                 or prepared.feature_flags.get("framework_approval_checkpoint_pause_version") != 1):
                 raise AgentSubmissionConflict("Approval checkpoint pause has no frozen stage39 preparation")
             if (snapshot is None or snapshot["id"] != command.reference_id or snapshot["stage"] != "paused"
-                or stage is None or stage.task_id != origin_task_id or stage.current_task_id != origin_task_id
+                or stage is None or stage.task_id != origin_task_id
                 or stage.binding_id != binding.binding_id or stage.phase != "runtime_submitted"
                 or "runtime_result_asset" in (stage.source_manifest or {})
                 or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
@@ -1533,7 +1539,7 @@ class PostgresAgentTaskStore:
             cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR UPDATE",
                 (row["parent_task_id"], row["session_id"]))
             predecessor = cur.fetchone()
-            if (predecessor is None or predecessor["operation"] not in {"message", "manual_resume"} | APPROVAL_EXECUTIONS
+            if (predecessor is None or predecessor["operation"] not in PAUSE_PREDECESSORS
                 or predecessor["status"] != "paused" or predecessor["turn_id"] != binding.turn_id
                 or predecessor["runtime_binding"] != binding_json
                 or owner["task_id"] != predecessor["id"]
@@ -1567,7 +1573,7 @@ class PostgresAgentTaskStore:
                 or stage.input_sha256 != origin["input_hash"] or stage.user_message_id != origin["user_message_id"]):
                 raise ValueError("original paused message task changed")
             source_id = (stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else
-                predecessor["id"] if predecessor["operation"] in APPROVAL_EXECUTIONS else stage.task_id)
+                predecessor["id"] if predecessor["operation"] in APPROVAL_EXECUTIONS else stage.current_task_id)
             invocation_predecessor_id = source_id
             source_id = pause_resume_origin_task_id(stage, source_id)
             if source_id != invocation_predecessor_id:
@@ -1586,7 +1592,7 @@ class PostgresAgentTaskStore:
             source = cur.fetchone()
             if (source is None or source["status"] not in (
                     {"paused", "recovery_required"} if source_id != invocation_predecessor_id else {"paused"})
-                or source["operation"] not in {"message"} | APPROVAL_EXECUTIONS
+                or source["operation"] not in {"message", "message_recover"} | APPROVAL_EXECUTIONS
                 or source["runtime_binding"] != binding_json or source["turn_id"] != binding.turn_id
                 or source["trace_id"] != predecessor["trace_id"] or source["project_id"] != predecessor["project_id"]):
                 raise ValueError("original pause invocation task changed")
@@ -1608,6 +1614,9 @@ class PostgresAgentTaskStore:
             snapshot_state = snapshot.get("graph_state") or {}
             pending = snapshot_state.get("pending_turn") or {}
             pause = FrameworkNativePause.model_validate(pending.get("native_pause"))
+            from src.runtime.framework_message_recovery import require_paused_message_lineage
+
+            require_paused_message_lineage(cur, self, stage, predecessor, binding, pause)
             pause_wire = pause.model_dump(mode="json")
             session_pending = (session.get("metadata") or {}).get("pending_turn") or {}
             if not pause.matches_subagent_topology(prepared, stage.schema_version):
@@ -1617,7 +1626,7 @@ class PostgresAgentTaskStore:
                 raise ValueError("Approval checkpoint pause has no frozen stage39 preparation")
             if (session["status"] != "paused" or session["lease_active"]
                 or row["runtime_binding"] != binding_json
-                or stage.task_id != origin_task_id or stage.current_task_id != origin_task_id
+                or stage.task_id != origin_task_id
                 or stage.binding_id != binding.binding_id or stage.phase != "runtime_submitted"
                 or "runtime_result_asset" in (stage.source_manifest or {})
                 or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
@@ -1690,10 +1699,6 @@ class PostgresAgentTaskStore:
             cur.execute(f"UPDATE {self._tasks} SET pause_requested=TRUE,pause_reason=%s,updated_at=NOW() "
                         "WHERE id=%s RETURNING *", (reason, row["id"]))
             row = cur.fetchone()
-            self._event(cur, row, "runtime.pause_requested", {
-                "source": source, "reason": reason, "task_id": row["id"],
-                **({"binding_id": binding.binding_id, "owner_revoked": False} if binding is not None else {}),
-            })
             control = {
                 "control_state": "pause_requested",
                 "is_interrupted": False,
@@ -1701,6 +1706,14 @@ class PostgresAgentTaskStore:
                 "last_pause_reason": reason,
                 "last_control_source": source,
             }
+            audit = {"source": source, "reason": reason, "task_id": row["id"]}
+            if binding is not None:
+                audit.update(binding_id=binding.binding_id, owner_revoked=False)
+                if row["operation"] == "message":
+                    from src.runtime.framework_message_recovery import pause_source_transition
+
+                    audit["runtime_source_transition"] = pause_source_transition(cur, self, session, row, control)
+            self._event(cur, row, "runtime.pause_requested", audit)
             cur.execute(f"""UPDATE {self._session_table} SET metadata=jsonb_set(
                     COALESCE(metadata,'{{}}'::jsonb),'{{control}}',
                     COALESCE(metadata->'control','{{}}'::jsonb) || %s::jsonb,true),

@@ -3055,6 +3055,14 @@ H07、跨主机、任意次数/审批混合暂停及整个 H10。
 后仍按原图继续。v3 暂停位置同时绑定父任务和子图检查点，人工继续前重新核验两级原件。
 Stage60 Worker 延后领取。Stage61 的 v8 失租恢复证明仍独立延后，不会自动代替用户继续。
 
+§1186 的 Stage62 用于已接受用户暂停、尚未到达安全点就失租的普通消息。在允许此类
+恢复前先部署兼容读者。原消息的 `runtime.pause_requested` 审计通过
+`runtime_source_transition` 保存控制字段更新前后完整输入的摘要。具备既有原生待办证明的
+`native_continuing` 后继在同一事务继承暂停请求及理由，用 `pause_request_sha256` 绑定
+含原 attempt 的审计原件。旧事件缺少证明、来源变化或后继暂停字段漂移时保留对账，不重发。
+仅结算和仅投影后继不继承执行意图。普通失租继续直接读取冻结的 GraphInput 和已确认事件，
+安全点停车后仍须显式 `/resume`。Stage61 及更早读者应延后领取。此路径不消费 v8 子图中断。
+
 原 `/resume` 从服务端 snapshot/paused owner/predecessor 只读提取 binding 和原 trace/project/run
 scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入事务重新核对所有 snapshot、
 pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或

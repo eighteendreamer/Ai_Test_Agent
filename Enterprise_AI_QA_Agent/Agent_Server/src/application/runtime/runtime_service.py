@@ -282,6 +282,53 @@ class RuntimeService:
             pilot_stage=self._deep_agent_pilot_stage(), reason=str(expiry), cause="timeout",
             timeout_source="root_deadline", root_model_budget=expiry.root_model_budget)
 
+    async def _prepare_new_deep_agent_state(self, session, request, projection_identity):
+        full_context = (request.runtime_binding is not None
+            and request.runtime_binding.runtime_version in TURN_CONTEXT_RUNTIME_VERSIONS)
+        if full_context and self._turn_context_assembly is None:
+            raise RuntimeError("Framework context assembly is unavailable in this Worker")
+        state = self._build_initial_state(session, request, include_framework_transcript=True)
+        # Only newly prepared application Turns opt in. Request context
+        # cannot upgrade a historical or unprepared graph invocation.
+        state["context_bundle"].pop(TOOL_PROJECTION_VERSION_KEY, None)
+        state["context_bundle"].pop(RESULT_PROJECTION_VERSION_KEY, None)
+        state["context_bundle"].pop(TERMINAL_EVENT_PREPARATION_KEY, None)
+        state["context_bundle"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
+        state["context_bundle"].pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
+        state["context_bundle"].pop(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, None)
+        state["context_bundle"].pop(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY, None)
+        if projection_identity is not None:
+            state["context_bundle"][FRAMEWORK_PAUSE_VERSION_KEY] = FRAMEWORK_PAUSE_VERSION
+            if self._deep_agent_pause_requests_enabled:
+                state["context_bundle"][FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY] = FRAMEWORK_APPROVAL_PAUSE_VERSION
+                state["context_bundle"][FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY] = 1
+                logger.info("framework_approval_pause_prepared", extra={"session_id": session.id,
+                    "turn_id": request.turn_id, "binding_id": projection_identity.binding.binding_id,
+                    "message_stage_version": 39})
+        from src.schemas.framework_cognitive_result import STRUCTURED_OUTPUT_VERSION_KEY
+
+        state["context_bundle"].pop(STRUCTURED_OUTPUT_VERSION_KEY, None)
+        if projection_identity is not None and self._deep_agent_structured_output_enabled:
+            state["context_bundle"][STRUCTURED_OUTPUT_VERSION_KEY] = 1
+            logger.info("framework_structured_output_prepared", extra={
+                "session_id": session.id, "turn_id": request.turn_id,
+                "structured_output_version": 1})
+        if projection_identity is not None:
+            state["context_bundle"][TOOL_PROJECTION_VERSION_KEY] = 3
+        prepare_graph_event_log(state)
+        if full_context:
+            state["context_bundle"].pop("deep_agent_approval_batch", None)
+            state["context_bundle"].pop("deep_agent_harness", None)
+            state = await self._turn_context_assembly.prepare(state)
+            if state["model_visible_tool_keys"] and (
+                not self._deep_agent_governed_tools_enabled or self._tool_governance_service is None):
+                raise RuntimeError("Framework assembled business tool governance is unavailable")
+            state["context_bundle"].update(deep_agent_governed_tool_keys=list(state["model_visible_tool_keys"]),
+                deep_agent_governed_tool_stage="DA-E4")
+        else:
+            self._prepare_deep_agent_governed_tools(session, request, state)
+        return state
+
     async def _execute_turn(
         self,
         session: SessionRecord,
@@ -299,60 +346,27 @@ class RuntimeService:
     ) -> RuntimeTurnResult:
         if self._should_use_deep_agent(request):
             pilot_stage = self._deep_agent_pilot_stage()
-            full_context = (request.runtime_binding is not None
-                and request.runtime_binding.runtime_version in TURN_CONTEXT_RUNTIME_VERSIONS)
-            if full_context and self._turn_context_assembly is None:
-                raise RuntimeError("Framework context assembly is unavailable in this Worker")
-            state = self._build_initial_state(session, request, include_framework_transcript=True)
-            # Only newly prepared application Turns opt in. Request context
-            # cannot upgrade a historical or unprepared graph invocation.
-            state["context_bundle"].pop(TOOL_PROJECTION_VERSION_KEY, None)
-            state["context_bundle"].pop(RESULT_PROJECTION_VERSION_KEY, None)
-            state["context_bundle"].pop(TERMINAL_EVENT_PREPARATION_KEY, None)
-            state["context_bundle"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
-            state["context_bundle"].pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
-            state["context_bundle"].pop(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, None)
-            state["context_bundle"].pop(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY, None)
-            if projection_identity is not None:
-                state["context_bundle"][FRAMEWORK_PAUSE_VERSION_KEY] = FRAMEWORK_PAUSE_VERSION
-                if self._deep_agent_pause_requests_enabled:
-                    state["context_bundle"][FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY] = FRAMEWORK_APPROVAL_PAUSE_VERSION
-                    state["context_bundle"][FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY] = 1
-                    logger.info("framework_approval_pause_prepared", extra={"session_id": session.id,
-                        "turn_id": request.turn_id, "binding_id": projection_identity.binding.binding_id,
-                        "message_stage_version": 39})
-            from src.schemas.framework_cognitive_result import STRUCTURED_OUTPUT_VERSION_KEY
-
-            state["context_bundle"].pop(STRUCTURED_OUTPUT_VERSION_KEY, None)
-            if projection_identity is not None and self._deep_agent_structured_output_enabled:
-                state["context_bundle"][STRUCTURED_OUTPUT_VERSION_KEY] = 1
-                logger.info("framework_structured_output_prepared", extra={
-                    "session_id": session.id, "turn_id": request.turn_id,
-                    "structured_output_version": 1})
-            if projection_identity is not None:
-                state["context_bundle"][TOOL_PROJECTION_VERSION_KEY] = 3
-            prepare_graph_event_log(state)
-            if full_context:
-                state["context_bundle"].pop("deep_agent_approval_batch", None)
-                state["context_bundle"].pop("deep_agent_harness", None)
-                state = await self._turn_context_assembly.prepare(state)
-                if state["model_visible_tool_keys"] and (
-                    not self._deep_agent_governed_tools_enabled or self._tool_governance_service is None):
-                    raise RuntimeError("Framework assembled business tool governance is unavailable")
-                state["context_bundle"].update(deep_agent_governed_tool_keys=list(state["model_visible_tool_keys"]),
-                    deep_agent_governed_tool_stage="DA-E4")
-            else:
-                self._prepare_deep_agent_governed_tools(session, request, state)
             if continue_from_checkpoint:
                 from src.runtime.execution_context import current_graph_event_sink
                 from src.runtime.session_event_sink import SessionEventSink
+                from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, parse_graph_input_asset
 
+                prepared = parse_graph_input_asset(framework_graph_input or {})
+                if (not isinstance(prepared, FrameworkPreparedGraphInputAsset)
+                    or prepared.runtime_preparation.identity != projection_identity
+                    or prepared.runtime_preparation.identity.binding != request.runtime_binding):
+                    raise FrameworkPauseRecoveryRequired("Native continuation requires the original projection identity")
+                state = deepcopy(prepared.runtime_preparation.initial_state)
+                logger.info("framework_native_continuation_preparation_restored", extra={
+                    "binding_id": request.runtime_binding.binding_id, "turn_id": request.turn_id,
+                    "asset_sha256": prepared.asset_sha256})
                 sink = current_graph_event_sink()
                 if not framework_pending_event_log or not isinstance(sink, SessionEventSink):
                     raise FrameworkPauseRecoveryRequired("Ordinary checkpoint continuation requires its verified event prefix")
                 sink.restore_acknowledged_prefix(request.runtime_binding, framework_pending_event_log)
                 state["event_log"] = deepcopy(framework_pending_event_log)
             else:
+                state = await self._prepare_new_deep_agent_state(session, request, projection_identity)
                 await append_graph_event_durable(
                     state,
                     "runtime.turn_started",

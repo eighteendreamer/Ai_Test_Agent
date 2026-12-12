@@ -7,6 +7,7 @@ an application phase that has never entered it. Never reset a terminal task.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import hashlib
 import json
 import logging
@@ -168,7 +169,9 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
             or pending_read.graph_input_asset.runtime_preparation.identity.binding != binding
             or manifest.get("graph_input_asset") != pending_read.graph_input_asset.model_dump(mode="json")):
             _reject("Ordinary native continuation differs from its frozen GraphInput or request")
-        _require_frozen_sources(cur, tasks, session, stage)
+        pause_digest = _require_frozen_sources(cur, tasks, session, stage, pause_origin=origin)
+        if pause_digest is not None:
+            proof["pause_request_sha256"] = pause_digest
         if any((call.phase != "completed" and call != pending_read.ready_model_call) or call.intent.position_version != 1
             or call.intent.branch_id != "root"
             or not _pending_model_purpose_is_bound(call, pending_read)
@@ -361,16 +364,80 @@ def prepared_model_call(stage, binding, snapshot):
         raise FrameworkMessageStageRecoveryRequired("Frozen semantic input or artifact requires reconciliation") from exc
 
 
-def _require_frozen_sources(cur, tasks, session, stage):
+def _runtime_session(cur, tasks, session):
     from src.runtime.postgres_session_store import _session_with_message_rows
 
+    cur.execute(f"SELECT * FROM {tasks._settings.database.postgres_message_table} "
+        "WHERE session_id=%s ORDER BY created_at ASC, message_sequence ASC", (session["id"],))
+    return _session_with_message_rows(session, cur.fetchall())
+
+
+def pause_source_transition(cur, tasks, session, task, control):
+    """Bind both complete input hashes to the existing transactional pause audit."""
+    current = _runtime_session(cur, tasks, session)
+    updated = replace(current, metadata={**current.metadata,
+        "control": {**(current.metadata.get("control") or {}), **control}})
+    return {"before_sha256": message_runtime_source_hash(current, task["user_message_id"]),
+        "after_sha256": message_runtime_source_hash(updated, task["user_message_id"])}
+
+
+def _pause_audit(cur, tasks, stage, origin):
+    cur.execute(f"SELECT payload FROM {tasks._settings.database.postgres_event_table} "
+        "WHERE session_id=%s AND type='runtime.pause_requested' AND payload->>'task_id'=%s",
+        (origin["session_id"], origin["id"]))
+    events = cur.fetchall()
+    event = events[0]["payload"] if len(events) == 1 else {}
+    if (event.get("binding_id") != stage.binding_id or event.get("turn_id") != origin["turn_id"]
+        or not isinstance(event.get("_harness_context"), dict)
+        or event["_harness_context"].get("attempt_id") != origin["attempt_id"]
+        or event.get("owner_revoked") is not False or event.get("reason") != origin["pause_reason"]):
+        _reject("Message pause audit differs from its admitted request")
+    return event
+
+
+def require_paused_message_lineage(cur, tasks, stage, predecessor, binding, pause):
+    """Resolve the active message chain separately from subsequent manual invocations."""
+    if stage.current_task_id == stage.task_id:
+        if predecessor["operation"] == "message_recover":
+            _reject("Paused recovery has no message successor")
+        return
+    link = stage.recoveries[-1]
+    producer_id = stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else predecessor["id"]
+    if (producer_id != link.task_id or not link.pause_request_sha256
+        or (stage.pause_resumes and stage.pause_resumes[-1].task_id != predecessor["id"])
+        or link.resume_phase != "native_continuing"):
+        _reject("Paused recovery has no admitted pause request")
+    cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR SHARE", (stage.task_id,))
+    origin = cur.fetchone()
+    cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR SHARE", (producer_id,))
+    producer = cur.fetchone()
+    if (origin is None or not _expired(origin) or not origin["pause_requested"]
+        or producer is None or producer["operation"] != "message_recover" or producer["status"] != "paused"
+        or not producer["pause_requested"] or producer["pause_reason"] != origin["pause_reason"]
+        or producer["reference_id"] != stage.task_id or producer["parent_task_id"] != link.predecessor_task_id
+        or (not stage.pause_resumes and (pause.reason != origin["pause_reason"]
+            or producer["attempt_id"] != stage.owner_attempt_id))
+        or approval_value_hash(_pause_audit(cur, tasks, stage, origin)) != link.pause_request_sha256):
+        _reject("Paused message recovery differs from its original owner or request")
+    _same_input(stage, origin, producer, binding)
+
+
+def _require_frozen_sources(cur, tasks, session, stage, *, pause_origin=None):
     manifest = stage.source_manifest or {}
     if not manifest.get("runtime_source_sha256") or not manifest.get("mode_registry_sha256"):
         _reject("Frozen orchestration is missing runtime source admission")
-    cur.execute(f"SELECT * FROM {tasks._settings.database.postgres_message_table} "
-        "WHERE session_id=%s ORDER BY created_at ASC, message_sequence ASC", (session["id"],))
-    current = _session_with_message_rows(session, cur.fetchall())
-    if message_runtime_source_hash(current, stage.user_message_id) != manifest["runtime_source_sha256"]:
+    current = _runtime_session(cur, tasks, session)
+    actual = message_runtime_source_hash(current, stage.user_message_id)
+    if pause_origin is not None and pause_origin["pause_requested"]:
+        event = _pause_audit(cur, tasks, stage, pause_origin)
+        control = current.metadata.get("control") or {}
+        if (control.get("last_pause_reason") != pause_origin["pause_reason"]
+            or control.get("last_control_source") != event.get("source")
+            or event.get("runtime_source_transition") != {
+                "before_sha256": manifest["runtime_source_sha256"], "after_sha256": actual}):
+            _reject("Frozen message pause differs from its original source transition")
+        return approval_value_hash(event)
+    elif actual != manifest["runtime_source_sha256"]:
         _reject("Frozen message runtime sources changed")
 
 
@@ -400,6 +467,8 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         _reject("Message recovery execution owner changed")
     pending_read = None
     if link.resume_phase == "native_continuing":
+        if (row["pause_requested"], row["pause_reason"] or "") != (origin["pause_requested"], origin["pause_reason"] or ""):
+            _reject("Native continuation differs from its original pause request")
         if predecessor["operation"] != "message" and stage.schema_version < 49:
             _reject("Native continuation predecessor is not the original message")
         from src.runtime.framework_message_pending_reader import (
@@ -420,6 +489,8 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
     elif link.resume_phase == "pause_finalizing":
         proof["resume_phase"] = "pause_finalizing"
     if link.resume_phase == "native_continuing":
+        if link.pause_request_sha256 != proof.get("pause_request_sha256"):
+            _reject("Native continuation pause audit changed")
         # The saved hash was checked against the exact format above. Retain its
         # wire form while comparing the other frozen recovery facts.
         proof["pending_sha256"] = link.pending_sha256
@@ -787,14 +858,17 @@ class FrameworkMessageRecovery:
             command = AgentTaskCommandV2(task_id=new_id, operation="message_recover", runtime_binding=binding,
                 reference_id=origin["id"], parent_task_id=task_id, **{name: origin[name] for name in
                     ("session_id", "turn_id", "project_id", "request_id", "trace_id", "run_id", "run_item_id", "root_trace_id")})
+            inherit_pause = proof["resume_phase"] == "native_continuing" and origin["pause_requested"]
             cur.execute(f"""INSERT INTO {tasks._tasks}
                 (id,session_id,operation,turn_id,project_id,request_id,trace_id,run_id,run_item_id,
-                 idempotency_key,input_hash,input_payload,user_message_id,reference_id,parent_task_id,root_trace_id,runtime_binding)
-                VALUES (%s,%s,'message_recover',%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s::jsonb) RETURNING *""",
+                 idempotency_key,input_hash,input_payload,user_message_id,reference_id,parent_task_id,root_trace_id,runtime_binding,
+                 pause_requested,pause_reason)
+                VALUES (%s,%s,'message_recover',%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s::jsonb,%s,%s) RETURNING *""",
                 (new_id, binding.session_id, binding.turn_id, origin["project_id"], origin["request_id"], origin["trace_id"],
                     origin["run_id"], origin["run_item_id"], tasks._idempotency_key("message_recover", new_id),
                     origin["input_hash"], json.dumps(origin["input_payload"], ensure_ascii=False), origin["user_message_id"],
-                    origin["id"], task_id, origin["root_trace_id"], binding.model_dump_json()))
+                    origin["id"], task_id, origin["root_trace_id"], binding.model_dump_json(),
+                    inherit_pause, origin["pause_reason"] if inherit_pause else None))
             created = cur.fetchone()
             cur.execute("SELECT clock_timestamp() AS now")
             now = cur.fetchone()["now"]
@@ -809,7 +883,7 @@ class FrameworkMessageRecovery:
                 and bool(pending_read.completed_model_call.reservation_transfers))
             summary_settlement = (pending_read is not None and pending_read.completed_model_call is not None
                 and pending_read.completed_model_call.intent.purpose == "summary")
-            required_version = (60 if summary_settlement else 59 if transferred_settlement else
+            required_version = (62 if inherit_pause else 60 if summary_settlement else 59 if transferred_settlement else
                 58 if advanced_unreserved and pending_read.completed_model_call is not None else
                 57 if advanced_unreserved else
                 61 if proof.get("pending_sha256_version") == 8 else
@@ -837,6 +911,7 @@ class FrameworkMessageRecovery:
             tasks._event(cur, created, "framework.message_recover_queued", {"origin_task_id": origin["id"],
                 "predecessor_task_id": task_id, "predecessor_attempt_id": predecessor["attempt_id"],
                 "binding_id": binding.binding_id, "resume_phase": proof["resume_phase"],
+                "pause_request_inherited": created["pause_requested"],
                 **({"native_event_references_sha256": approval_value_hash(proof["native_event_references"])}
                     if "native_event_references" in proof else {}),
                 "result_reference": proof.get("result_reference")})

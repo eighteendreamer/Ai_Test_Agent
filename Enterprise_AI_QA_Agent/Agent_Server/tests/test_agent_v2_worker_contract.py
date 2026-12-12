@@ -853,7 +853,10 @@ def test_paused_child_digest_stage61_is_deferred_by_workers_that_only_read_stage
     reader = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
     assert reader.require_message_stage_format(value).schema_version == 61
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        reader.require_message_stage(62)
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=61).require_message_stage(62)
+    assert reader.require_message_stage_format(stage_record(schema_version=62)).schema_version == 62
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        reader.require_message_stage(63)
 
 
 def test_stage61_paused_child_continuation_requires_source_proof_and_event_references():

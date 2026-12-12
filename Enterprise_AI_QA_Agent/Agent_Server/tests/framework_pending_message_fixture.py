@@ -162,5 +162,8 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
     h.pending_requests = requests
     h.pending_original_effects = list(h.effects)
     h.pending_original_jobs = [job.model_dump(mode='json') for job in await h.jobs.list_jobs(h.session_id)]
+    if artifact_mode == 'pause_before_expiry':
+        h.settings.deep_agents.pause_requests_enabled = True
+        assert await h.tasks.pause(h.session_id, reason='hold after tool settlement')
     h.expired = await expire(h, h.owner)
     yield h
