@@ -42205,3 +42205,15 @@ Agent_Server 下设置 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'`，运行 `& $py -X ut
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10.1/§11、F §14.1 | §1199 | test_framework_task_control、test_framework_paused_subagent_live | Stage63/64 到66、max63延后64与max65延后66，组合848通过 | 当前制品独立安装、跨主机、逐模式发布及存量处置 | 本节同提交，见 git log |
+
+## 1200. v4 F §14.1/§14.3 当前 Stage66 运行时的双环境离线安装与归档（2026-12-13）
+
+§1199 提交 `5629d5483`。按 §1107 的原离线入口验证 git log -2 -- Agent_Server/src 的两个不同运行时提交。最近的测试/文档提交不算不同运行时。Agent_Server 下设置 `$env:RUN_OFFLINE_RELEASE_INSTALL='1'; $env:QA_RELEASE_WHEELHOUSE='C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels'`，运行 `& $py -B -X utf8 -u -m pytest tests/test_framework_database_manifest.py tests/test_framework_independent_install.py -v -rs --tb=short --basetemp=C:/qa-1200-install --junitxml=.codex-logs/f1200-install.xml`，**53 passed、0 skipped、0 deselected／444.59s**（清单52、独立安装1），JUnit SHA256 `00734C29AB313C533488EE591C0A6034DB75C49FB1BE3F8D6949817413E9EBB5`。
+
+本机115个 wheel，原锁 SHA256 `c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`。两个独立 venv 均 --no-index --require-hashes 安装、pip check 通过。复读 independent-install-result.json（SHA256 `eb5f20319d19c808b8e712efbdf14f51cc6b889c87c10de952ccdf0edd6f1597`），两份归档的独立导入都读出 max66，环境清单各117个发行包，两份 ZIP 实测哈希和 CRC 通过。源码 `acca79670` 归档 SHA256 `d0ea12ebd86c2edda6bedbe458a8dc1888a1b5540b90a3884c41c6420f057eb3`，`f2fccaa27` 归档 SHA256 `5224de0ecbf08e9ddc541fc1ad6ea9ce8c41644a4258806b3ab3477b08f149db`。仅同主机离线制品、官方图合成模型、应用和 Worker 导入。没有改源码、依赖或启用生产部署。未跑独立 lint/类型检查。
+
+另查见多个四存储验收调用者只转发容器名、遗漏原生工具端口。用假容器名在 subprocess.run 前截获 test_paired_dump_cli_publishes_matching_snapshot_metadata 的原命令，设置内部端口55440时实测 container flag True、port flag False，断言 CLI omitted isolated port。未运行该子进程，未连接共享数据库；下步统一该配置消费。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1/§14.3 | §1200 | 原 database_manifest、independent_install | 53通过，双归档均max66 | 修复实服验收端口传递、跨主机发布及排空 | 本节同提交，见 git log |
