@@ -42157,3 +42157,17 @@ c1195-live **1 failed、38 passed／182.05s**。user-audit-drift 已在并行采
 | v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、§13.3 H07/H12 | §1195 | runtime_clock_observations 的 CLI、采样器与同名测试 | 模块22通过，组合首次38通过1失败，修正取证范围后39通过 | E 跨引擎原矩阵、长期主机计时与跨机发布 | 本节同提交，见 git log |
+
+## 1196. v4 E §12–13、H07 四协议双引擎正式矩阵复验（2026-12-13）
+
+§1195 提交 `f2fccaa27`。复查 §1056、§1098 的缺页、租约及活动时间倒序失败。沿用原 test_reviewed_cross_engine_matrix_keeps_all_cells_in_the_formal_result、原生浏览器、正式版本、审批、查询与裁决。先核对 page_target 只监听 127.0.0.1、浏览器可执行文件已缓存、测试自有 PG/MySQL 随机表和 Redis 前缀、清理边界。路径探测时 Playwright 提前关闭报 TargetClosedError，未据此认定引擎可用。实跑使用 bigdata-major 内隔离 PG19 和原 Redis DB12、MySQL、RustFS，不连共享 main。DB12 前后均1个相同名称摘要的既有 stream，不清库。原2秒浏览器资源租约不变，未调整共享时钟或下载浏览器、镜像。模型为四种协议本机受控 HTTP，真实 Chromium 151.0.7922.34 与 Firefox 153.0。
+
+Agent_Server 下使用 E:\MiniConda3\envs\Agent\python.exe。设置 `$env:RUN_LIVE_BROWSER_TESTS='1'; $env:RUN_LIVE_PLAN_RUN_CREATION='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'; $env:RUN_LIVE_MYSQL_TESTS='1'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/12'`，运行 `& $py -X utf8 .codex-logs/c1155_bigdata_validation.py tests/test_compatibility_browser_controlled_case.py::test_reviewed_cross_engine_matrix_keeps_all_cells_in_the_formal_result -v -rs --tb=short --basetemp=.codex-logs/e1196-matrix-tmp --junitxml=.codex-logs/e1196-matrix.xml`。helper 在隔离 PG 验证后打开 PG/Redis 测试开关。**8 passed、0 skipped、0 deselected、1 warning／808.37s**，Starlette 引用已弃用的 anyio BlockingPortal 别名。JUnit SHA256 `D77C476F49E2CC450E0B3C6510F30AF77EC12E7D6DCC4B31D5498BC10276C67D`。已核实测试库停机并清理本次专属目录。无产品代码和测试改动。
+
+复读8份 compatibility-query-outcome.json，核对 project、run、固定 case_version、item、attempt、result、实际请求与公开裁决一致。8个独立运行、16个 Runner 任务、32个原生浏览器 Job、32次 /reviewed、192个不同 artifact URI、48条原生消息、96个模型资产引用。4个正常场正式通过，4个 Firefox 故障场正式失败；96项断言中88通过、8预期失败，均为 Firefox 故障单元。私有 e1196-verified.json 记录各场结果和原件 SHA256，清单 SHA256 `b3f6ecd8b743fc4ad398513f326e51c57aee5c01808f60af5e86f41a06adbad1`。统计引用不代表在 fixture 清理后再次下载全部对象。
+
+隔离库运行期间 `& $py -X utf8 -m src.cli.runtime_clock_observations --output .codex-logs/e1196-clock.jsonl --duration-seconds 210 --interval-seconds 0.1 --tolerance-ms 100`，1899样本、1898间隔、0超容差，原件 SHA256 `B2FB2554B95E2364E159EE32E579AD1AC2C921D41BAE9DF66EEEB46F09B8FCB0`。只覆盖部分时段，不能认定历史时钟问题消失或将本次成功归因于采样修改。未跑供应商、生产部署、独立 lint/类型检查。限定 git diff --check 通过。
+
+| v4阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12–13、H07 | §1196 | 复用 compatibility_browser_controlled_case 及原链，未改代码 | 原矩阵8通过，正常与故障各4 | 失败项创建独立回归、真实供应商、逐模式发布与跨机验收 | 本节同提交，见 git log |
