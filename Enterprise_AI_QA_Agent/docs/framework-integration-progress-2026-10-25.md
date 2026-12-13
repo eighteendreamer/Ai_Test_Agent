@@ -42559,3 +42559,17 @@ P0 回看 §52–54。原五条消息中两条反序是 PostgreSQL Delta 按任�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14、§17.2、H12 | §1206–1207、§1229 | installed_application_inventory、worker_retirement、独立安装及原 CLI | 同一候选两次构建，四存储恢复 1 过、交接 6 过 | 本机 E4 部分证据。未确认自动兼容路由、生产排空或跨主机切换 | 受测 ed006c8ee，本节记录同提交，见 git log |
+
+## 1230. v4 E §12.1–12.2、§13.4、§17.2 流式性能阶段与窗口的有效分位样本（2026-12-13）
+
+§1229 提交 `b0ba5b3bb`。复核 §52–54、§1226，旧审批五条 messages 中两条反序的 task_path 修复与完整比较保持。重读 f1226-p0.xml 45 项无失败、SHA256 3eb91837cdcdbb848978d5292d46af5887789e9f6b93a482a2c6b828d02d87d6，包含 denied-after_applied-reconcile_after_commit。对照 954bd4212 的 deep_agents、runtime 及三个 P0 测试文件无差异。本节没有重跑这些强杀项。
+
+本地课程《性能测试-AI专项篇》§3–4、§507–508 的冻结 SLA 和 ai_stream_metrics 的分位统计均区分首字、总耗时和 Token。将 §490 原样本与 §1228 本机无文字观测（对象 SHA256 85d235a989551ffbb6ad96320819a119fd41c745304a071f0255acb92f1724a9）合为测试组，并非同一次负载。实测完成 2、TTFT 只有 1、输出 6 Token，旧报告按完成数给 pass，原事务 Assessment 给 passed。共用 PerfReportBuilder._judge_ai_stream_sla 现按各阶段和窗口已配置的分位样本数判断，P95/P99 的同一 count 仅报一次，保留明确超标优先和无文字请求有效耗时与 Token。第一次修复令合法旧报告多一个缺口，重算报 AI stream history source is invalid。现在完成数不足保留原缺口，拒绝重算冲突的旧 pass，均不改写原 Job。核对历史、server_sla、需求检查及 Markdown/HTML 消费路径。无新格式、路由或依赖。
+
+Agent_Server 下 `& $py -X utf8 -m pytest tests/test_ai_stream_sla.py::test_percentile_floor_uses_its_own_valid_samples_in_reports_and_history tests/test_ai_stream_windows.py::test_completion_window_cannot_borrow_ttft_samples_from_other_windows tests/test_ai_stream_sla_assessment.py::test_model_pass_cannot_override_insufficient_ttft_samples -q -rs --tb=short`，f1230-red 6 failed、1 passed，f1230-target 7 passed。另测 `tests/test_ai_stream_sla.py::test_original_sla_history_preserves_valid_shortfall_and_rejects_false_pass` 1 failed、1 passed，修正后两组共同 9 passed／9.12s。原件复放 inconclusive，缺口为 ai_stream.stages.0.ttft_ms.count。沿用 §1214 独立 PG19、Redis DB12，RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS 置 1。执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_ai_stream_sla.py tests/test_ai_stream_sla_assessment.py tests/test_ai_stream_windows.py tests/test_ai_stream_cold_window.py tests/test_ai_stream_stage_report.py tests/test_ai_stream_metrics.py tests/test_ai_stream_history.py tests/test_ai_stream_history_consumer.py tests/test_ai_stream_sla_formal.py tests/test_ai_stream_windows_live.py tests/test_ai_stream_stage_report_live.py tests/test_ai_stream_history_consumer_live.py -v -rs --tb=short --basetemp=C:/qa-1230-full --junitxml=.codex-logs/f1230-full.xml` **165 passed、0 skipped、0 deselected／677.18s**，JUnit SHA256 6731a7efb071e16d5d65488e33e98d0dfd0a49cc71120c33bfc586b08b7a3765。
+
+新增本机 Chat 审批、SDK 与 RustFS 原件 SHA256 7915ae6e687dafa912cc555198310d08f3c3f549f36a0d10af038a9ed3883dad。并发 1→2，各 2 完成、6 Token、错误率 0，吞吐 6.472/12.629 token/s，TTFT 样本数 1/2，P50/P95/P99 分别为 3.534/3.534/3.534 和 4.719/9.340/9.340 ms。首阶段及其窗口证据不足，历史重算相同，重复继续保持 4 个请求和预留。四协议正式通过/超标、原需求证据、HTTP 200/503 报告和索引回放均通过。受控模型和本机存储，不是供应商容量证据。临时 PG 已停机清理，DB12 仅原流，摘要未变。五文件 compileall 和限定 diff --check 通过，未跑缺失的 Python lint/类型工具。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12、§13.4、§17.2 | §507–508、§1228、§1230 | report_builder、sla、sla_assessment、windows、windows_live 及两份契约 | 两组红 → 9 过，扩大 165 过 | 真实供应商、各模式 E3 与跨主机 E4 仍待验收 | 本节同提交，见 git log |

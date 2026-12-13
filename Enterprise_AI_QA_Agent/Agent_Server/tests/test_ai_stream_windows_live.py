@@ -11,7 +11,7 @@ from src.schemas.tool_job import ToolJobStatus
 from tests.test_agent_task_dispatch import harness
 from tests.test_ai_stream_load import freeze, evidence_scope, live
 from tests.test_ai_stream_load_tool import tool_scope, prepare, decide, resume, load_artifact
-from tests.test_framework_chat_models import TRANSPORTS, _config, _provider
+from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _reply
 from tests.test_framework_model_policy import governed
 from tests.test_ai_stream_frozen_case import reviewed_domain, formal_harness
 from tests.test_ai_stream_controlled_case import live as formal_live
@@ -60,6 +60,48 @@ async def test_original_sdk_windows_preserve_every_sample_timing_and_history(har
                 assert load["stages"][1]["termination_reason"] == "duration_elapsed"
                 assert load["stages"][1]["observation_window_ms"] >= 1000
             (tmp_path / "window-original.json").write_bytes(raw)
+
+
+@live
+@pytest.mark.asyncio
+async def test_approved_mixed_text_load_preserves_token_counts_and_ttft_shortfall(harness, tmp_path):
+    transport = "openai_chat_completions"
+    def reply(_body):
+        response = _reply(transport)
+        if len(sends) == 2:  # Only the serial stage contains a text-free completion.
+            response["choices"][0]["message"]["content"] = ""
+        return response
+
+    with _provider(transport, response_factory=reply) as (url, sends):
+        async with governed(harness, _config(transport, url)) as h, evidence_scope(h), tool_scope(h, runtime_port=True):
+            frozen = freeze(h, stages=((1, 2), (2, 2))).model_dump(mode="json")
+            plan = AIStreamLoadPlan.model_validate({**frozen, "sla": {
+                "schema_version": 1, "min_samples_per_stage": 2, "max_ttft_p95_ms": 60_000,
+                "max_ttft_p99_ms": 60_000, "window_seconds": 60, "min_samples_per_window": 2}})
+            await prepare(h, plan)
+            assert sends == []
+            await decide(h)
+            await resume(h)
+            job = await h.jobs.get_job(h.proposal.job.id)
+            output = job.output_payload
+            assert job.status == ToolJobStatus.completed and output["verdict"] == "inconclusive"
+            assert output["sla_result"]["missing_metrics"] == [
+                "ai_stream.stages.0.ttft_ms.count", "ai_stream.stages.0.windows.0.ttft_ms.count"]
+            stages = output["metrics"]["ai_stream_load"]["stages"]
+            assert len(stages) == 2
+            for stage, expected in zip(stages, (1, 2)):
+                window, = stage["windows"]
+                for summary in (stage["ai_stream"], window["ai_stream"]):
+                    assert summary["measured_complete_count"] == summary["response_total_ms"]["count"] == 2
+                    assert summary["ttft_ms"]["count"] == expected and summary["completed_output_tokens"] == 6
+            artifact = load_artifact(output)
+            raw = (await h.policy._evidence._objects.read_object_uri(artifact["path"]))["content"]
+            history = prepare_ai_stream_history(job, raw, project_id=str(uuid4()))
+            assert history["verdict"] == "inconclusive" and history["metrics"] == output["metrics"]
+            ledger = await h.calls.snapshot(h.binding)
+            await resume(h)
+            assert await h.calls.snapshot(h.binding) == ledger and ledger.reserved_calls == len(sends) == 4
+            (tmp_path / "mixed-window-original.json").write_bytes(raw)
 
 
 @live

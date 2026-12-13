@@ -324,6 +324,8 @@ SLA schema_version=1要求显式`min_samples_per_stage>=1`及至少一个阈值�
 
 有效完成测量数量不足、所需TTFT缺失、unknown／部分测量、停止或未执行阶段均保留缺口，不能pass；可确定的阈值违反优先返回fail，否则缺口为inconclusive。没有SLA仍probe／baseline，HTTP SLA不能变成AI回归证明。原JSON、Markdown、HTML共用同一判定／指标映射，显示被冻结的实际阈值和最少样本；scope缺省不序列化，不改变旧HTTP结果字节形状。
 
+§1230 每个阶段和结算窗口分别使用自己冻结的最少样本数。有效完成数达到下限后，已配置的分位阈值还要求对应指标有足够的有效观测。仅部分完成请求有文字时，TTFT P95 与 P99 共用一个 `ttft_ms.count` 缺口，不能借用无文字请求或其他窗口的样本。无文字完成请求仍可贡献总耗时及有效 Token。完成数本身不足时保留原 `measured_complete_count`，完全没有分位值时保留原具体分位缺口。历史重算拒绝与原裁决矛盾的报告，不更新已有结果。
+
 历史投影沿同一原测量重新调用Parser／Builder，除原Job／对象字节／固定来源／指标外，必须核对原`run_intent`与完整`SLAResult`，不能把调用者改写的pass或意图存成历史。登记的发行格式包含带SLA的load_plan、load_measurement和sla_result；旧制品、独立依赖／真实供应商／持续容量／完整部署的证据仍分开，实际通过范围见§507。正式用例必须引用其固定验收期望和原`SLAResult.passed`，由原deterministic Assessment裁决；模型的passed文本不代替证据比较。
 
 §507的正式 main／CLI／App 证据仍使用受控本地provider和实际PG／MySQL／Redis／RustFS；它证明冻结SLA在原生产装配、审批、SDK阶段、Assessment、结算、重复ACK、历史动作和浏览器显示中的投影一致，不证明真实供应商、持续容量、TTFT SLA上线阈值或完整E4。默认SDK开关继续关闭，SLA缺省保持旧probe／baseline语义；任意模型文本未附固定期望时不应被当作SLA证据，后续需继续补更广的正式用例／质量门覆盖。

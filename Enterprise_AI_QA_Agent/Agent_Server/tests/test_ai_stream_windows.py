@@ -60,6 +60,23 @@ def test_a_late_bad_window_fails_when_whole_stage_p99_would_pass():
         assert "结算完成窗口" in content and "窗口 10" in content
 
 
+def test_completion_window_cannot_borrow_ttft_samples_from_other_windows():
+    from tests.test_ai_stream_sla import refresh_stages
+
+    raw = document(threshold=100)
+    raw.raw_data["ai_stream_load_v1"]["sla"]["min_samples_per_window"] = 9
+    assert build(raw).verdict == "pass"
+    raw.raw_data["ai_stream_observations_v1"]["samples"][0]["performance"].update(
+        ttft_ms=None, text_delta_count=0, text_span_ms=None, response_tail_ms=None, limitations=["text_unobserved"])
+    refresh_stages({"raw_metrics": {"raw_data": raw.raw_data}})
+    result = build(raw)
+    stage = result.metrics.ai_stream_load["stages"][0]
+    assert stage["ai_stream"]["ttft_ms"]["count"] == 99
+    assert stage["windows"][0]["ai_stream"]["ttft_ms"]["count"] == 8
+    assert result.verdict == "inconclusive"
+    assert result.sla_result.missing_metrics == ["ai_stream.stages.0.windows.0.ttft_ms.count"]
+
+
 def test_a_request_spanning_a_window_is_counted_once_by_original_completion():
     raw = document(threshold=100)
     batch = raw.raw_data["ai_stream_observations_v1"]

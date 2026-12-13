@@ -108,6 +108,71 @@ def refresh_stages(document):
         offset += stage["attempted_requests"]
 
 
+def mixed_measurement(sla):
+    # §490 text sample plus the public timing/counters of §1228's local
+    # tool-only response (object SHA256 85d235a9…). One derived test cohort.
+    document = measurement(sla)
+    raw = document["raw_metrics"]["raw_data"]
+    document["raw_metrics"]["samples"] = 2
+    load = raw["ai_stream_load_v1"]
+    load.update(planned_sample_count=2, attempted_sample_count=2, stages=load["stages"][:1])
+    load["stages"][0].update(planned_requests=2, attempted_requests=2)
+    batch = raw["ai_stream_observations_v1"]
+    batch["samples"] = batch["samples"][:2]
+    batch["samples"][1]["performance"].update(headers_ms=3.9393000188283622,
+        response_total_ms=5.58570004068315, output_tokens_per_second=537.0857686860481,
+        ttft_ms=None, text_span_ms=None, response_tail_ms=None, text_delta_count=0,
+        limitations=["text_unobserved"])
+    refresh_stages(document)
+    return document
+
+
+@pytest.mark.parametrize("limits,verdict", [
+    ({"max_ttft_p95_ms": 1000}, "inconclusive"),
+    ({"max_ttft_p99_ms": 1000}, "inconclusive"),
+    ({"max_ttft_p95_ms": 1000, "max_ttft_p99_ms": 1000}, "inconclusive"),
+    ({"max_ttft_p95_ms": 1000, "max_response_total_p99_ms": 0}, "fail"),
+    ({"max_response_total_p95_ms": 1000, "min_completed_output_tokens_per_second": 1}, "pass"),
+])
+def test_percentile_floor_uses_its_own_valid_samples_in_reports_and_history(limits, verdict):
+    from tests.test_ai_stream_history import original_job, project
+
+    document = mixed_measurement(criteria(min_samples_per_stage=2, **limits))
+    result = PerfReportBuilder().build_ai_stream_load(parse(document), run_id=document["tool_job_id"])
+    summary = result.metrics.ai_stream_load["stages"][0]["ai_stream"]
+    assert summary["measured_complete_count"] == summary["response_total_ms"]["count"] == 2
+    assert summary["ttft_ms"]["count"] == 1 and summary["completed_output_tokens"] == 6
+    assert result.verdict == verdict
+    expected = [] if verdict == "pass" else ["ai_stream.stages.0.ttft_ms.count"]
+    assert result.sla_result.missing_metrics == expected
+    for key in expected:
+        assert key in result.report_markdown and key in result.report_html
+    job, raw, owner = original_job(document)
+    assert project(job, raw, owner)["verdict"] == verdict
+
+
+@pytest.mark.parametrize("original_pass", [False, True])
+def test_original_sla_history_preserves_valid_shortfall_and_rejects_false_pass(original_pass):
+    from src.application.runtime.tool_job_service import ToolJobService
+    from tests.test_ai_stream_history import original_job, project
+
+    sample = mixed_measurement if original_pass else measurement
+    job, raw, owner = original_job(sample(criteria(min_samples_per_stage=2, max_ttft_p95_ms=1000)))
+    # Pre-§1230 judgment on the same measurements, including its observed hash.
+    output = job.output_payload
+    output["verdict"] = "pass" if original_pass else "inconclusive"
+    output["sla_result"].update(passed=True if original_pass else None,
+        missing_metrics=[] if original_pass else ["ai_stream.stages.0.measured_complete_count"])
+    job.metadata["tool_output_observation"]["output_hash"] = ToolJobService._output_hash(output)
+    before = deepcopy(job)
+    if original_pass:
+        with pytest.raises(ValueError, match="AI stream history source is invalid"):
+            project(job, raw, owner)
+    else:
+        assert project(job, raw, owner)["verdict"] == "inconclusive"
+    assert job == before
+
+
 def test_tool_only_measurement_cannot_pass_a_text_ttft_criterion():
     document = measurement(criteria(max_ttft_p95_ms=1000))
     for sample in document["raw_metrics"]["raw_data"]["ai_stream_observations_v1"]["samples"]:

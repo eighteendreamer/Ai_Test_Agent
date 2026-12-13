@@ -19,8 +19,9 @@ from tests.test_ai_stream_history import original_job
 from tests.test_ai_stream_sla import criteria, frozen, measurement
 
 
-async def source(*, sla=None):
-    document = measurement(sla or criteria(max_ttft_p95_ms=0))
+async def source(*, sla=None, document=None):
+    if document is None:
+        document = measurement(sla or criteria(max_ttft_p95_ms=0))
     load = document["raw_metrics"]["raw_data"]["ai_stream_load_v1"]
     plan = frozen(sla=load["sla"]).model_copy(update={
         "stages": tuple(AIStreamLoadStage(concurrency=row["concurrency"], requests=row["planned_requests"])
@@ -30,7 +31,8 @@ async def source(*, sla=None):
         target_key="target", objective="Assess original frozen SLA", action_binding_protocol="case-action-binding-v1",
         steps=[CaseExecutionStep(item=FormalCasePlanItem(key="target", kind="target", reason="reviewed",
             evidence_ids=["case:fixture"], case_id=fixed["case_id"], case_version_id=fixed["case_version_id"]),
-            phase="case", content_json={"ai_stream_load_plan": plan.model_dump(mode="json"), "expected_samples": 3})])
+            phase="case", content_json={"ai_stream_load_plan": plan.model_dump(mode="json"),
+                "expected_samples": load["planned_sample_count"]})])
     arguments = {"ai_stream_load_ref": {"schema_version": 1, "workload_id": str(plan.workload_id),
         "plan_sha256": plan.fingerprint}, "_case_action": {"item_key": "target"}}
     binding = bind_case_action(bundle={**context.runtime_context(), "case_execution_managed": True, "attempt_id": "fixture-attempt"},
@@ -97,6 +99,19 @@ async def test_original_pass_and_insufficient_samples_keep_three_state_judgment(
     check = outcome.verification_results[0].metadata["checks"][-1]
     assert check["actual"] is (True if expected == "passed" else None)
     assert check["status"] == ("passed" if expected == "passed" else "not_run")
+
+
+@pytest.mark.asyncio
+async def test_model_pass_cannot_override_insufficient_ttft_samples():
+    from tests.test_ai_stream_sla import mixed_measurement
+
+    values = await source(document=mixed_measurement(criteria(min_samples_per_stage=2, max_ttft_p95_ms=1000)))
+    outcome = await assess(values, entry="transaction")
+    assert outcome.completion.status == "blocked"
+    verification, = outcome.verification_results
+    check, = [row for row in verification.metadata["checks"] if row["method"] == "server_sla"]
+    assert check["status"] == "not_run" and check["actual"] is None
+    assert check["sla_result"]["missing_metrics"] == ["ai_stream.stages.0.ttft_ms.count"]
 
 
 @pytest.mark.asyncio

@@ -92,7 +92,8 @@ class PerfReportBuilder:
         sla = AIStreamSLA.model_validate(load["sla"])
         missing, violations = [], []
         def judge(summary, prefix, minimum):
-            if summary["measured_complete_count"] < minimum:
+            sufficient = summary["measured_complete_count"] >= minimum
+            if not sufficient:
                 missing.append(prefix + "measured_complete_count")
             if summary["status"] != "complete":
                 missing.append(prefix + "measurements")
@@ -102,6 +103,12 @@ class PerfReportBuilder:
                     continue
                 actual = summary[metric][quantile] if quantile is not None else summary[metric]
                 key = prefix + metric + ("." + quantile if quantile is not None else "")
+                # A measured tool-only response contributes tokens and total
+                # time but no TTFT. P95 and P99 share one observation count.
+                if sufficient and quantile is not None and actual is not None and summary[metric]["count"] < minimum:
+                    count_key = prefix + metric + ".count"
+                    if count_key not in missing:
+                        missing.append(count_key)
                 if actual is None:
                     missing.append(key)
                 elif (actual < threshold if direction == "lower" else actual > threshold):
