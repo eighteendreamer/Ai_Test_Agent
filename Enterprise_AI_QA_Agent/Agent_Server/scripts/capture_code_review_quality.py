@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from scripts.code_review_quality_gate import Capture, Dataset, ROOT, digest, load_dataset
+from src.application.models.framework_model_evidence import FrameworkModelEvidence
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.framework_application_projection import require_application_commit
 from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
@@ -92,20 +93,28 @@ async def export_committed_review(settings, *, dataset, case_id, task_id, sessio
     case, binding, graph, asset, proof, snapshot, marker, elapsed, observation = values
     tool_sets = set()
     request_hashes = []
+    repeated_usage = []
+    evidence = FrameworkModelEvidence(objects=objects)
     for call in snapshot.calls:
         ref = call.request
         if ref is None or ref.sha256 != call.intent.request_sha256:
             raise ValueError("Capture requires the original model request object")
-        saved = await objects.read_object_uri(ref.storage_uri)
-        raw = saved["content"]
-        if len(raw) != ref.size_bytes or hashlib.sha256(raw).hexdigest() != ref.sha256:
-            raise ValueError("Capture model request object differs from its original digest")
-        request = json.loads(raw)
+        request = await evidence.read(ref)
         if (request.get("configuration_fingerprint") != call.intent.model_config_fingerprint
             or not isinstance(request.get("tools"), list)):
             raise ValueError("Capture model request configuration or tool schema is unavailable")
         tool_sets.add(digest(request["tools"]))
         request_hashes.append(ref.sha256)
+        # As in completed graph recovery, only the settled response belongs
+        # to this call. Legacy/non-streaming observations remain unknown.
+        repeated = None
+        if call.settled_response_id is not None:
+            selected, = [row for row in call.response_observations if row.observation_id == call.settled_response_id]
+            payload = await evidence.read_response(binding, call.intent, selected.response)
+            stream = payload.get("observations", {}).get("stream_performance_v1")
+            if stream is not None:
+                repeated = "repeated_terminal_usage" in stream["limitations"]
+        repeated_usage.append(repeated)
     state = asset.runtime_result.state
     from src.schemas.framework_cognitive_result import validate_cognitive_completion
 
@@ -143,6 +152,7 @@ async def export_committed_review(settings, *, dataset, case_id, task_id, sessio
         "postgres_snapshot": observation["snapshot_id"], "capture_sha256": digest(capture),
         "output_tokens_by_call": [call.usage.output_tokens if call.usage is not None else None
             for call in snapshot.calls],
+        "repeated_terminal_usage_by_call": repeated_usage,
         "request_object_sha256": request_hashes, "tool_schema_sets_sha256": sorted(tool_sets)}}
 
 

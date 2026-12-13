@@ -42534,3 +42534,15 @@ P0 回看 §52–54。原五条消息中两条反序是 PostgreSQL Delta 按任�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E §11、§12.2、H01/H09 | §1219、§1226–1227 | framework_stream_observation、图/单元计量 | 原件复现、6 红 1 过 → 7 过、扩大 181 过 | 配置质量验收的重复报量、真实模型质量与独立裁决待验 | 本节同提交，见 git log |
+
+## 1228. v4 D §6.2、§13.4、§17.2 配置模型质量验收和结算响应原件（2026-12-13）
+
+§1227 提交 `79efd5318`。沿用 §1219 的独立执行与 §1078 的计数，在第二次结构化响应中按相同形状报告两次 169。实际响应观察具有 repeated_terminal_usage，旧入口仅核对 SDK 输出 [3,338] 和单次上限 2048，实测进入评分得到 partial。独立损坏反例表明旧导出只读取请求对象，结算响应已损坏仍能导出。对照 framework_model_call_policy._restore_completed_graph 选择 settled_response_id 的规则，导出使用 FrameworkModelEvidence.read/read_response 复核原件大小、摘要、绑定与调用身份。observation.json 增加按账本顺序的 repeated_terminal_usage_by_call。无结算引用或无流式观察保留 null，有观察时只报告是否存在重复标记，不追溯推定历史供应商报量正确。配置回调校验长度、类型并在命中时拒绝评分。capture v1、SDK 用量、业务恢复权和既有账本不变。同步质量门及 docs/model-stream-performance-contract.md 的 §1226–1228 契约。
+
+环境同 §1219，每组先确认 DB10 为空且无其它连接，仅将 QA_ISOLATED_RUNTIME_REDIS_URL 指向 DB10。设置 RUN_LIVE_EXECUTION_CLI_TESTS=1 与 QA_RUN_LIVE_RUSTFS_TESTS=1，未开启供应商开关。Agent_Server 下沿用下列完整组命令参数，红测选 `tests/test_configured_review_quality_loopback_cli.py::test_configured_selection_reaches_original_cli_capture_with_capped_actual_wire[True] tests/test_code_review_quality_capture.py::test_capture_rejects_scoped_source_and_object_drift_without_writes`，f1228-red **2 failed／152.29s**，均为 DID NOT RAISE ValueError。单独 `& $py -X utf8 -m pytest tests/test_configured_review_quality_contract.py -q -rs --tb=short`，f1228-contract-red **7 failed、5 passed／9.59s**，旧回调不接受新增参数。两组共同复验 f1228-target **14 passed／132.09s**，JUnit SHA256 d448d5fb57fde573fa9e8325da5fd708998e5bb0eda06b4dd73acba5dc21d0dd。独立进程保留 [3,338]、[false,true]，未启动评分、未增加请求。
+
+扩大 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_configured_review_quality_loopback_cli.py tests/test_code_review_quality_capture_cli.py tests/test_code_review_quality_failure_cli.py tests/test_configured_review_quality_contract.py tests/test_code_review_quality_capture.py tests/test_code_review_quality_execution_contract.py tests/test_code_review_quality_gate.py -v -rs --tb=short --basetemp=C:/qa-1228-full --junitxml=.codex-logs/f1228-full.xml` **61 passed、0 skipped、0 deselected／524.64s**，JUnit SHA256 7c9df562747899dcc03d88d10108de3ccc400d9e735ce6e6b8209f2c41eaa653。首次复读误包含 3 个 runtime 取得前即退出的单元替身，KeyError owned_redis_keys_removed。按独立执行清单核实恰好五场，5 份 PG 行摘要、40 份对象的 SHA 与大小均匹配，每场清理自有 8 对象、4 键，剩余 0。两份非流式源码各两次导出 [null,null]，正常流两次 [false,false]，同场双次 capture 摘要相同，三场评分均 partial。重复场只导出一次，未评分，缺结构化场无捕获，所有 release_ready=false。复验 DB10 空、DB12 仅原流摘要未变，独立 PG 均已停机清理。保留进程断连记录。六文件 compileall 和限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §6.2、§13.4、§17.2 | §1218–1219、§1226–1228 | capture_code_review_quality、配置校验与五个测试模块、两份契约 | 独立 2 红、回调 7 红 → 14 过、扩大 61 过 | 本机受控模型及真实四存储。供应商实际输出上限和重复报量未解决，真实结构化双例与独立裁决未通过 | 本节同提交，见 git log |

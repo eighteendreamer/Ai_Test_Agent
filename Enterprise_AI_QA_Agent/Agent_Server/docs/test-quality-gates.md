@@ -2112,3 +2112,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1226 Chat 流式计量须分别保存 SDK 用量和本次请求原生末帧的输出计数。终止 choice 和后续空 choices 使用相同的完整三项计数时，标注 repeated_terminal_usage，禁止纳入已确认 Token 吞吐。保留截断、EOF 等独立限制。覆盖普通 SDK、LangChain、官方图、监控、性能报告和原始对象读回，不能改写消息或根预算，不能通过重发获取更好结果。
 
 §1227 正式图流式计量按一次请求内唯一的 AIMessage 判断。ToolStrategy 附带的本地 ToolMessage 不贡献首字、Token 或新的模型调用。四传输均验证原结构化结果、工具配对、原消息、账本与监控，Chat 额外覆盖重复 usage。没有 AIMessage 或存在多个候选时不生成单条流指标，不改变原生终态比较。
+
+§1228 配置审查质量入口在独立评分前复核每次结算响应。按 settled_response_id 唯一选择，使用 FrameworkModelEvidence 按大小、摘要和请求身份读取。observation.json 的 repeated_terminal_usage_by_call 与 output_tokens_by_call 使用相同的账本顺序。未观察到流时保留 null，当前流按原件是否含重复限制给出布尔值。重复报量即使低于上限也拒绝进入评分，原始捕获、限额与实际 SDK 计数保持不变。回归须包括两种配置流、两份非流式冻结源码、缺结构化结果、请求和响应对象损坏、评分前拒绝和自有资源结清。

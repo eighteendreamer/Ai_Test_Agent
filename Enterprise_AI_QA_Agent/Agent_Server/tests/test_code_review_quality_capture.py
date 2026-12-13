@@ -222,6 +222,15 @@ async def test_capture_rejects_scoped_source_and_object_drift_without_writes(pro
                 await exporter(h.settings, **kwargs)
         finally:
             item.client.objects[(bucket, key)] = (content, content_type)
+        selected, = [row for row in call.response_observations if row.observation_id == call.settled_response_id]
+        bucket, key = item.objects._parse_rustfs_uri(selected.response.storage_uri)
+        content, content_type = item.client.objects[(bucket, key)]
+        item.client.objects[(bucket, key)] = (b"corrupted-response-object", content_type)
+        try:
+            with pytest.raises(ValueError, match="digest"):
+                await exporter(h.settings, **kwargs)
+        finally:
+            item.client.objects[(bucket, key)] = (content, content_type)
         assert originals(h) == before and len(item.requests) == 2
 
 

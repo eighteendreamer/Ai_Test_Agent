@@ -71,13 +71,18 @@ async def test_configured_execution_calls_original_quality_chain_without_catalog
             expected_sha256=model_config_fingerprint(record))
         capture = {"configuration": {"model_config_sha256": expected},
             "measurements": {"model_calls": 2, "input_tokens": 14, "output_tokens": 6}}
-        kwargs["validate_capture"](capture, output_tokens_by_call=[3, 3])
+        kwargs["validate_capture"](capture, output_tokens_by_call=[3, 3], repeated_terminal_usage_by_call=[False, False])
+        for flags in (None, [False], [0, 1], ["false", None]):
+            with pytest.raises(ValueError, match="per-call usage flags differ"):
+                kwargs["validate_capture"](capture, output_tokens_by_call=[3, 3], repeated_terminal_usage_by_call=flags)
+        with pytest.raises(ValueError, match="call 1 repeated terminal usage"):
+            kwargs["validate_capture"](capture, output_tokens_by_call=[3, 3], repeated_terminal_usage_by_call=[True, False])
         for invalid in (None, [6], [True, 5], [None, 6], [-1, 7], [3, 4]):
             with pytest.raises(ValueError, match="per-call output differs"):
-                kwargs["validate_capture"](capture, output_tokens_by_call=invalid)
+                kwargs["validate_capture"](capture, output_tokens_by_call=invalid, repeated_terminal_usage_by_call=[None, None])
         kwargs["validate_capture"]({**capture,
             "measurements": {**capture["measurements"], "output_tokens": 2048}},
-            output_tokens_by_call=[0, 2048])
+            output_tokens_by_call=[0, 2048], repeated_terminal_usage_by_call=[None, None])
         return capture
     monkeypatch.setattr(module.quality, "execute_frozen_review_case", shared)
     capture = await module.execute_configured_review_case(tmp_path, (), case_index=0,
@@ -105,7 +110,7 @@ async def test_configured_execution_propagates_explicit_remaining_call_cap(tmp_p
         capped = ModelConfigRecord.model_validate({**record.model_dump(), "max_output_tokens": 2048})
         capture = {"configuration": {"model_config_sha256": model_config_fingerprint(capped)},
             "measurements": {"model_calls": 2, "input_tokens": 14, "output_tokens": 6}}
-        kwargs["validate_capture"](capture, output_tokens_by_call=[3, 3])
+        kwargs["validate_capture"](capture, output_tokens_by_call=[3, 3], repeated_terminal_usage_by_call=[False, False])
         return capture
 
     monkeypatch.setattr(module.quality, "execute_frozen_review_case", shared)
@@ -138,7 +143,7 @@ async def test_configured_capture_rejects_each_reported_output_over_limit(tmp_pa
     async def shared(directory, release, **kwargs):
         capture = {"configuration": {"model_config_sha256": expected},
             "measurements": {"model_calls": len(outputs), "input_tokens": 14, "output_tokens": sum(outputs)}}
-        kwargs["validate_capture"](capture, output_tokens_by_call=outputs)
+        kwargs["validate_capture"](capture, output_tokens_by_call=outputs, repeated_terminal_usage_by_call=[None] * len(outputs))
         return capture
 
     monkeypatch.setattr(module.quality, "execute_frozen_review_case", shared)

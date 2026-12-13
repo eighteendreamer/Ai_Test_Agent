@@ -34,7 +34,9 @@
 
 ## 不完整与多请求
 
-只有单次 HTTP 请求、响应 EOF 确认、协议终态确认、原完成分类为 complete/tool_calls、正总时长且合法原生 output usage，才计算 `output_tokens_per_second`。缺终态、截断、网络未确认或多物理请求不计算已完成吞吐；观测不改变原响应状态或错误处理。多请求时 TTFT/阶段时长置空，不把多个物理尝试合并为一个样本。
+只有单次 HTTP 请求、响应 EOF 确认、协议终态确认、原完成分类为 complete/tool_calls、正总时长且原生 output usage 有效且无已知重复时，才计算 `output_tokens_per_second`。缺终态、截断、网络未确认或多物理请求不计算已完成吞吐。多请求时 TTFT/阶段时长置空，不把多个物理尝试合并为一个样本。
+
+Chat 的终止 choice 与后续空 choices 帧若在同一次请求中报告完全相同的非负整数三元组（prompt、completion、total），`limitations` 增加 `repeated_terminal_usage`。观察保留原生末帧输出数，账本保留 SDK 计数，监控与性能报告排除该样本。不能据此推算账单或改写历史资产。配置模型质量捕获在 observation.json 中按原账本顺序给出 `repeated_terminal_usage_by_call`。true 表示结算响应已记录该限制，false 表示该流式观察不含该标志，缺少结算引用或流式观察时为 null。该标志不追溯证明旧版本供应商没有重复报量。命中重复的调用即使在输出上限内也不进入配置验收评分。见实施记录 §1226–1228。
 
 当前限制代码：`http_request_unobserved`、`multiple_http_attempts`、`response_eof_unconfirmed`、`protocol_terminal_unconfirmed`、`response_not_complete`、`response_duration_unavailable`、`output_usage_unavailable`、`text_unobserved`。异常直接抛出而没有 DTO 结果的路径当前不附加性能字典；原预算、unknown 请求及故障证据机制继续负责这些失败。
 
@@ -44,7 +46,7 @@
 
 主调用的 `FrameworkModelCallMiddleware` 与自动摘要的 `governed_summarization` 共用 `observe_framework_model`，按与原intent相同的配置传输绑定独立 `ProviderCallObservation`，不复用可能属于上层DTO或其它请求的observer。该作用域只负责模型副本的cache关闭、官方客户端观测绑定、callbacks及HTTP关闭，覆盖原policy的发送、证据保存和结算；原配置指纹与send权限仍由原policy核对，不新增执行层。通过官方 `merge_configs` 合并模型原callback与一个inline只读callback，后者只观察当前调用的 `chunk.message.text`，过滤reasoning/工具参数，不把其它root/子图调用混入本次计时。
 
-实际观察到HTTP请求及流式chunk、且原response包含单一AI message时，通过统一snapshot计算值。Chat沿§480原生usage存在性边界；Responses、Anthropic和Gemini使用原observer已经捕获的完整响应字节，在内存中交给固定版SDK的SSEDecoder／HttpResponse.segments读取，不新增HTTP、不复制SDK生成循环或另写SSE解析器。Anthropic以原_client_params重绑官方异步客户端，保留headers、base URL、重试、timeout及原proxy。非流式、无HTTP替身或多message响应省略性能观测。工具专属call仍可保留实际usage/EOF事实，但文本TTFT为null；后续模型call另有独立计时。没有更改模型消息、usage标准化、工具执行、图条件回边或checkpoint。
+实际观察到HTTP请求及流式chunk、且原response包含唯一 AIMessage 时，通过统一snapshot计算值。Chat沿§480原生usage存在性边界。Responses、Anthropic和Gemini使用原observer已经捕获的完整响应字节，在内存中交给固定版SDK的SSEDecoder／HttpResponse.segments读取，不新增HTTP、不复制SDK生成循环或另写SSE解析器。Anthropic以原_client_params重绑官方异步客户端，保留headers、base URL、重试、timeout及原proxy。非流式、无HTTP替身、没有 AIMessage 或有多条 AIMessage 时省略性能观测。ToolStrategy 附带的本地 ToolMessage 不增加模型回复数，也不贡献文本。工具专属call仍可保留实际usage/EOF事实，但文本TTFT为null。后续模型call另有独立计时。没有更改模型消息、usage标准化、工具执行、图条件回边或checkpoint。
 
 Responses仅终态response.completed／incomplete／failed提供最终usage和完成分类；created、文本、EOF或通用[DONE]均不能代替协议终态。Anthropic使用message_delta原生usage，不把message_start的初始output_tokens=0当作最终计数，且stop_reason与message_stop均须观察到。Gemini使用原usageMetadata.candidatesTokenCount和finishReason，不将标准化output_tokens中叠加的thoughtsTokenCount用于本字段；原预算usage保持不变。
 
