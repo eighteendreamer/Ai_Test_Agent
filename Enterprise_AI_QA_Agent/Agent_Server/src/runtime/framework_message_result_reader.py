@@ -66,15 +66,12 @@ def _originals(tasks, binding, task_id, *, native=None, expected=None):
 
 def read_terminal_message_originals(cur, tasks, binding, task_id):
     """Retain the artifact row digest across native I/O and the final admission transaction."""
-    from src.runtime.framework_tool_materials import read_terminal_tool_materials
+    from src.runtime.framework_tool_materials import read_terminal_tool_inputs
 
     facts = _read_message_facts(cur, tasks, binding, task_id, allow_unsealed=True)
     original, source, read, jobs, _, _, _, applied, budget = facts
-    artifact_digest = None
-    if len(jobs) > len(applied):
-        applied, artifact_digest = read_terminal_tool_materials(cur, tasks._settings, source, original, jobs, applied,
-            checkpoint_id=read.completion.native_terminal.checkpoint_id if read else None)
-    return (*facts[:-2], artifact_digest, applied, budget)
+    inputs = read_terminal_tool_inputs(cur, tasks._settings, source, original, jobs, applied, read)
+    return (*facts[:-2], inputs.artifact_digest, inputs, budget)
 
 
 def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False, allow_recovery_predecessor=False):
@@ -244,11 +241,12 @@ def _read_message_facts(cur, tasks, binding, task_id, *, allow_unsealed=False, a
     return (original, source, read, jobs, model_hash, _tool_hash(cur, settings, binding),
         stage.source_sha256, applied, budget)
 
-def project_original_message_result(original, source, read, native, jobs, *, applied_materials=()):
+def project_original_message_result(original, source, read, native, inputs):
     """Same deterministic projection for a read and its owned admission recheck."""
+    from src.runtime.framework_tool_materials import project_terminal_tool_materials
+
     binding = source.binding
-    materials = _tool_materials(original, binding, native.values.get("messages", []), jobs,
-        applied_materials=applied_materials)
+    materials = project_terminal_tool_materials(original, binding, native, read.event_log, inputs)
     facts = project_deep_agent_callback_facts(read.event_log, turn_id=binding.turn_id,
         returned_event_offset=read.returned_event_offset)
     root_model_budget = (read.event_log[-1]["payload"].get("root_model_budget")
@@ -270,12 +268,11 @@ def project_original_message_result(original, source, read, native, jobs, *, app
 async def read_completed_message(tasks, binding, task_id, *, native_reader):
     try:
         before = await asyncio.to_thread(_originals, tasks, binding, task_id)
-        original, source, read, jobs, model_hash, tool_hash, _, _, applied, _ = before
+        original, source, read, _, model_hash, tool_hash, _, _, inputs, _ = before
         async with native_reader(original, source=source) as (agent, saver):
             native = await _read_native(agent, saver, source, read.completion if read else None)
         read = await asyncio.to_thread(_originals, tasks, binding, task_id, native=native, expected=before)
-        projected, verifications = project_original_message_result(original, source, read, native, jobs,
-            applied_materials=applied)
+        projected, verifications = project_original_message_result(original, source, read, native, inputs)
         assembled = FrameworkMessageResultRead(original, source, read.completion, projected,
             model_hash, tool_hash, before, verifications, read.checkpoint_event_prefix,
             native if read.completion is None else None)

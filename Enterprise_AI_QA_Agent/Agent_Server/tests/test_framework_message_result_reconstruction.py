@@ -60,6 +60,10 @@ async def message_asset_gap(fresh_runtime_harness, monkeypatch, request):
             **({"large": "x" * 60_000} if selected == "large" else {})}
 
     h.runtime._tool_runtime_service._handlers[tool_key] = handle
+    if selected == "refused":
+        from tests.test_framework_approval_runtime import refuse_after_exposure
+
+        refuse_after_exposure(h, monkeypatch, tool_key)
     if selected == "budget":
         from src.application.models.framework_model_budget_projection import capture_model_budget_material
         adapter = h.runtime._deep_agent_bound_runtime_adapter
@@ -131,6 +135,11 @@ async def message_asset_gap(fresh_runtime_harness, monkeypatch, request):
             on_graph_input=lambda raw: h.stages.record_graph_input(h.owner.runtime_owner, raw),
             on_runtime_result=before_asset)
     h.oracle, = captured
+    if selected == "refused":
+        assert not h.effects and await h.jobs.list_jobs(session_id=h.session_id) == []
+        assert len(h.oracle.tool_messages) == len(h.oracle.state["tool_results"]) == 2
+        assert all(item["status"] == "denied" and item["job_id"] is None
+            for item in h.oracle.state["tool_results"])
     assert not h.oracle.approvals and not h.oracle.pending_turn
     h.expired = await expire(h, h.owner)
     assert "runtime_result_asset" not in h.stages.get(h.initial_task_id, h.session_id).source_manifest
@@ -153,7 +162,7 @@ def tool_originals(h):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("message_asset_gap", ["none", "tools", "api-tester", "failed", "large", "budget", "planning",
-    "history", "attachments"], indirect=True)
+    "history", "attachments", "refused"], indirect=True)
 async def test_message_original_result_is_complete_repeatable_and_read_only(message_asset_gap, monkeypatch):
     h = message_asset_gap
     stage = h.stages.get(h.initial_task_id, h.session_id)
@@ -186,6 +195,40 @@ async def test_message_original_result_is_complete_repeatable_and_read_only(mess
     assert await h.store.get_latest_snapshot(h.session_id) is None
     # Read output is material only; the existing admission must still refuse.
     assert await h.tasks.ensure_framework_message_recovery(h.owner.id) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message_asset_gap", ["refused"], indirect=True)
+async def test_terminal_jobless_tool_needs_exact_governance_pair(message_asset_gap):
+    from src.runtime.framework_tool_materials import read_unapproved_tool_materials
+
+    h = message_asset_gap
+    original, messages = tool_originals(h)
+    events = h.oracle.state["event_log"]
+    call_id = h.oracle.state["tool_results"][0]["call_id"]
+    request, settled = [i for i, event in enumerate(events) if event["payload"].get("call_id") == call_id]
+
+    def read(log, native=messages):
+        return read_unapproved_tool_materials(original, h.binding, native, [], event_log=log,
+            verify_ordinary_sources=True)
+
+    assert [item.message for item in read(events)] == h.oracle.tool_messages
+    for index in (request, settled):
+        with pytest.raises(FrameworkMessageStageRecoveryRequired):
+            read(events[:index] + events[index + 1:])
+    for key, value in (("call_id", "foreign"), ("tool_job_id", "unknown"), ("replayed", True)):
+        changed = deepcopy(events)
+        changed[settled]["payload"][key] = value
+        with pytest.raises(FrameworkMessageStageRecoveryRequired):
+            read(changed)
+    changed = deepcopy(events)
+    changed[settled]["timestamp"] = "2020-01-01T00:00:00+00:00"
+    with pytest.raises(FrameworkMessageStageRecoveryRequired):
+        read(changed)
+    with pytest.raises(FrameworkMessageStageRecoveryRequired):
+        read([*events, events[settled]])
+    with pytest.raises(FrameworkMessageStageRecoveryRequired):
+        read(events, [item for item in messages if getattr(item, "name", None) != "inspect_value"])
 
 
 @pytest.mark.asyncio

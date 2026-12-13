@@ -20,7 +20,7 @@ from tests.test_framework_approval_recovery import run_delivery
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("message_asset_gap", ["api-tester", "none", "tools", "failed", "large", "budget", "planning",
-    "history", "recovered", "attachments"], indirect=True)
+    "history", "recovered", "attachments", "refused"], indirect=True)
 async def test_terminal_delivery_seals_original_and_runs_only_the_existing_finalizer(message_asset_gap, monkeypatch):
     h = message_asset_gap
     before = h.stages.get(h.initial_task_id, h.session_id)

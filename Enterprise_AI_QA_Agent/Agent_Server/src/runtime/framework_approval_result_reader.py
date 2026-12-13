@@ -121,7 +121,7 @@ def read_approval_originals(cur, tasks, binding, task_id, continuation, *, allow
         # budget in its result summary. This is NOT automatic admission;
         # nonempty ledgers still require original captured material.
         _require(not budget.calls, "Approval result original root model budget material is missing")
-    from src.runtime.framework_tool_materials import read_prepared_approval_materials, read_terminal_tool_materials
+    from src.runtime.framework_tool_materials import read_prepared_approval_materials, read_terminal_tool_inputs
     from src.runtime.postgres_tool_job_store import _job_from_row
 
     materials = read_prepared_approval_materials(cur, binding, manifest["approval_graph_inputs"],
@@ -130,17 +130,13 @@ def read_approval_originals(cur, tasks, binding, task_id, continuation, *, allow
     cur.execute(f"SELECT * FROM {settings.database.postgres_tool_job_table} "
         "WHERE session_id=%s AND turn_id=%s ORDER BY id FOR SHARE", (binding.session_id, binding.turn_id))
     jobs = [_job_from_row(row) for row in cur.fetchall()]
-    artifact_digest = None
-    if len(jobs) > len(materials):
-        ordered, artifact_digest = read_terminal_tool_materials(cur, settings, source, preparation.graph_input_asset,
-            jobs, tuple(materials.values()), checkpoint_id=read.completion.native_terminal.checkpoint_id if read else None)
-        materials = {item.record.call_id: item for item in ordered}
-    _require(len(jobs) == len(materials) >= len(initial["tool_results"])
-        and {(job.id, job.call_id) for job in jobs} == {(v.record.job_id, v.record.call_id) for v in materials.values()},
+    inputs = read_terminal_tool_inputs(cur, settings, source, preparation.graph_input_asset,
+        jobs, materials.values(), read)
+    _require({(v.record.job_id, v.record.call_id) for v in materials.values()} <= {(job.id, job.call_id) for job in jobs},
         "Approval result has an unprepared business tool or missing original job")
-    return (preparation, read, materials, budget,
+    return (preparation, read, inputs, budget,
         _model_hash(cur, settings, binding), _tool_hash(cur, settings, binding), stage.source_sha256,
-        artifact_digest, source)
+        inputs.artifact_digest, source)
 
 
 async def _read_native(agent, saver, source, completion):
@@ -154,22 +150,10 @@ async def _read_native(agent, saver, source, completion):
 
 def _require_later_tool_events(binding, initial, events, later):
     """Authenticate post-decision work against the original acknowledged invocation suffix."""
-    from src.runtime.execution_logging import governed_tool_event_payload, governed_tool_event_type
+    from src.runtime.framework_tool_materials import require_governed_pair
 
     for material in later:
-        record = material.record
-        calls = [(index, item) for index, item in enumerate(events)
-            if index >= len(initial["event_log"]) and item["payload"].get("call_id") == record.call_id]
-        _require(record.approval_id is None and [item["type"] for _, item in calls] ==
-            ["tool.execution_requested", governed_tool_event_type(record.status)],
-            "Later ordinary tool has no exact original request and settlement")
-        for index, item in calls:
-            state = {"turn_id": binding.turn_id, "trace_id": initial["trace_id"], "event_log": events[:index]}
-            settled = item["type"] != "tool.execution_requested"
-            expected = governed_tool_event_payload(state, item["type"], binding.runtime_kind,
-                tool_key=record.tool_key, call_id=record.call_id, record=record if settled else None,
-                replayed=item["payload"].get("replayed") if settled else None)
-            _require(item["payload"] == expected, "Later ordinary tool differs from its original event payload")
+        require_governed_pair(binding, initial["trace_id"], events, material.record, offset=len(initial["event_log"]))
 
 
 def project_original_approval_result(preparation, source, read, native, materials):
@@ -188,9 +172,9 @@ def project_original_approval_result(preparation, source, read, native, material
         structured_output_version=preparation.graph_input_asset.feature_flags.get("structured_output_version"),
         summary_coverage_version=preparation.graph_input_asset.feature_flags.get("summary_coverage_version"))
     initial = preparation.graph_input_asset.runtime_preparation.initial_state
-    ordered = sorted(materials.values(), key=lambda item: item.message.metadata["ordinal"])
-    _require([item.record.call_id for item in ordered[:len(initial["tool_results"])]]
-        == [row["call_id"] for row in initial["tool_results"]], "Approval result changed its original tool order")
+    from src.runtime.framework_tool_materials import project_terminal_tool_materials
+
+    ordered = project_terminal_tool_materials(preparation.graph_input_asset, binding, native, read.event_log, materials)
     _require_later_tool_events(binding, initial, read.event_log, ordered[len(initial["tool_results"]):])
     projected = project_original_completed_turn(preparation=preparation.graph_input_asset.runtime_preparation,
         result=result, binding=binding, facts=facts, event_log=read.event_log,

@@ -14,7 +14,7 @@ from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset
 from tests.test_framework_approval_result_reconstruction import (
     harness, checkpoint_harness, projection_harness, fresh_runtime_harness,
-    prepared_approval_runtime, approval_asset_gap,
+    prepared_approval_runtime, approval_asset_gap, assert_jobless_refusal,
 )
 from tests.test_framework_approval_graph_input import frozen_approval_result
 from tests.test_framework_approval_recovery import run_delivery
@@ -76,7 +76,9 @@ async def test_new_result_time_is_the_original_durable_graph_boundary(frozen_app
     pytest.param({"tool_key": "api-tester", "ordinary_before_approval": True, "transcript_lifecycle": True},
         id="ordinary-first"),
     pytest.param({"tool_key": "api-tester", "ordinary_after_approval": True, "transcript_lifecycle": True},
-        id="ordinary-last")], indirect=True)
+        id="ordinary-last"),
+    pytest.param({"tool_key": "api-tester", "ordinary_after_approval": True, "refuse_ordinary": True,
+        "transcript_lifecycle": True}, id="refused-last")], indirect=True)
 @pytest.mark.parametrize("approval_asset_gap", ["approved", "denied", {"decision": "approved", "capture_budget": True}], indirect=True)
 async def test_owned_reconciliation_seals_original_and_delivers_only_finalization(approval_asset_gap, monkeypatch):
     from src.application.deep_agents.framework_transcript import serialize_messages
@@ -97,7 +99,10 @@ async def test_owned_reconciliation_seals_original_and_delivers_only_finalizatio
     budget = await h.calls.snapshot(h.binding)
     receipts = [receipt(h, key) for key in ("A", "B")]
     jobs = [await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")]
-    if hasattr(h, "ordinary_jobs"):
+    refused = any(row["job_id"] is None for row in h.oracle.state["tool_results"])
+    if refused:
+        await assert_jobless_refusal(h)
+    elif hasattr(h, "ordinary_jobs"):
         ordinary_id, = h.ordinary_jobs
         ordinary_job = await h.jobs.get_job(ordinary_id)
         assert ordinary_job.status.value == "completed" and ordinary_job.artifact_count == 1
@@ -155,7 +160,12 @@ async def test_owned_reconciliation_seals_original_and_delivers_only_finalizatio
     assert await h.calls.snapshot(h.binding) == budget
     assert [receipt(h, key) for key in ("A", "B")] == receipts
     assert [await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")] == jobs
-    if hasattr(h, "ordinary_jobs"):
+    if refused:
+        await assert_jobless_refusal(h)
+        session = await h.store.get_session(h.session_id)
+        original = h.oracle.tool_messages[-1]
+        assert [message for message in session.messages if message.id == original.id] == [original]
+    elif hasattr(h, "ordinary_jobs"):
         assert h.ordinary_jobs == [ordinary_id] and await h.jobs.get_job(ordinary_id) == ordinary_job
         session = await h.store.get_session(h.session_id)
         original, = [item for item in h.oracle.tool_messages if item.metadata["tool_call_id"] == ordinary_job.call_id]

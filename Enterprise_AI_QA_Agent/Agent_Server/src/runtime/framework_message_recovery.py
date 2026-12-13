@@ -674,7 +674,7 @@ class FrameworkMessageRecovery:
             read = seal_reconstructed_event_log(cur, self._tasks, source, prepared, original.native_read,
                 current[-1], original.runtime_result.state["event_log"])
             projected, verifications = project_original_message_result(prepared, source, read, original.native_read,
-                current[3], applied_materials=current[-2])
+                current[-2])
             if projected != original.runtime_result or verifications != original.verification_results:
                 _reject("Original message projection changed before admission sealing")
         initial = prepared.runtime_preparation

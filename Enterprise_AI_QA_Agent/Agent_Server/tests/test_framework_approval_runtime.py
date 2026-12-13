@@ -37,6 +37,22 @@ def register_ordinary_inspection(registry):
     registry.register_dynamic(descriptor, "inspect_readonly")
 
 
+def refuse_after_exposure(h, monkeypatch, tool_key):
+    adapter = h.runtime._deep_agent_bound_runtime_adapter
+    execute = adapter.execute
+
+    async def revoke_after_exposure(request):
+        descriptor = h.registry.get(tool_key)
+        permission = descriptor.permission_level
+        descriptor.permission_level = "restricted"
+        try:
+            return await execute(request)
+        finally:
+            descriptor.permission_level = permission
+
+    monkeypatch.setattr(adapter, "execute", revoke_after_exposure)
+
+
 def build_runtime(h, *, responses=None, model_call_policy=None, structured_output_enabled=False, new_turns_enabled=True):
     tools = ToolRuntimeService(tool_job_service=h.jobs)
 

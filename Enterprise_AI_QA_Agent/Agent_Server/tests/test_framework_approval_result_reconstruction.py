@@ -116,6 +116,40 @@ async def test_assetless_approval_result_is_assembled_from_durable_originals(app
     await assert_original_approval_unchanged(approval_asset_gap, monkeypatch)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"ordinary_before_approval": True, "refuse_ordinary": True, "transcript_lifecycle": True},
+    {"ordinary_after_approval": True, "refuse_ordinary": True, "transcript_lifecycle": True},
+], indirect=True, ids=["before", "after"])
+async def test_jobless_refusal_survives_approval_asset_gap(approval_asset_gap, monkeypatch):
+    h = approval_asset_gap
+    await assert_jobless_refusal(h)
+    await assert_original_approval_unchanged(h, monkeypatch)
+    await assert_jobless_refusal(h)
+
+
+async def assert_jobless_refusal(h):
+    from langchain_core.messages import ToolMessage
+    from src.application.deep_agents.framework_transcript import deserialize_messages
+
+    assert h.ordinary_jobs == []
+    assert {job.id for job in await h.jobs.list_jobs(session_id=h.session_id)} == {
+        h.proposals[key].job.id for key in ("A", "B")}
+    rows = h.oracle.state["tool_results"]
+    refused, = [row for row in rows if row["tool_key"] == "inspect_readonly"]
+    assert refused["status"] == "denied" and refused["job_id"] is None and refused["approval_id"] is None
+    position = 0 if refused["input"]["value"] == "first" else 2
+    assert len(rows) == 3 and rows[position] == refused
+    assert h.oracle.tool_messages[position].metadata["tool_call_id"] == refused["call_id"]
+    native = deserialize_messages(h.oracle.state["framework_messages"])
+    response, = [item for item in native if isinstance(item, ToolMessage) and item.name == "inspect_readonly"]
+    assert response.tool_call_id == ("ordinary" if position == 0 else "later")
+    events = [item for item in await h.store.list_events(h.session_id)
+        if item.payload.get("call_id") == refused["call_id"]]
+    assert [item.type for item in events] == ["tool.execution_requested", "tool.execution_denied"]
+    assert events[-1].payload["tool_job_id"] is None and events[-1].payload["message"] == refused["summary"]
+
+
 async def assert_original_approval_unchanged(h, monkeypatch):
     stage = h.stages.get(h.initial_task_id, h.session_id)
     events = await h.store.list_events(h.session_id)
@@ -194,7 +228,13 @@ async def test_later_tool_requires_its_request_and_settlement_in_this_invocation
     result = await read_original(h, monkeypatch)
     initial = result.preparation.graph_input_asset.runtime_preparation.initial_state
     call_id = h.oracle.state["tool_results"][-1]["call_id"]
-    later = result.originals[2][call_id]
+    from src.application.deep_agents.framework_transcript import deserialize_messages
+    from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
+
+    native = deserialize_messages(result.runtime_result.state["framework_messages"])
+    later, = [parse_tool_projection(item.artifact[TOOL_PROJECTION_KEY]) for item in native
+        if getattr(item, "tool_call_id", None) == "later"]
+    assert later.record.call_id == call_id
     events = result.runtime_result.state["event_log"]
     request, settled = [i for i, event in enumerate(events) if event["payload"].get("call_id") == call_id]
     assert len(initial["event_log"]) <= request < settled

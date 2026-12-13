@@ -295,6 +295,10 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
                 "artifacts": [{"type": "cli_transcript", "label": "result.json", "content": "{}"}]}
 
         h.runtime._tool_runtime_service._handlers["inspect_readonly"] = read_once
+        if selected.get("refuse_ordinary"):
+            from tests.test_framework_approval_runtime import refuse_after_exposure
+
+            refuse_after_exposure(h, monkeypatch, "inspect_readonly")
     if api_runner_target:
         from src.registry.modes import ModeRegistry
 

@@ -1,6 +1,7 @@
 """Shared tool originals, including authenticated applied approvals, not authority."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 import logging
 
 from langchain_core.messages import AIMessage, ToolMessage
@@ -196,23 +197,40 @@ def read_prepared_ordinary_materials(cur, settings, source, asset, *, checkpoint
     return read_ordinary_slot_materials(cur, settings, asset, binding, messages, jobs, slots, initial["event_log"])
 
 
-def read_terminal_tool_materials(cur, settings, source, asset, jobs, applied, *, checkpoint_id):
-    """A prepared invocation fixes a prefix. Later native tools must account for every remaining Job."""
-    from src.schemas.tool_runtime import ToolExecutionRecord
+@dataclass(frozen=True)
+class TerminalToolInputs:
+    jobs: tuple
+    applied: tuple
+    outputs: dict
+    artifact_digest: str
 
-    binding = source.binding
-    rows = asset.runtime_preparation.initial_state["tool_results"]
+
+def read_terminal_tool_inputs(cur, settings, source, asset, jobs, applied, sealed):
+    """Lock business originals. A refusal may have no Job at all."""
+    from src.application.deep_agents.native_terminal import read_native_terminal_original
+
     approved_ids = {item.record.job_id for item in applied}
     ordinary = [job for job in jobs if job.id not in approved_ids]
-    messages = _original_tool_messages(cur, settings, source, asset, checkpoint_id)
     outputs, artifact_digest, _ = read_projected_job_outputs(cur, settings, ordinary, include_artifact_digest=True)
-    ordered = read_unapproved_tool_materials(asset, binding, messages, jobs, applied_materials=applied,
-        projected_outputs=outputs, verify_ordinary_sources=True)
+    # Unsealed admission already verifies this exact state with its ACK prefix.
+    if sealed is not None and (ordinary or _refusal_events(sealed.event_log)):
+        read_native_terminal_original(cur, settings, source, sealed.completion.native_terminal, asset)
+    return TerminalToolInputs(tuple(jobs), tuple(applied), outputs, artifact_digest)
+
+
+def project_terminal_tool_materials(asset, binding, native, events, inputs):
+    """Only the verified completion or checkpoint prefix can authenticate jobless slots."""
+    from src.schemas.tool_runtime import ToolExecutionRecord
+
+    rows = asset.runtime_preparation.initial_state["tool_results"]
+    ordered = read_unapproved_tool_materials(asset, binding, native.values.get("messages", []), inputs.jobs,
+        applied_materials=inputs.applied, event_log=events,
+        projected_outputs=inputs.outputs, verify_ordinary_sources=True)
     _require(len(ordered) >= len(rows) and all(
         item.record.call_id == row["call_id"] and (item.record == ToolExecutionRecord.model_validate(row)
             if row.get("approval_id") is None else item.record.approval_id == row["approval_id"])
         for row, item in zip(rows, ordered)), "Terminal tools differ from their original prepared prefix")
-    return tuple(ordered), artifact_digest
+    return ordered
 
 
 def read_ordinary_slot_materials(cur, settings, asset, binding, messages, jobs, slots, event_log):
@@ -289,6 +307,30 @@ def _require_ordinary_source(binding, source, material, job, *, original):
         raise FrameworkMessageStageRecoveryRequired("Prepared ordinary tool differs from its original native call") from exc
 
 
+def _refusal_events(events):
+    return [item for item in events if item["type"] in {"tool.execution_denied", "tool.execution_failed"}
+        and item["payload"].get("tool_job_id") is None and item["payload"].get("approval_id") is None]
+
+
+def require_governed_pair(binding, trace_id, events, record, *, offset):
+    """Use the same complete request/settlement payloads as normal execution."""
+    from src.runtime.execution_logging import governed_tool_event_payload, governed_tool_event_type
+
+    calls = [(index, item) for index, item in enumerate(events)
+        if index >= offset and item["payload"].get("call_id") == record.call_id]
+    _require(record.approval_id is None and [item["type"] for _, item in calls] ==
+        ["tool.execution_requested", governed_tool_event_type(record.status)],
+        "Later ordinary tool has no exact original request and settlement")
+    for index, item in calls:
+        state = {"turn_id": binding.turn_id, "trace_id": trace_id, "event_log": events[:index]}
+        settled = item["type"] != "tool.execution_requested"
+        expected = governed_tool_event_payload(state, item["type"], binding.runtime_kind,
+            tool_key=record.tool_key, call_id=record.call_id, record=record if settled else None,
+            replayed=item["payload"].get("replayed") if settled else None)
+        _require(item["payload"] == expected, "Later ordinary tool differs from its original event payload")
+    return calls[-1][1]
+
+
 def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_log=None, projected_outputs=None,
                                   applied_materials=(), ordinary_slots=None, verify_ordinary_sources=False):
     # Application ordinals are completion order, not native task-path order.
@@ -340,18 +382,14 @@ def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_l
         if job is None and event_log is not None:
             # Pre-execution governance can refuse/fail without creating a Job.
             # This is an authenticated audit fact, never external evidence.
-            event_type = {"denied": "tool.execution_denied", "failed": "tool.execution_failed"}.get(record.status)
-            matches = [item for item in event_log if item["type"] == event_type
-                and all(item["payload"].get(key) == value for key, value in {
-                    "turn_id": binding.turn_id, "harness": binding.runtime_kind, "call_id": record.call_id,
-                    "tool_key": record.tool_key, "tool_job_id": None, "approval_id": None,
-                    "status": record.status, "message": record.summary}.items())]
             _require(record.job_id is None and record.approval_id is None and record.status in {"denied", "failed"}
-                and record.started_at is None and record.completed_at is None and len(matches) == 1,
+                and record.started_at is None and record.completed_at is None,
                 "Original refused tool has no matching pre-execution governance audit fact")
             from datetime import datetime, timezone
 
-            timestamp = datetime.fromisoformat(matches[0]["timestamp"])
+            settled = require_governed_pair(binding, original.trace_id, event_log, record, offset=0)
+            _require(settled["payload"]["replayed"] is False, "Original refused tool cannot be a replayed Job")
+            timestamp = datetime.fromisoformat(settled["timestamp"])
             timestamp = timestamp.astimezone(timezone.utc).replace(tzinfo=None) if timestamp.tzinfo else timestamp
             _require(material.message.created_at == timestamp, "Original refused tool has a different display time")
         else:
@@ -367,6 +405,10 @@ def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_l
             "Message result has conflicting original tool materials")
         materials[record.call_id] = material
     ordered = sorted(materials.values(), key=lambda item: item.message.metadata["ordinal"])
+    if verify_ordinary_sources and event_log is not None:
+        _require({item["payload"].get("call_id") for item in _refusal_events(event_log)}
+            == {item.record.call_id for item in ordered if item.record.job_id is None},
+            "Terminal governance audit differs from its original refused tools")
     ordinals = sorted(ordinary_slots) if ordinary_slots is not None else list(range(1, len(ordered) + 1))
     _require(all(materials.get(key) == value for key, value in applied.items())
         and {item.record.job_id for item in ordered if item.record.job_id is not None} == set(by_job)
