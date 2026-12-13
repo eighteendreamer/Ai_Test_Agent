@@ -151,6 +151,11 @@ is_resumable 从 true 变为 false。工作台持续展示未决项，暂停状�
 继续任务完成后 GET 返回 waiting_approval 和原 B，用户才可另行决定。前端组件与 Store 用例分别验证显示和请求，
 后端四场验证真实序列化结果，二者没有合并为一次浏览器端到端演练。
 
+§1209 覆盖回执乱序。暂停、中断和继续的成功回执使先前发起的 GET 失效，按原去抖刷新再取持久状态。
+若本地已读到更大的 event_count 或 snapshot_count，迟到回执只合并本会话未见事件，不回退投影。
+继续请求等待期间只发送一次，失败后允许人工再次提交。runtime.resume_queued、runtime.resumable_snapshot_saved
+与 turn.paused 均触发详情和工具数据刷新，事件本身不授予继续或审批权限。
+
 新 pause v2 保留官方 fan-out task_path 的 str/int/bool 分量，不字符串化，也不伪造 pause interrupt。
 stage39 与冻结 eligibility 是旧 Worker 领取前的格式边界；旧模型节点 pause v1／stage37/38 继续可读。
 该组不覆盖新型审批检查点暂停在应用投影前/后强杀的全部恢复窗口，不能外推现有模型节点 pause 强杀矩阵结果。

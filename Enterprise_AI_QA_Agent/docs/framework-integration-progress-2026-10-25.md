@@ -42321,3 +42321,15 @@ Agent_Server，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framew
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、H10、§16 | §1208 | session、ApprovalDecisionCard、两种基础语言、上述三份测试及 test-quality-gates | 3红，前端649、后端4通过 | 独立验证客户端与后端，未跑浏览器贯通，继续回执并发、断线和全模式发布门仍开放 | 本节同提交，见 git log |
+
+## 1209. v4 C §11、H10、§16 会话控制回执与持久事件的并发顺序（2026-12-13）
+
+§1208 提交 `6ae4477f1`。沿用其真实 202 中 paused、is_resumable=false、control_state=queued，按 §1035 同会话查询生命周期构造两种返回顺序。原暂停、中断、继续只核对页面切换，旧 GET 会抹掉新意图，迟到 202 又可把已等待审批的会话改回暂停。两个连续点击创建两个请求。另有 runtime.resume_queued 和 runtime.resumable_snapshot_saved 未触发详情刷新，已有控制事件重复调度。
+
+复用审批的 sessionReadRevision 与既有去抖刷新，三个控制入口归并处理。PostgresAgentTaskStore._event 调用 PostgresSessionStore 事务写入并递增 event_count，结合 snapshot_count 防止旧回执覆盖更新的投影，继续回执仍按原 ID 去重。按钮及 Store 共享 isResuming，失败后由用户决定是否重试。SSE 刷新集中在原 connectEvents，不依据事件单独推断权限。未改后端、任务 ID 或传输格式。
+
+agent_web 同 §1208 Vitest 参数。先跑 src/stores/sessionReceiptDedup.test.ts 与 src/stores/sessionEventRefresh.test.ts，f1209-red **5 failed、17 passed／3.27s**，扩到暂停与中断后 f1209-red-controls **7 failed、17 passed／3.43s**。修复后加 §1208 两份红测文件和 sessionApprovalLifecycle、sessionOpen、useSSEStream、sessions.api，f1209-green **84 passed／11.67s**。追加按钮禁用断言后 `npm run build -- --outDir <证据目录>/f1209-dist` 含类型检查通过，Vite 10.29s；`npm run test -- --maxWorkers=1 --reporter=default --reporter=junit --outputFile.junit=<证据目录>/f1209-full.xml` **85 文件 656 passed、0 skipped／175.19s**，JUnit SHA256 19d32051e8bbc3c3e7bc79bf5ca07f81e7021a4c6605d9c5df99b69d09ad05fd。限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、H10、§16 | §1209 | session、RuntimeStatusPanel、两份 Store 测试、ApprovalPanel.progress、test-quality-gates | 7红，定向84、全量656通过 | jsdom、HTTP 和 EventSource 替身，仍须真实浏览器、各模式 E3/E4 | 本节同提交，见 git log |

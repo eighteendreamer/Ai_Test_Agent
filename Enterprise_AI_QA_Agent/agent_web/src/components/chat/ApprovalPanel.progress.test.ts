@@ -51,6 +51,10 @@ describe("per-item approval panel", () => {
     }
     await runtime.get(".runtime-action-btn").trigger("click");
     expect(resume).toHaveBeenCalledOnce();
+    store.isResuming = true;
+    await flushPromises();
+    expect(runtime.get("button.runtime-action-btn").attributes("disabled")).toBeDefined();
+    store.isResuming = false;
     store.session.is_resumable = false;
     await flushPromises();
     expect(runtime.find(".runtime-action-btn").exists()).toBe(false);

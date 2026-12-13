@@ -45,6 +45,18 @@ function acceptedReceipt(event: ExecutionEvent): AgentTaskAccepted {
   };
 }
 
+function queuedResume() {
+  const receipt = acceptedReceipt({
+    id: "resume-event", type: "runtime.resume_queued", session_id: "session-1",
+    timestamp: "2026-09-29T00:00:00Z", payload: { task_id: "task-1", snapshot_id: "snapshot-1" },
+  });
+  receipt.task.operation = "manual_resume";
+  receipt.session = { ...receipt.session, status: "paused", control_state: "queued",
+    event_count: 11, snapshot_count: 1, is_resumable: false };
+  const paused = { ...receipt.session, control_state: "paused", event_count: 10, is_resumable: true };
+  return { paused, receipt };
+}
+
 describe("HTTP receipt and SSE event deduplication", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -53,7 +65,9 @@ describe("HTTP receipt and SSE event deduplication", () => {
   });
 
   afterEach(() => {
+    useSessionStore().stopWatcher();
     useSessionStore().disconnectEvents();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -89,6 +103,78 @@ describe("HTTP receipt and SSE event deduplication", () => {
     }
 
     expect(store.activity.filter((item) => item.id === event.id)).toHaveLength(1);
+  });
+
+  it("admits one resume per pending click and releases the action after an error", async () => {
+    const { paused, receipt } = queuedResume();
+    const store = useSessionStore();
+    store.applySession(paused);
+    let reject!: (error: Error) => void;
+    const resume = vi.spyOn(api, "resumeSession")
+      .mockReturnValueOnce(new Promise((_, fail) => { reject = fail; })).mockResolvedValue(receipt);
+    const first = store.resumeCurrentSession();
+    await store.resumeCurrentSession();
+    reject(new Error("resume unavailable"));
+    await first;
+    expect(resume).toHaveBeenCalledOnce();
+    expect(store.error).toBe("resume unavailable");
+    await store.resumeCurrentSession();
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(store.session?.is_resumable).toBe(false);
+  });
+
+  it("does not reopen a queued resume when an earlier GET returns", async () => {
+    vi.useFakeTimers();
+    const { paused, receipt } = queuedResume();
+    const store = useSessionStore();
+    store.applySession(paused);
+    let release!: (value: SessionDetail) => void;
+    vi.spyOn(api, "getSession").mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
+      .mockResolvedValue({ ...receipt.session, status: "waiting_approval", event_count: 14, snapshot_count: 2 });
+    vi.spyOn(store, "refreshToolingData").mockResolvedValue();
+    const resume = vi.spyOn(api, "resumeSession").mockResolvedValue(receipt);
+    const stale = store.refreshSession();
+    await store.resumeCurrentSession();
+    release(paused);
+    await stale;
+    expect(store.session?.is_resumable).toBe(false);
+    await store.resumeCurrentSession();
+    expect(resume).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(220);
+    expect(store.session?.status).toBe("waiting_approval");
+  });
+
+  it("keeps a later worker projection when the 202 receipt is delayed", async () => {
+    const { paused, receipt } = queuedResume();
+    const store = useSessionStore();
+    store.applySession(paused);
+    let release!: (value: AgentTaskAccepted) => void;
+    vi.spyOn(api, "resumeSession").mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    const pending = store.resumeCurrentSession();
+    store.applySession({ ...receipt.session, status: "waiting_approval", event_count: 14, snapshot_count: 2 });
+    release(receipt);
+    await pending;
+    expect(store.session?.status).toBe("waiting_approval");
+    expect(store.activity.map(item => item.id)).toEqual(["resume-event"]);
+  });
+
+  it.each(["pause", "interrupt"] as const)("keeps %s intent when a pre-control GET arrives late", async (operation) => {
+    const store = useSessionStore();
+    const { paused } = queuedResume();
+    const running = { ...paused, status: "running" as const, control_state: "running", is_resumable: false };
+    store.applySession(running);
+    let release!: (value: SessionDetail) => void;
+    vi.spyOn(api, "getSession").mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    vi.spyOn(store, "refreshToolingData").mockResolvedValue();
+    const control = operation === "pause" ? "pause_requested" : "interrupt_requested";
+    vi.spyOn(api, operation === "pause" ? "pauseSession" : "interruptSession")
+      .mockResolvedValue({ ...running, control_state: control, event_count: 11 });
+    const stale = store.refreshSession();
+    if (operation === "pause") await store.pauseCurrentTurn();
+    else await store.interruptCurrentTurn();
+    release(running);
+    await stale;
+    expect(store.session?.control_state).toBe(control);
   });
 
   it("deduplicates events in a manual resume receipt", async () => {

@@ -58,6 +58,8 @@ describe("session SSE refresh after durable state changes", () => {
     ["runtime.turn_failed", true],
     ["runtime.turn_interrupted", true],
     ["turn.paused", true],
+    ["runtime.resume_queued", true],
+    ["runtime.resumable_snapshot_saved", true],
     ["worker.interrupted", false],
     ["session.post_commit_effect_failed", false],
   ])("refreshes the session for %s", async (type, includeTooling) => {

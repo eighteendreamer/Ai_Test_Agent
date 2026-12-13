@@ -548,6 +548,7 @@ export const useSessionStore = defineStore("session", {
     pendingModeKeySelection: "",
     isBootstrapping: false,
     isSending: false,
+    isResuming: false,
     scheduledRefreshTimer: null as number | null,
     scheduledToolingRefresh: false,
     refreshInFlight: false,
@@ -878,6 +879,7 @@ export const useSessionStore = defineStore("session", {
 
       if (previousSessionId && previousSessionId !== nextSession.id) {
         this.refreshGeneration += 1;
+        this.isResuming = false;
         this.refreshInFlight = false;
         this.toolingRefreshInFlight = false;
         if (this.scheduledRefreshTimer !== null) {
@@ -944,6 +946,8 @@ export const useSessionStore = defineStore("session", {
             event.type === "runtime.turn_completed" ||
             event.type === "runtime.turn_failed" ||
             event.type === "runtime.turn_interrupted" ||
+            event.type === "runtime.resume_queued" ||
+            event.type === "runtime.resumable_snapshot_saved" ||
             event.type === "turn.paused" ||
             event.type === "turn.completed" ||
             event.type === "turn.failed"
@@ -982,7 +986,6 @@ export const useSessionStore = defineStore("session", {
             event.type === "queue.interrupted_turn_superseded" ||
             event.type === "runtime.interrupt_requested" ||
             event.type === "runtime.pause_requested" ||
-            event.type === "turn.paused" ||
             event.type === "turn.interrupted" ||
             event.type === "turn.resumed"
           ) {
@@ -1105,6 +1108,7 @@ export const useSessionStore = defineStore("session", {
     stopWatcher() {
       _watcher.stop();
       this.refreshGeneration += 1;
+      this.isResuming = false;
       this.refreshInFlight = false;
       this.toolingRefreshInFlight = false;
       if (this.scheduledRefreshTimer !== null) {
@@ -1357,6 +1361,18 @@ export const useSessionStore = defineStore("session", {
         return false;
       }
     },
+    applyControlReceipt(detail: SessionDetail) {
+      if (this.session?.id !== detail.id) return;
+      // Invalidate reads started before admission. A worker can also finish
+      // before the receipt arrives, so never rewind a newer projection.
+      this.sessionReadRevision += 1;
+      if (detail.event_count < this.session.event_count || detail.snapshot_count < this.session.snapshot_count) {
+        console.debug("[session] stale_control_receipt", { sessionId: detail.id, eventCount: detail.event_count });
+      } else {
+        this.applySession(detail);
+      }
+      this.scheduleRefresh(true);
+    },
     async interruptCurrentTurn() {
       if (!this.session || this.session.status !== "running") {
         return;
@@ -1369,7 +1385,7 @@ export const useSessionStore = defineStore("session", {
           "用户在工作台中请求中断当前执行。",
         );
         if (generation !== this.refreshGeneration) return;
-        this.applySession(detail);
+        this.applyControlReceipt(detail);
       } catch (error) {
         if (generation !== this.refreshGeneration) return;
         this.error = error instanceof Error ? error.message : "中断会话失败。";
@@ -1387,17 +1403,18 @@ export const useSessionStore = defineStore("session", {
           "用户请求在当前安全检查点暂停。",
         );
         if (generation !== this.refreshGeneration) return;
-        this.applySession(detail);
+        this.applyControlReceipt(detail);
       } catch (error) {
         if (generation !== this.refreshGeneration) return;
         this.error = error instanceof Error ? error.message : "暂停会话失败。";
       }
     },
     async resumeCurrentSession() {
-      if (!this.session || !this.session.is_resumable) {
+      if (!this.session || !this.session.is_resumable || this.isResuming) {
         return;
       }
       const generation = this.refreshGeneration;
+      this.isResuming = true;
       this.error = "";
       try {
         const response = await api.resumeSession(
@@ -1406,11 +1423,13 @@ export const useSessionStore = defineStore("session", {
           createClientMessageId(),
         );
         if (generation !== this.refreshGeneration) return;
-        this.applySession(response.session);
+        this.applyControlReceipt(response.session);
         this.mergeReceiptEvents(response.events);
       } catch (error) {
         if (generation !== this.refreshGeneration) return;
         this.error = error instanceof Error ? error.message : "恢复会话失败。";
+      } finally {
+        if (generation === this.refreshGeneration) this.isResuming = false;
       }
     },
     async loadReplayTimeline() {
@@ -1503,16 +1522,6 @@ export const useSessionStore = defineStore("session", {
       const pendingUser = this.unboundPendingUser;
       if (currentTurnId && pendingUser) {
         pendingUser.metadata = { ...pendingUser.metadata, turn_id: currentTurnId, is_optimistic: true };
-      }
-
-      if (
-        event.type === "turn.interrupted" ||
-        event.type === "runtime.interrupt_requested" ||
-        event.type === "runtime.pause_requested" ||
-        event.type === "turn.paused" ||
-        event.type === "turn.resumed"
-      ) {
-        this.scheduleRefresh(false);
       }
 
       if (

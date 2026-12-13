@@ -137,6 +137,7 @@ function sessionStatusLabel(status: string) {
           v-else-if="sessionStore.session.is_resumable && ['paused', 'interrupted'].includes(sessionStore.session.status)"
           class="runtime-action-btn"
           type="button"
+          :disabled="sessionStore.isResuming"
           @click="sessionStore.resumeCurrentSession()"
         >
           {{ t("runtime.action_resume") }}
