@@ -42496,3 +42496,13 @@ Agent_Server 沿 §1222 三开关与相同命令（组名前缀 1224）。red `t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B、E、F §14.1、§17.2.3 | §1224 | planning_workflow、regression_context、两个规划任务测试 | 4 红 → 目标 6 过，扩大 64 过 3 红 | 旧计划夹具缺失续查；无供应商或跨主机证明 | 本节同提交，见 git log |
+
+## 1225. v4 E/F §12.1、§14.1、§17.2.3 原规划来源与历史用例契约（2026-12-13）
+
+§1224 提交 `6a5ac813a`。3 个 FileNotFoundError 来自测试对历史报告目录的依赖。按 tests/fixtures/legacy_case_contracts 原格式，读取 f2ba964eb 的 Git blob 78d467e453a7c5693906da3d78e7cae43d7281e6，仅保留 request、decision 两组。原对象 SHA256 3ed561ca37ac2730a98f0ff217b6bfe322be58f18d9d925c35a26b00f0ff2d7f，逐值比较一致，夹具 1515 字节、SHA256 c3e1f3359aac909ecd786880c1bbb368388696560124f3c3bfe0407c3f6d9b09。更新本目录来源表和说明，受父仓忽略规则影响，只为该夹具开路径。未恢复用户删除的报告、未换样本、断言未改。
+
+按 §1224 accept 组全部开关，原 67 项将缺失来源模块移到首位，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_planning_required_sources.py tests/test_case_plan_run_creation.py::test_agent_regression_keeps_strategy_and_rebuilds_only_needed_execution_chain tests/test_case_plan_run_creation.py::test_agent_regression_new_version_replans_and_keeps_other_selected_old_version tests/test_regression_planning_tasks.py tests/test_run_revision_planning.py tests/test_test_run_regression.py tests/test_regression_planning_worker.py tests/test_business_planning.py::test_saved_normal_regression_hash_and_full_old_execution_context_are_unchanged tests/test_project_regression_frontend_contract.py tests/test_regression_planning_browser.py -v -rs --tb=short --basetemp=C:/qa-1225-fixed --junitxml=.codex-logs/f1225-fixed.xml` **67 passed、0 skipped、0 deselected／167.46s**，JUnit SHA256 405d9011fc12660b0398ddaf580c98cb5b915f406e79df08f374242605e3c3f0。原 3 红均执行，含实际旧决策、明确来源的读取和引用、旧哈希、独立 Worker 与两场 Chromium。模型为受控服务或替身。保留强杀中继断连日志。独立 PG 停机清理，DB12 原流摘要不变。compileall、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F §12、§14、§17 | §1224–1225 | test_planning_required_sources、历史夹具/来源表、忽略规则 | 64 过 3 红 → 相同 67 项通过 | 未变更历史实际服务证据，仍需各模式 E3 与部署 E4 | 本节同提交，见 git log |

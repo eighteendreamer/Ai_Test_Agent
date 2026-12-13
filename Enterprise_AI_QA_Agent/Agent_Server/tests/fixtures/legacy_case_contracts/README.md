@@ -1,7 +1,10 @@
 # Frozen legacy case contracts
 
 These fixtures preserve the records consumed by the legacy planning/hash and
-case-action wire tests. Their source Git objects and SHA256 values are recorded
+case-action wire tests. The recording plan retains the exact request and
+decision that omitted an explicitly requested source. The tests replay that
+decision and verify that the planner requests and cites the required source.
+The source Git objects and SHA256 values are recorded
 in `provenance.json`; the original historical reports remain untouched.
 
 Only the selected record groups are exported. Four historical `lease_token`

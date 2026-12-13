@@ -1,0 +1,31 @@
+{
+  "request": {
+    "objective": "验证展开详情，先查询并引用本项目已完成的展开详情完整录制，再按完整正式用例执行。",
+    "model_key": "step-5-preview",
+    "candidate_case_ids": [
+      "414ca106-a61c-4e21-b43b-9cd748aba5d5"
+    ],
+    "runtime_context": {},
+    "environment": null
+  },
+  "decision": {
+    "action": "finish",
+    "summary": "已根据目标选取 catalog 中唯一正式用例“验证展开详情”作为执行 target；该用例本身即包含从打开项目页面到展开详情的完整步骤，且已通过 source_refs 引用本项目已完成的“展开详情完整录制”，无需额外前置或准备项。",
+    "queries": [],
+    "items": [
+      {
+        "key": "target_details",
+        "reason": "用户目标为验证展开详情，catalog 中仅有的正式用例“验证展开详情”与目标完全匹配；该用例已包含“打开项目页面，点击展开详情”的操作步骤与预期，且 source_refs 明确引用本项目已完成的展开详情完整录制（source_id: c0ed2099-afc4-44a0-9cf5-8d5dc85a706a），可直接作为唯一 target 执行，无缺失前置条件。",
+        "evidence_ids": [
+          "case:9ebb4f72-3aae-4970-9760-e279d8e6c701"
+        ],
+        "depends_on": [],
+        "input_bindings": {},
+        "kind": "target",
+        "case_id": "414ca106-a61c-4e21-b43b-9cd748aba5d5",
+        "case_version_id": "9ebb4f72-3aae-4970-9760-e279d8e6c701"
+      }
+    ],
+    "unresolved": []
+  }
+}

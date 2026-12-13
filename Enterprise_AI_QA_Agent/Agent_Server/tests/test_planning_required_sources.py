@@ -19,11 +19,11 @@ from src.application.test_cases.planning_workflow import CasePlanningWorkflow
 from src.application.test_cases.planning_required_sources import validate_required_sources
 from datetime import datetime, timedelta, timezone
 
-EVIDENCE = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03"
+RECORDED_PLAN = Path(__file__).parent / "fixtures/legacy_case_contracts/recording-agent-plan.json"
 
 
 def test_legacy_request_identity_and_new_required_sources():
-    original = json.loads((EVIDENCE / "p0-recording-agent-registered/plan.json").read_bytes())["request"]
+    original = json.loads(RECORDED_PLAN.read_bytes())["request"]
     parsed = CasePlanningRequest.model_validate(original)
     assert parsed.model_dump(mode="json") == original
     first = CasePlanningRequest.model_validate({**original, "required_sources": [{"kind": "recording", "source_id": "one"}]})
@@ -39,7 +39,7 @@ def test_legacy_request_identity_and_new_required_sources():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("live", [False, LIVE])
 async def test_actual_omitted_source_candidate_requires_read_and_reference(tmp_path, live):
-    captured = json.loads((EVIDENCE / "p0-recording-agent-registered/plan.json").read_bytes())["decision"]
+    captured = json.loads(RECORDED_PLAN.read_bytes())["decision"]
     async with environment(tmp_path, live, model=SequenceModel()) as env:
         project = await env.projects.create(ProjectCreateRequest(project_key="required", name="Required source"))
         source = tmp_path / "requirement.md"
