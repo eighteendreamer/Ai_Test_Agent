@@ -154,6 +154,27 @@ class FrameworkWorkerCapabilities:
         if binding.release_reference is not None and binding.release_reference != self.release_reference:
             raise TaskDeferred("framework_release_artifact_unavailable")
 
+    def can_reclaim_delivery(self, payload: dict) -> bool:
+        """Exclude known incompatible readers without granting execution.
+
+        Terminal case receipts and settlement need an artifact reader, not
+        permission to start a graph. Only the dispatcher knows durable state.
+        """
+        try:
+            command = self.require_command_format(payload)
+            if command.operation in {"case_execute", "case_approval", "case_settle"}:
+                self.require_runtime_artifact(command.runtime_binding)
+            else:
+                self.require(command.runtime_binding, operation=command.operation)
+        except TaskDeferred as exc:
+            LOGGER.debug("framework_reclaim_reader_unavailable", extra={"reason": str(exc)})
+            return False
+        except ValueError:
+            # Invalid identities must reach ordinary error handling, not stay
+            # in the pending list forever as an unsupported version.
+            return True
+        return True
+
     def require(self, binding: RuntimeBinding, *, operation: str) -> None:
         """Unavailable compatibility leaves the durable task unclaimed.
 

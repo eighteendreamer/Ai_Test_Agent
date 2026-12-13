@@ -111,7 +111,7 @@ task_deferred_total = _counter(
 )
 task_reclaimed_total = _counter(
     TASK_RECLAIMED_TOTAL,
-    "Deliveries re-published for retry or taken over by XAUTOCLAIM.",
+    "Deliveries re-published for retry or taken over by XAUTOCLAIM or XCLAIM.",
     "stream",
 )
 task_dead_letter_total = _counter(

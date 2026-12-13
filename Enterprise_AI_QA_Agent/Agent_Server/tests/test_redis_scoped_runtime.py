@@ -41,9 +41,11 @@ async def ports(tmp_path):
             assert identity.password.encode() not in path.read_bytes(), path.name
 
 
-async def test_original_stream_delivery_transfer_reclaim_and_quarantine_under_acl(tmp_path):
+@pytest.mark.parametrize("reclaim_filter", [None, lambda payload: payload["task_id"] == "reclaim"])
+async def test_original_stream_delivery_transfer_reclaim_and_quarantine_under_acl(tmp_path, reclaim_filter):
     async with ports(tmp_path) as (p, prefix, *_):
-        queue = RedisTaskQueue(p.url, stream=prefix + ":tasks", group=prefix + ":workers")
+        queue = RedisTaskQueue(p.url, stream=prefix + ":tasks", group=prefix + ":workers",
+            reclaim_filter=reclaim_filter)
         try:
             await queue.connect()
             await queue.enqueue({"task_id": "original"})

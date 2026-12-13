@@ -42897,3 +42897,18 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C、H05/H11 | §1077、§1248、§1250–1254 | 工件读取、两类终态及准入、测试夹具与 terminal_objects、质量门 | 真实等长漂移拒绝，完整对象收尾与重投，181 过含 P0 原强杀 | 其他恢复边界与跨存储一致性、D/E 供应商及逐模式验收、F 新制品和跨机待验 | 本节同提交，见 git log |
+
+## 1255. v4 F §14.1、C §11、H07/H11 不兼容 v2 消费者不再反复重置旧消息空闲时间（2026-12-14）
+
+§1254 提交 c7c5f2743，JUnit SHA256 与该节一致。§52–54 原拒绝审批五条消息中第 2、3 条反序由 Delta task_path 顺序修复，§1254 已重跑原强杀及严格消息，未改变比较规则。§1249 的先后启动只能证明手工交接。依 Agent轨迹与协议鲁棒性.html 的轨迹核对方法，在现有 test_live_redis_task_delivery 的自有流上记录每次投递、所属消费者、次数、空闲时间、原文、ACK 与死信。
+
+原队列 XAUTOCLAIM 在调用 dispatcher 前重置空闲时间。真实 Redis、原 v2 CLI _run 与 Worker、替身 lifespan 和 dispatcher、真实能力读取器，第二个不兼容进程身份轮询后得到 ('another-current', 2)，预期 ('current', 1)。同进程顺序调用复现了重领，未宣称永久饥饿。依据现有 RedisTaskQueue.pending、CONTROL 与固定 redis/commands/core.py 的 xpending_range、xclaim，v2 队列在有界分页中只读原文，复用 require_command_format 和制品、操作能力。仅对候选执行保留原 idle 的 XCLAIM，处理其实际返回。可识别坏输入仍进原失败或隔离流程。已确认所有权才可隔离。非 v2 队列保留 XAUTOCLAIM。未增调度层、存储、协议或 ACL。
+
+- Agent_Server 运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> -v -rs --tb=short --basetemp=C:/qa-<标签> --junitxml=.codex-logs/f<标签>.xml`，沿 §1250 的本机环境。下列摘要为 JUnit SHA256。
+- 1255-red、1255-green 选择 `tests/test_live_redis_task_delivery.py::test_v2_incompatible_poll_does_not_reset_bound_delivery_idle`，1 败／13.64s afc29f8165ec4b18b156049496f6905a42b06585e1bd93588d859a4c94282af0 → 1 过／11.66s 83284f567b4ee72716371e0b72439bb79203c0a42d6f60fc79c040fcd3922c17。
+- 1255-extra 选择 `tests/test_agent_v2_worker_contract.py::test_command_reader_keeps_free_payload_metadata_and_original_wire_untouched tests/test_live_redis_task_delivery.py::test_filtered_reclaim_pages_past_foreign_work_and_fences_concurrent_touch tests/test_live_redis_task_delivery.py::test_malformed_delivery_does_not_stop_valid_batch tests/test_redis_scoped_runtime.py::test_original_stream_delivery_transfer_reclaim_and_quarantine_under_acl`，1 败、18 过／12.93s 9868e4fc8376ba9d540076a16a545d1991b263acf97f3c12d8bfd9473e593342。仅检查制品会让关闭 Deep Agents 的消费者重领普通消息。按 AgentTaskDispatcher._handle_command 复用 require，正式执行、审批和结算按原终态只读契约用 require_runtime_artifact，业务阶段与领取仍由 PG 鉴别。
+- 1255-wide 选择 `tests/test_live_redis_task_delivery.py tests/test_redis_task_queue.py tests/test_redis_task_worker.py tests/test_redis_worker_entrypoint.py tests/test_redis_scoped_runtime.py tests/test_redis_metrics_identity.py tests/test_agent_v2_worker_contract.py tests/test_framework_delivery_diagnostics.py tests/test_framework_route_rollback.py tests/test_framework_release_startup.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_framework_release_binding.py`，**1096 过／4498.56s** f0a597bc4b6d6250f05c061252e02f7465039bb7c088d976aafe87e4c9aa96a0。上述各组 0 skip、0 deselect。含真实 Redis、隔离 PG19、受限 ACL、官方框架及四种本地协议下重建、审批强杀、未知效果、资产空窗和独立进程，保留 44 条中继断连。7 文件 compileall、pip check、限定 diff --check 通过。无独立 lint／类型检查。DB10 空且无其它连接，DB12 原单流摘要不变，临时 PG 均停机清理。未动共享 PG、未拉镜像、未开生产、未增加付费请求。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1、C、H07/H11 | §1249、§1254–1255 | RedisTaskQueue、v2 CLI、FrameworkWorkerCapabilities、指标说明、三测试文件、质量门 | 两次红测，1096 过 | 已发布旧代码仍可能竞争；首投、DB 才可判断的能力和生产公平性不在筛选保证内。双制品同场、四存储、跨机与生产存量待验 | 本节同提交，见 git log |

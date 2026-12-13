@@ -1,6 +1,8 @@
 """Real Redis/PG delivery faults on test-owned streams/tables only."""
 import asyncio
 import json
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -56,6 +58,97 @@ async def until_processed(worker):
         while not await worker.run_once():
             await asyncio.sleep(.03)
     await asyncio.wait_for(poll(), timeout=3)
+
+
+@pytest.mark.asyncio
+async def test_v2_incompatible_poll_does_not_reset_bound_delivery_idle(queue, monkeypatch):
+    from src.cli import run_agent_v2_worker as cli
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.schemas.framework_release import FrameworkReleaseReference
+    from tests.test_agent_v2_worker_contract import binding, command
+
+    old = FrameworkReleaseReference(archive_sha256="b" * 64, size_bytes=1234, source_revision="c" * 40)
+    current = old.model_copy(update={"archive_sha256": "d" * 64})
+    wire = command(binding(release_reference=old)).model_dump(mode="json")
+    settings = get_settings().model_copy(deep=True)
+    config = settings.orchestration
+    config.agent_task_v2_stream, config.agent_task_v2_consumer_group = queue.stream, queue.group
+    config.redis_task_block_ms, config.redis_task_reclaim_idle_ms = 0, 60
+    calls = []
+
+    class Dispatcher:
+        def set_framework_capabilities(self, capabilities):
+            self.capabilities = capabilities
+
+        async def handle_v2(self, task, *, worker_id):
+            calls.append((worker_id, task.message_id, task.payload))
+            parsed = self.capabilities.require_command_format(task.payload)
+            self.capabilities.require(parsed.runtime_binding, operation=parsed.operation)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli, "app", SimpleNamespace(router=SimpleNamespace(lifespan_context=lifespan),
+        state=SimpleNamespace(agent_task_dispatcher=Dispatcher())))
+
+    async def poll(worker_id, reference):
+        capabilities = FrameworkWorkerCapabilities("a" * 64, True, release_reference=reference)
+        monkeypatch.setattr(FrameworkWorkerCapabilities, "from_configuration", lambda config: capabilities)
+        await cli._run(once=True, worker_id=worker_id)
+
+    message_id = await queue.enqueue(wire)
+    entries = await queue._client.xrange(queue.stream)
+    await poll("current", current)
+    first, = await queue.pending()
+    assert first["consumer"] == "current" and first["times_delivered"] == 1
+    await asyncio.sleep(.1)
+    await poll("another-current", current)
+    pending, = await queue.pending()
+    assert (pending["consumer"], pending["times_delivered"]) == ("current", 1)
+    assert pending["time_since_delivered"] >= config.redis_task_reclaim_idle_ms
+    await poll("compatible", old)
+    assert not await queue.pending()
+    assert calls == [("current", message_id, wire), ("compatible", message_id, wire)]
+    assert await queue._client.xrange(queue.stream) == entries
+    assert await queue._client.xlen(queue.stream + ":dead_letter") == 0
+
+
+@pytest.mark.asyncio
+async def test_filtered_reclaim_pages_past_foreign_work_and_fences_concurrent_touch(queue, monkeypatch):
+    reader = RedisTaskQueue(get_settings().database.redis_url, stream=queue.stream, group=queue.group,
+        reclaim_filter=lambda item: item["task_id"] == "mine")
+    await reader.connect()
+    try:
+        foreign = [await queue.enqueue({"task_id": "other"}) for _ in range(11)]
+        mine = await queue.enqueue({"task_id": "mine"})
+        *_, original = await queue.consume(consumer="owner", count=12, block_ms=0)
+        assert original.message_id == mine
+        await asyncio.sleep(.15)
+        claim = reader._client.xclaim
+        touched = []
+
+        async def touch_before_claim(stream, group, consumer, idle, ids):
+            assert ids == [mine] and idle == 100
+            assert await queue.touch(original, consumer="owner")
+            touched.append(mine)
+            return await claim(stream, group, consumer, idle, ids)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(reader._client, "xclaim", touch_before_claim)
+            for _ in range(2):
+                assert not await reader.reclaim(consumer="reader", count=1, min_idle_ms=100)
+        rows = await queue.pending()
+        assert [row["message_id"] for row in rows] == [*foreign, mine]
+        assert all(row["consumer"] == "owner" and row["times_delivered"] == 1 for row in rows)
+        assert touched == [mine]
+        await asyncio.sleep(.15)
+        await until_processed(RedisTaskWorker(reader, consumer="reader", handler=lambda task: asyncio.sleep(0),
+            block_ms=0, reclaim_idle_ms=100))
+        assert [row["message_id"] for row in await queue.pending()] == foreign
+    finally:
+        await reader.close()
 
 
 @pytest.mark.asyncio
@@ -292,7 +385,7 @@ async def test_retry_after_database_commit_preserves_one_durable_result(queue):
                 cur.execute(f"DROP TABLE {table}")
 
 
-@pytest.mark.parametrize("delivery", ["consume", "reclaim"])
+@pytest.mark.parametrize("delivery", ["consume", "reclaim", "filtered_reclaim"])
 @pytest.mark.parametrize("bad_fields, reason", [
     ({"unexpected": "preserve-this-field"}, "missing_payload"),
     ({"payload": "{broken-private-body"}, "invalid_json"),
@@ -306,7 +399,9 @@ async def test_malformed_delivery_does_not_stop_valid_batch(queue, delivery, bad
     await queue.enqueue({"task_id": "before"})
     bad_id = await queue._client.xadd(queue.stream, bad_fields)
     await queue.enqueue({"task_id": "after"})
-    if delivery == "reclaim":
+    if delivery == "filtered_reclaim":
+        queue._reclaim_filter = lambda item: item["task_id"] in {"before", "after"}
+    if delivery != "consume":
         await queue._client.xreadgroup(queue.group, "abandoned", {queue.stream: ">"}, count=3)
         await asyncio.sleep(.02)
     handled = []

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any
@@ -56,6 +57,7 @@ class RedisTaskQueue:
         retention_seconds: int = 86400,
         retention_interval_seconds: float = 60,
         retention_batch_size: int = 1000,
+        reclaim_filter: Callable[[dict[str, Any]], bool] | None = None,
     ) -> None:
         self.stream = stream
         self.group = group
@@ -65,6 +67,7 @@ class RedisTaskQueue:
             raise ValueError("Redis task socket timeout must be positive")
         self._socket_timeout_seconds = socket_timeout_seconds
         self._reclaim_cursor = "0-0"
+        self._reclaim_filter = reclaim_filter
         if retention_seconds < 0 or retention_interval_seconds <= 0 or not 1 <= retention_batch_size <= 10000:
             raise ValueError("Invalid Redis task retention configuration")
         self._retention_seconds = retention_seconds
@@ -269,24 +272,66 @@ class RedisTaskQueue:
         if self._client is None:
             raise RuntimeError("RedisTaskQueue is not connected")
         try:
-            rows = await self._client.xautoclaim(
-                self.stream,
-                self.group,
-                consumer,
-                min_idle_time=max(1, min_idle_ms),
-                start_id=self._reclaim_cursor,
-                count=max(1, count),
-            )
+            if self._reclaim_filter is None:
+                rows = await self._client.xautoclaim(
+                    self.stream, self.group, consumer, min_idle_time=max(1, min_idle_ms),
+                    start_id=self._reclaim_cursor, count=max(1, count),
+                )
+                if rows and rows[0]:
+                    self._reclaim_cursor = str(rows[0])
+                messages = rows[1] if rows and len(rows) > 1 else []
+            else:
+                messages = await self._claim_matching(
+                    consumer, max(1, min_idle_ms), max(1, count), self._reclaim_filter)
         except RedisError:
             redis_errors_total().labels(operation="reclaim").inc()
             raise
-        if isinstance(rows, (list, tuple)) and rows and rows[0]:
-            self._reclaim_cursor = str(rows[0])
-        messages = rows[1] if isinstance(rows, (list, tuple)) and len(rows) > 1 else []
         tasks = await self._decode_deliveries([(self.stream, messages)], consumer=consumer)
         if tasks:
             task_reclaimed_total().labels(stream=self.stream).inc(len(tasks))
         return tasks
+
+    async def _claim_matching(
+        self, consumer: str, min_idle_ms: int, count: int, accepts: Callable[[dict[str, Any]], bool],
+    ) -> list:
+        # XAUTOCLAIM resets idle before a reader can inspect the envelope.
+        # Page through the PEL without touching it. A busy/incompatible prefix
+        # must neither monopolize this poll nor hide the rest of the stream.
+        limit = min(100, count * 10)
+        page = await self._client.xpending_range(
+            self.stream, self.group, min="(" + self._reclaim_cursor, max="+", count=limit)
+        candidates = [row["message_id"] for row in page if row["time_since_delivered"] >= min_idle_ms]
+        cursor = page[-1]["message_id"] if len(page) == limit else "0-0"
+        selected = []
+        if candidates:
+            async with self._client.pipeline(transaction=False) as pipe:
+                for message_id in candidates:
+                    pipe.xrange(self.stream, min=message_id, max=message_id)
+                entries = await pipe.execute()
+            for message_id, entry in zip(candidates, entries, strict=True):
+                if entry:
+                    try:
+                        task = self._decode_message(*entry[0])
+                    except InvalidTaskMessage:
+                        pass  # Quarantine only after XCLAIM establishes ownership.
+                    else:
+                        if not accepts(task.payload):
+                            LOGGER.debug("redis_task_reclaim_incompatible", extra={
+                                "delivery_stream": self.stream, "worker_id": consumer,
+                                "delivery_message_id": message_id})
+                            continue
+                selected.append(message_id)
+                if len(selected) == count:
+                    if message_id != page[-1]["message_id"]:
+                        cursor = message_id
+                    break
+        # A concurrent ACK, heartbeat or takeover invalidates the observation.
+        # Only Redis's actual reply may be dispatched. Never FORCE a claim.
+        claimed = []
+        if selected:
+            claimed = await self._client.xclaim(self.stream, self.group, consumer, min_idle_ms, selected)
+        self._reclaim_cursor = cursor
+        return claimed
 
     async def _decode_deliveries(self, rows: Any, *, consumer: str) -> list[QueuedTask]:
         decoded: list[QueuedTask] = []

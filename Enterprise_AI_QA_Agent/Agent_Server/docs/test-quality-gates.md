@@ -2156,3 +2156,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1251 暂停结果的每项审批必须对应唯一 Job。按原应用序位核对全部普通记录，包括无 Job 的执行前拒绝。运行 test_framework_approval_pause_lifecycle.py 中 test_pause_keeps_jobless_refusal_through_resume、test_pause_keeps_prior_ordinary_original_through_resume、test_paused_result_original_reader_rejects_database_and_native_drift。待审批、模型前及独立进程资产前强杀后，核同一消息、原请求与拒绝、未决审批及原图继续，不得重复执行。
 
 §1254 开启 QA_RUN_LIVE_RUSTFS_TESTS=1，在已授权的测试服务运行 tests/test_framework_terminal_objects.py。测试只向新建随机桶写入本次 Session／Turn 对象，完成后确认清空自有对象并移除自有桶。普通消息、审批前后工具与已批准工具的终态重建，必须在 Job 和工件行一致后验证实际字节，在进入封存事务前再次核对，事务内比对同一批引用和数据库原件。对象等长变更不能签发后继。沿用待恢复任务已有摘要格式，校验不证明跨存储原子性。
+
+§1255 v4 F §14.1。运行 test_live_redis_task_delivery、test_agent_v2_worker_contract、test_redis_scoped_runtime 及 §1255 所列消费方。首投仍走原 dispatcher。待确认消息已达空闲阈值后，不兼容 v2 制品轮询不得改变原 PEL owner、交付次数或空闲窗口。分页越过不兼容前缀，真实 XCLAIM 仍须拒绝刚续租的消息。兼容读者只收到 Redis 实际交接的原件，坏消息仅由当前持有者隔离。正式用例终态 ACK 与结算须可在停新接入时读取，执行资格仍查 PG。默认非 v2 消费者继续使用 XAUTOCLAIM，不新增 Redis ACL 或流。

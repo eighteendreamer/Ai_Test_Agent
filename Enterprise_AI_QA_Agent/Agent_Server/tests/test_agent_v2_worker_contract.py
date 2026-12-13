@@ -1176,6 +1176,7 @@ def test_command_reader_requires_an_exact_supported_wire_version(version):
     wire["schema_version"] = version
     with pytest.raises(TaskDeferred, match="framework_command_format_unavailable"):
         FrameworkWorkerCapabilities.require_command_format(wire)
+    assert not FrameworkWorkerCapabilities("a" * 64, True).can_reclaim_delivery(wire)
 
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -1203,6 +1204,7 @@ def test_command_reader_preserves_known_constraint_and_identity_errors(change):
         wire[change] = {"task_id": "", "priority": 101, "session_id": "other-session"}[change]
     with pytest.raises(ValidationError):
         FrameworkWorkerCapabilities.require_command_format(wire)
+    assert FrameworkWorkerCapabilities("a" * 64, True).can_reclaim_delivery(wire)
 
 
 @pytest.mark.parametrize("value", [None, [], "future-command", 2])
@@ -1247,5 +1249,8 @@ def test_command_reader_keeps_free_payload_metadata_and_original_wire_untouched(
     wire["payload"] = {"schema_version": 99, "metadata": {"operation": "future", "future_field": True}}
     before = deepcopy(wire)
     parsed = FrameworkWorkerCapabilities.require_command_format(wire)
+    assert FrameworkWorkerCapabilities("a" * 64, True).can_reclaim_delivery(wire)
+    assert not FrameworkWorkerCapabilities("b" * 64, True).can_reclaim_delivery(wire)
+    assert not FrameworkWorkerCapabilities("a" * 64, False).can_reclaim_delivery(wire)
     assert isinstance(parsed, AgentTaskCommandV2) and parsed.payload == before["payload"]
     assert parsed.runtime_binding == original.runtime_binding and wire == before
