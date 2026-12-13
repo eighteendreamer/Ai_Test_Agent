@@ -455,6 +455,9 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
                 from src.schemas.framework_approval import approval_value_hash
 
                 observed = json.loads(await waiting.get(gate + ":adapter"))
+                if callback_outcome == "failed":
+                    assert [(item["type"], item["name"]) for item in observed["subagent_events"]] == [
+                        ("started", ""), ("failed", "")]
                 active, before = await h.tasks.get(task.id), await stage(h, task)
                 owned = [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
                 assert [lease["cleanup_stream"] for lease in owned] == [f"{h.prefix}:tasks:cleanup"]
@@ -555,6 +558,8 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
             assert [item["type"] for item in facts.subagent_events] == ["started", callback_outcome]
             assert facts.subagent_events[0]["run_id"] == facts.subagent_events[1]["run_id"]
             assert facts.subagent_events == oracle.state["cognitive_subagent_events"]
+            if callback_outcome == "failed":
+                assert [item["name"] for item in facts.subagent_events] == ["", ""]
             budget, saved_events = await h.calls.snapshot(h.binding), await h.store.list_events(h.session_id)
             original_budget = read.event_log[-1]["payload"]["root_model_budget"]
             assert read_model_budget_material(h.binding, original_budget) == budget

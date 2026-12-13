@@ -186,6 +186,19 @@ def project_deep_agent_checkpoint_callback_facts(preparation, *, event_log, retu
     return DeepAgentCallbackFacts(rules.pilot_stage, rules.adapter_stage, callbacks)
 
 
+def _original_subagent_callback(item):
+    raw = item["payload"].get("subagent_event")
+    legacy_fields = {"type", "name", "run_id", "parent_run_id"}
+    native_fields = legacy_fields | {"tool_call_id", "checkpoint_namespace", "task_path"}
+    if (not isinstance(raw, dict) or set(raw) not in (legacy_fields, native_fields)
+        or any(not isinstance(value, str) for value in raw.values())
+        or raw["type"] not in {"started", "completed", "paused", "failed"}
+        or item["type"] != "graph.subagent_" + raw["type"]
+        or (set(raw) == native_fields and not all(raw[key] for key in native_fields - {"type", "name"}))):
+        raise ValueError("Original Deep Agents callback material is missing or has an unsupported format")
+    return deepcopy(raw)
+
+
 def _deep_agent_callback_events(event_log, *, turn_id, returned_event_offset):
     suffix = event_log[returned_event_offset:]
     if any(item.get("payload", {}).get("turn_id") != turn_id for item in suffix):
@@ -204,31 +217,12 @@ def _deep_agent_callback_events(event_log, *, turn_id, returned_event_offset):
         raw = item.get("payload", {}).get("subagent_event")
         if not isinstance(raw, dict) or raw.get("run_id") not in suffix_run_ids:
             continue
-        legacy_fields = {"type", "name", "run_id", "parent_run_id"}
-        native_fields = legacy_fields | {"tool_call_id", "checkpoint_namespace", "task_path"}
-        valid_shape = frozenset(raw) in {frozenset(legacy_fields), frozenset(native_fields)}
-        if (not valid_shape or any(not isinstance(value, str) for value in raw.values())
-            or raw.get("type") != "started"
-            or (set(raw) == native_fields and not all(raw.get(key) for key in native_fields - {"type"}))):
-            raise ValueError("Original Deep Agents callback material is missing or has an unsupported format")
-        lifecycle_context.append(deepcopy(raw))
+        lifecycle_context.append(_original_subagent_callback(item))
     for item in suffix:
         event_type = item.get("type", "")
         if not event_type.startswith("graph.subagent_"):
             continue
-        raw = item["payload"].get("subagent_event")
-        legacy_fields = {"type", "name", "run_id", "parent_run_id"}
-        native_fields = legacy_fields | {"tool_call_id", "checkpoint_namespace", "task_path"}
-        valid_shape = isinstance(raw, dict) and frozenset(raw) in {
-            frozenset(legacy_fields), frozenset(native_fields)}
-        if (event_type not in {"graph.subagent_started", "graph.subagent_completed", "graph.subagent_paused",
-                "graph.subagent_failed"}
-            or not valid_shape or any(not isinstance(value, str) for value in raw.values())
-            or raw["type"] != event_type.removeprefix("graph.subagent_")
-            or (set(raw) == native_fields and not all(raw[key] for key in (
-                "name", "run_id", "parent_run_id", "tool_call_id", "checkpoint_namespace", "task_path")))):
-            raise ValueError("Original Deep Agents callback material is missing or has an unsupported format")
-        callbacks.append(deepcopy(raw))
+        callbacks.append(_original_subagent_callback(item))
     _validate_deep_agent_callback_lifecycle([*lifecycle_context, *callbacks])
     return callbacks
 
@@ -236,7 +230,7 @@ def _deep_agent_callback_events(event_log, *, turn_id, returned_event_offset):
 def _validate_deep_agent_callback_lifecycle(callbacks):
     """Require each terminal callback to close its exact original start event."""
     active = {}
-    terminal = set()
+    terminal = {}
     for callback in callbacks:
         run_id = callback["run_id"]
         identity = {key: value for key, value in callback.items() if key != "type"}
@@ -247,7 +241,12 @@ def _validate_deep_agent_callback_lifecycle(callbacks):
         elif run_id not in active or run_id in terminal or active[run_id] != identity:
             raise ValueError("Original Deep Agents lifecycle identity differs from its start")
         else:
-            terminal.add(run_id)
+            terminal[run_id] = callback["type"]
+    # BaseTool.arun emits on_tool_start before validating subagent_type.
+    # Only the matching failed invocation can account for an unnamed task.
+    for run_id, identity in active.items():
+        if "tool_call_id" in identity and not identity["name"] and terminal.get(run_id) != "failed":
+            raise ValueError("Original Deep Agents unnamed task has no matching failure")
 
 
 def completed_deep_agent_state(

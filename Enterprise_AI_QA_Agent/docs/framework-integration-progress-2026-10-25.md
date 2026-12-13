@@ -42355,3 +42355,15 @@ Agent_Server 设置 RUN_LIVE_OPERATOR_BROWSER=1、QA_OPERATOR_UI_NODE 为本机 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、H10、§16 | §1211 | test_framework_operator_browser、test-quality-gates | 修复前 Chromium 1红→当前1绿 | 同进程 Dispatcher 读取真实 outbox，模型与工具替身。独立 Worker 证据见 §1208，未合并计为跨机或生产验收 | 本节同提交，见 git log |
+
+## 1212. v4 P0 §8.3、A2-2 §9.2、H05/H11 缺参失败的原生回调配对（2026-12-13）
+
+§1211 提交 `2017b8d10`。处理 §1210 实际失败。固定 langchain_core/tools/base.py:1201、1216、1261 的 BaseTool.arun 先 on_tool_start 后解析入参，失败再 on_tool_error。runtime_adapter.py 的 name 取原 inputs.subagent_type，参数缺失产生空名的 started 与 failed。§1210 失败参数加上原 adapter 直接观测断言后再跑 f1212-original，**1 failed／24.08s**，确认该对原件确实存在，仍在读取检查点回调时报 unsupported format。根因是原件读者把可缺失的业务名称当成原生位置必填字段，未核对最终失败语义就拒绝。
+
+turn_projection 对原调用前缀和后缀统一解码。在完整生命周期校验后，带原生位置而无名称的调用只允许同身份 failed 配对。未放宽 run、parent、tool_call_id、checkpoint_namespace、task_path、原始摘要、位置、原消息或实际错误 ToolMessage。沿用原 framework_event_completion、message/approval_result_reader 和唯一投影，无模型重试、无推断名称、无新增格式。
+
+Agent_Server，`& $py -X utf8 -m pytest tests/test_framework_turn_projection.py::test_unnamed_native_task_requires_its_exact_failure_pair -q -rs --tb=short`，f1212-red **2 failed、10 passed／8.83s**，合法失败在两种 offset 均拒绝，修复后 f1212-green **12 passed／7.95s**。沿 §1210 隔离命令，选择 `test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill` 下 failed-after_subagent_graph_return-openai_chat_completions、failed-after_subagent_event_completion-openai_chat_completions 及完整 `tests/test_framework_turn_projection.py`，f1212-pair **85 passed、0 skipped、0 deselected／71.21s**，JUnit SHA256 dbf98ec253d994fd640f84da65f349eeb5f343693e15bff61492b1a643424158。原实服强杀、两次本机 SDK 请求及重建后原账本相等，PG/Redis、独立进程，本地对象替身。两轮临时 PG 停机清理，默认 stream 摘要不变。compileall、diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3、A2-2 §9.2、H05/H11 | §1212 | turn_projection、test_framework_turn_projection、test_framework_terminal_gap、test-quality-gates | 真实1红、配对2红→12绿、两窗口加投影85绿 | §13.4 原组重跑、跨协议、逐模式 E3、E4 | 本节同提交，见 git log |

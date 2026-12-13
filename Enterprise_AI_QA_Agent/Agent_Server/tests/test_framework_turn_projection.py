@@ -375,6 +375,38 @@ def test_callback_source_preserves_failed_subagent_lifecycle():
     assert facts.subagent_events == callbacks
 
 
+@pytest.mark.parametrize("offset", [2, 3])
+@pytest.mark.parametrize("outcome", ["failed", "completed", "paused", "unclosed", "drift", "missing_position"])
+def test_unnamed_native_task_requires_its_exact_failure_pair(offset, outcome):
+    from src.application.runtime.turn_projection import project_deep_agent_callback_facts
+    from src.schemas.framework_approval import approval_value_hash
+
+    # terminal_gap: the SDK starts task before validating the absent subagent_type.
+    events, _ = callback_collection()
+    for item in events[2:4]:
+        item["payload"]["subagent_event"].update(name="", tool_call_id="call-A",
+            checkpoint_namespace="tools:task-A", task_path="~__pregel_push, 0")
+    terminal = outcome if outcome in {"completed", "paused"} else "failed"
+    events[3]["type"] = "graph.subagent_" + terminal
+    events[3]["payload"]["subagent_event"]["type"] = terminal
+    if outcome == "unclosed":
+        events.pop(3)
+        offset = 2
+    elif outcome == "drift":
+        events[3]["payload"]["subagent_event"]["tool_call_id"] = "call-B"
+    elif outcome == "missing_position":
+        for item in events[2:4]:
+            item["payload"]["subagent_event"]["checkpoint_namespace"] = ""
+    expected = [item["payload"]["subagent_event"] for item in events[offset:-1]]
+    events[-1]["payload"]["callback_events_sha256"] = approval_value_hash(expected)
+    if outcome == "failed":
+        facts = project_deep_agent_callback_facts(events, turn_id="turn", returned_event_offset=offset)
+        assert facts.subagent_events == expected
+    else:
+        with pytest.raises(ValueError, match="Original Deep Agents"):
+            project_deep_agent_callback_facts(events, turn_id="turn", returned_event_offset=offset)
+
+
 def test_callback_source_preserves_paused_subagent_lifecycle_as_distinct_from_failure():
     from src.application.runtime.turn_projection import project_deep_agent_callback_facts
     from src.schemas.framework_approval import approval_value_hash

@@ -165,6 +165,10 @@ is_resumable 从 true 变为 false。工作台持续展示未决项，暂停状�
 保留 B 且禁止裁决，回到待审批后才能显式拒绝。只允许两个指定 POST，原消息不变，B 有应用回执，只有 A 产生工具效果。
 应用端使用正式路由与同进程 Dispatcher，非独立队列投递证明。
 
+§1212 原生 task 缺少 subagent_type 时，固定 SDK 在校验前已回调 started。带原生位置的空名称只允许
+同一次 started 与 failed 身份逐项相同并闭合，包含开始事件位于本次返回后缀之前的场景。completed、paused、
+缺少终结、位置缺失或身份漂移均拒绝。原回调摘要、原始错误 ToolMessage 及全部原生消息保持严格比较。
+
 新 pause v2 保留官方 fan-out task_path 的 str/int/bool 分量，不字符串化，也不伪造 pause interrupt。
 stage39 与冻结 eligibility 是旧 Worker 领取前的格式边界；旧模型节点 pause v1／stage37/38 继续可读。
 该组不覆盖新型审批检查点暂停在应用投影前/后强杀的全部恢复窗口，不能外推现有模型节点 pause 强杀矩阵结果。
