@@ -19,6 +19,8 @@ class StreamPerformanceObservation:
     _complete: bool = False
     _deltas: int = 0
     _native_output: int | None = None
+    _terminal_usage: tuple[int, int, int] | None = None
+    _repeated_terminal_usage: bool = False
 
     def request_started(self):
         self._attempts += 1
@@ -26,6 +28,8 @@ class StreamPerformanceObservation:
         self._headers = self._first_text = self._last_text = self._finished = None
         self._deltas, self._complete = 0, False
         self._native_output = None
+        self._terminal_usage = None
+        self._repeated_terminal_usage = False
 
     def headers_received(self):
         self._headers = self.clock()
@@ -41,9 +45,19 @@ class StreamPerformanceObservation:
     def response_finished(self, complete: bool):
         self._finished, self._complete = self.clock(), complete
 
-    def native_output_usage(self, usage):
+    def native_output_usage(self, usage, *, choices):
         output = usage.get("completion_tokens")
         self._native_output = output if type(output) is int and output >= 0 else None
+        # §1078: Chat gateways can report the same totals on a final choice
+        # and again on the usage-only frame. Preserve both SDK and wire counts.
+        counters = (usage.get("prompt_tokens"), output, usage.get("total_tokens"))
+        if not all(type(value) is int and value >= 0 for value in counters):
+            return
+        if choices == [] and counters == self._terminal_usage:
+            self._repeated_terminal_usage = True
+        elif isinstance(choices, list) and any(
+                isinstance(choice, dict) and choice.get("finish_reason") for choice in choices):
+            self._terminal_usage = counters
 
     def snapshot(self, *, transport, usage, terminal_received, completion_status, native_output_required=False):
         def duration(start, end):
@@ -59,6 +73,8 @@ class StreamPerformanceObservation:
         if native_output_required:
             output, key = self._native_output, "completion_tokens"
         limitations = []
+        if self._repeated_terminal_usage:
+            limitations.append("repeated_terminal_usage")
         if self._attempts != 1:
             limitations.append("multiple_http_attempts" if self._attempts else "http_request_unobserved")
         if not self._complete:

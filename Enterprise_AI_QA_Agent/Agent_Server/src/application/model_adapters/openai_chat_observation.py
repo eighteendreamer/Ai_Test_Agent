@@ -18,5 +18,5 @@ class UsageObservedChatOpenAI(ChatOpenAI):
         observation = current_provider_call_observation()
         usage = chunk.get("usage")
         if observation is not None and isinstance(usage, dict) and usage:
-            observation.stream_performance.native_output_usage(usage)
+            observation.stream_performance.native_output_usage(usage, choices=chunk.get("choices"))
         return converted

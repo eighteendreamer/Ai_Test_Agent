@@ -42506,3 +42506,17 @@ Agent_Server 沿 §1222 三开关与相同命令（组名前缀 1224）。red `t
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F §12、§14、§17 | §1224–1225 | test_planning_required_sources、历史夹具/来源表、忽略规则 | 64 过 3 红 → 相同 67 项通过 | 未变更历史实际服务证据，仍需各模式 E3 与部署 E4 | 本节同提交，见 git log |
+
+## 1226. v4 C/D/E §6.2、§12.2、§13 H01/H09、§17.2 流式终态重复报量（2026-12-13）
+
+§1225 提交 `b508733d2`。核对 §1078 两份原始 SSE，依次为 max_completion_tokens 与 max_tokens，SHA256 1bbbeaf0242d66613323c95155b299b4853d55dfdb18119215c8ea0f4ff9353b、cc263219720d0440dd5efa569863bd5dee568c81bb6eb0a6e1b1cf5bc6232818。固定 openai SSEDecoder 解出各 71、68 个事件，零基 68/69、65/66 两帧的终止 choice 和空 choices 都带全量计数 1239/169/1408、1239/167/1406。固定 langchain_openai/chat_models/base.py 的逐帧转换与 langchain_core/messages/ai.py 的合并导致 SDK 分别累计 338、334。直接客户端为 169、167。原件为 length，已有截断和未确认 EOF 限制，缺少重复标志。若改为完整 stop，旧观察器会按末帧给出已确认吞吐。
+
+按本地性能课程及已有 StreamPerformanceObservation，在两条 Chat 回调传入原 choices，在同一次物理请求内匹配三项完整非负整数，新增限制 repeated_terminal_usage，沿用原监控和报告的排除路径。既不推断实际费用也不改 SDK 数据、预算或原生 messages。两原件哈希核对后原字节经 loopback 交给两个客户端，各一次。修复后四次重放均新增该限制，速率为空，历史计数及其余限制不变，私有记录 f1226-recorded.log。未发供应商请求。
+
+Agent_Server 下沿用 §1214 独立 PG19、Redis DB12，RUN_LIVE_RUSTFS_TESTS=1。红测 `tests/test_model_stream_performance_http.py::test_repeated_chat_usage_preserves_sdk_counts_but_never_claims_throughput tests/test_framework_stream_performance.py::test_graph_protocol_keeps_stream_performance_with_original_evidence_only[repeated-usage-openai_chat_completions]` **7 failed／22.53s**，另跑 `& $py -X utf8 -m pytest tests/test_model_stream_performance.py::test_repeated_chat_counters_require_a_matching_terminal_and_reset_per_attempt -q -rs --tb=short` **1 failed／6.96s**（旧接口未接受 choices）。两组合并按下列命令同样参数运行，f1226-target **8 passed／20.53s**。扩大 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_metrics.py tests/test_ai_stream_metrics.py tests/test_model_completion_http.py tests/test_model_stream_terminal_http.py tests/test_native_stream_performance_facts.py tests/test_framework_stream_performance.py tests/test_model_stream_performance_persistence.py tests/test_ai_stream_metrics_live.py -v -rs --tb=short --basetemp=C:/qa-1226-full --junitxml=.codex-logs/f1226-full.xml` **200 passed、0 skipped、0 deselected／161.33s**，JUnit SHA256 1d85cdd2409fde76b07fcf4ea49efd9e45c32935446baddb10cb1d6429637523。含四传输、受控本机服务、官方图及真实 PG/Redis/RustFS，非供应商质量验收。
+
+P0 回看 §52–54。原五条消息中两条反序是 PostgreSQL Delta 按任务 ID 与原生图按 task_path 合并不一致，继续沿用 §54 的路径顺序和完整 messages 比较。同一隔离入口 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling -v -rs --tb=short --basetemp=C:/qa-1226-p0 --junitxml=.codex-logs/f1226-p0.xml` **45 passed、0 skipped、0 deselected／324.45s**（7、32、6），含原拒绝审批 reconcile_after_commit。JUnit SHA256 3eb91837cdcdbb848978d5292d46af5887789e9f6b93a482a2c6b828d02d87d6。保留强杀中继断连日志。各次独立 PG 已停机清理，DB12 仅原流且摘要未变。八文件 compileall、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、C/D/E §6.2、§12.2、H01/H09 | §1078、§1226 | Chat 两入口、流观察与报告、四测试文件 | 8 红转绿、原件双路径重放、扩大 200、P0 45 通过 | 结构化流计量、配置质量实测与独立裁决、各模式 E3/F E4 仍待验 | 本节同提交，见 git log |

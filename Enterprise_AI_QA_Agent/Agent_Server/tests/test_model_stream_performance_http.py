@@ -16,10 +16,47 @@ from src.application.models.model_runtime_service import ModelRuntimeService
 from src.core.config import get_settings
 from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
 from src.schemas.model_config import ModelConfigRecord, ModelInvocationRequest
-from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, stream_metric
+from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, repeated_terminal_usage, stream_metric
 
 
 PATHS = ["openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content", "langchain_chat"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("langchain", [False, True])
+@pytest.mark.parametrize("output,reason", [(169, "length"), (167, "length"), (169, "stop")])
+async def test_repeated_chat_usage_preserves_sdk_counts_but_never_claims_throughput(langchain, output, reason):
+    from tests.test_framework_chat_models import _config, _provider
+    from src.application.performance.ai_stream_metrics import summarize_ai_stream_batch
+
+    transport = "openai_chat_completions"
+    labels = {"source": "dto", "transport": transport}
+    tokens = stream_metric(TOKENS, **labels)
+    unconfirmed = stream_metric(OBSERVATIONS, **labels, outcome="unconfirmed")
+    with _provider(transport, stream_events=lambda events: repeated_terminal_usage(
+            events, output=output, reason=reason)) as (url, sends):
+        settings = get_settings().model_copy(deep=True)
+        settings.model.langchain_model_adapter_enabled = langchain
+        config = _config(transport, url)
+        runtime = ModelRuntimeService(Registry(config), settings)
+        deltas = []
+        async def receive(text): deltas.append(text)
+        async with runtime.stream_handler(receive):
+            result = await runtime.invoke(config.key, ModelInvocationRequest(system_prompt="Local test.",
+                messages=[{"role": "user", "content": "fixture"}]))
+        assert len(sends) == 1 and "".join(deltas).strip() == result.text
+        summary = result.response_summary
+        assert summary["usage"]["output_tokens" if langchain else "completion_tokens"] == output * (2 if langchain else 1)
+        observed = summary["stream_performance_v1"]
+        assert observed["output_tokens"] == output
+        assert "repeated_terminal_usage" in observed["limitations"]
+        assert observed["output_tokens_per_second"] is None
+        assert stream_metric(TOKENS, **labels) == tokens
+        assert stream_metric(OBSERVATIONS, **labels, outcome="unconfirmed") == unconfirmed + 1
+        report = summarize_ai_stream_batch({"schema_version": 1, "observation_window_ms": 10000,
+            "samples": [{"sample_id": "one", "outcome": "complete", "performance": observed}]})
+        assert report["exclusion_reasons"]["repeated_terminal_usage"] == 1
+        assert report["measured_complete_count"] == 0
 
 
 @contextmanager

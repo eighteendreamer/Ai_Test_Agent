@@ -10,6 +10,15 @@ RESPONSE = "qa_model_stream_response_seconds"
 ACTIVE = "qa_model_calls_active"
 
 
+def repeated_terminal_usage(events, *, output=169, reason="stop"):
+    # §1078: the final choice and following empty-choices event both
+    # reported the full counters. Keep only their shape and public counts.
+    [terminal] = events
+    terminal["choices"][0]["finish_reason"] = reason
+    terminal["usage"] = {"prompt_tokens": 1239, "completion_tokens": output, "total_tokens": 1239 + output}
+    return [terminal, {**terminal, "choices": []}]
+
+
 def stream_metric(name, *, transport, source=None, outcome=None, text=None):
     labels = {"transport": transport}
     if source is not None:

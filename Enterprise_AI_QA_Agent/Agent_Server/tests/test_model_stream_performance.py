@@ -115,6 +115,29 @@ async def test_graph_callbacks_capture_their_own_observer_and_only_native_text()
         assert measured["text_delta_count"] == 1 and measured["ttft_ms"] is not None
 
 
+def test_repeated_chat_counters_require_a_matching_terminal_and_reset_per_attempt():
+    from src.application.model_clients.stream_performance import StreamPerformanceObservation
+
+    observer = StreamPerformanceObservation()
+    usage = {"prompt_tokens": 1239, "completion_tokens": 169, "total_tokens": 1408}
+    def limitations():
+        return observer.snapshot(transport="openai_chat_completions", usage=usage,
+            terminal_received=True, completion_status="complete")["limitations"]
+
+    observer.request_started()
+    observer.native_output_usage(usage, choices=[{"finish_reason": None}])
+    observer.native_output_usage(usage, choices=[])
+    assert "repeated_terminal_usage" not in limitations()
+    observer.native_output_usage(usage, choices=[{"finish_reason": "stop"}])
+    observer.native_output_usage({**usage, "prompt_tokens": 1238, "total_tokens": 1407}, choices=[])
+    assert "repeated_terminal_usage" not in limitations()
+    observer.native_output_usage(usage, choices=[])
+    assert "repeated_terminal_usage" in limitations()
+    observer.request_started()
+    observer.native_output_usage(usage, choices=[])
+    assert "repeated_terminal_usage" not in limitations()
+
+
 def test_graph_fake_model_without_physical_request_does_not_get_performance_evidence():
     from types import SimpleNamespace
     from langchain_core.messages import AIMessage

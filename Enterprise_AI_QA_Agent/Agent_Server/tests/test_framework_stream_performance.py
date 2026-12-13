@@ -13,7 +13,7 @@ from src.schemas.model_config import ModelCapabilities
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _tool_reply
 from tests.test_framework_model_policy import governed, execute, force_summary, history
-from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, stream_metric
+from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, repeated_terminal_usage, stream_metric
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires actual RustFS with PG/Redis")
@@ -28,14 +28,19 @@ def delayed_body(handler, raw):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("transport", TRANSPORTS)
-@pytest.mark.parametrize("variant", ["complete", "missing-output", "zero-output", "missing-terminal", "nonstream", "gzip"])
+@pytest.mark.parametrize("variant,transport", [
+    (variant, transport)
+    for variant in ("complete", "missing-output", "zero-output", "missing-terminal", "nonstream", "gzip")
+    for transport in TRANSPORTS
+] + [("repeated-usage", "openai_chat_completions")])
 async def test_graph_protocol_keeps_stream_performance_with_original_evidence_only(harness, tmp_path, variant, transport):
     labels = {"source": "native_graph", "transport": transport}
-    outcome = "unconfirmed" if variant in {"missing-output", "missing-terminal"} else "measured"
+    outcome = "unconfirmed" if variant in {"missing-output", "missing-terminal", "repeated-usage"} else "measured"
     before_tokens = stream_metric(TOKENS, **labels)
     before_observations = stream_metric(OBSERVATIONS, **labels, outcome=outcome)
     def events(values):
+        if variant == "repeated-usage":
+            return repeated_terminal_usage(values)
         if variant in {"missing-output", "zero-output"}:
             if transport == "openai_chat_completions": usage, key = values[0]["usage"], "completion_tokens"
             elif transport == "openai_responses": usage, key = values[-1]["response"]["usage"], "output_tokens"
@@ -76,7 +81,12 @@ async def test_graph_protocol_keeps_stream_performance_with_original_evidence_on
                     assert observed["request_attempt_count"] == 1 and observed["ttft_ms"] >= 40
                     assert observed["headers_ms"] < observed["ttft_ms"] <= observed["response_total_ms"]
                     assert observed["text_delta_count"] == len(deltas) and "".join(deltas) == result.output_text
-                    if variant in {"missing-output", "missing-terminal"}:
+                    if variant == "repeated-usage":
+                        assert call.usage.output_tokens == 338
+                        assert observed["output_tokens"] == 169
+                        assert "repeated_terminal_usage" in observed["limitations"]
+                        assert observed["output_tokens_per_second"] is None
+                    elif variant in {"missing-output", "missing-terminal"}:
                         assert observed["output_tokens_per_second"] is None
                     else:
                         output = 0 if variant == "zero-output" else 3

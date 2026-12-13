@@ -17,7 +17,8 @@ PositiveNumber = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
 _KNOWN_LIMITATIONS = frozenset({
     "http_request_unobserved", "multiple_http_attempts", "response_eof_unconfirmed",
     "protocol_terminal_unconfirmed", "response_not_complete", "response_duration_unavailable",
-    "output_usage_unavailable", "text_unobserved", "native_response_truncated", "native_stream_decode_failed",
+    "output_usage_unavailable", "repeated_terminal_usage", "text_unobserved",
+    "native_response_truncated", "native_stream_decode_failed",
 })
 
 

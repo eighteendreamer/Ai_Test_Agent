@@ -17,7 +17,7 @@ from src.application.model_clients.base import (
     response_to_dict,
     serialize_tool_result_text,
 )
-from src.application.model_clients.http_observation import create_observed_http_client
+from src.application.model_clients.http_observation import create_observed_http_client, current_provider_call_observation
 from src.application.model_clients.provider_profiles import resolve_provider_profile
 from src.schemas.model_config import ContentPart, ModelConfigRecord, ModelInvocationRequest, UnifiedMessage
 from src.schemas.tool_runtime import ModelToolCall
@@ -68,6 +68,7 @@ class OpenAIChatClient:
         usage: dict[str, Any] = {}
         text_parts: list[str] = []
         tool_call_buffers: dict[int, dict[str, Any]] = {}
+        observation = current_provider_call_observation()
 
         try:
             async with self._make_client(config, api_key) as client:
@@ -78,6 +79,8 @@ class OpenAIChatClient:
                     usage_payload = data.get("usage")
                     if isinstance(usage_payload, dict) and usage_payload:
                         usage = usage_payload
+                        if observation is not None:
+                            observation.stream_performance.native_output_usage(usage, choices=data.get("choices"))
                     choices = data.get("choices") or []
                     if not choices or not isinstance(choices[0], dict):
                         continue
