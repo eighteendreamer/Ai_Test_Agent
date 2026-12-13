@@ -42864,3 +42864,13 @@ Agent_Server，2026-12-13 晚至 14 日，沿 §1246 隔离入口 `& $py -X utf8
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C §11、H04/H05/H10/H11 | §1245、§1250–1251 | framework_runtime_results、approval_pause_lifecycle、质量门 | 3 红→5 过，扩展 67 过 | 前端暂停／中断状态、外部对象、候选制品与跨机另验 | 本节同提交，见 git log |
+
+## 1252. v4 C §11、E §12、§16 时间线区分暂停、中断、失败与正式完成（2026-12-14）
+
+§1251 提交 180b251d4。按 SessionService 的终态事件、RuntimeService 的 turn.resumed 和 §1241 的等待序列回放。ChatTimeline 过滤掉暂停与失败，ExecutionTrace 把中断、回复开始与图内完成当成应用完成。两层改用 executionEvent.traceBoundary 识别当前 Turn 的最近边界，完成仍由 isCompletedTurn 判断。等待与暂停无转圈，恢复重新显示处理状态，回复期间保留自动折叠，后续暂停重新展开，其他 Turn 不改变标题。未改后端消息格式或路由。
+
+在 agent_web 执行 `npm.cmd run test -- src/stores/sessionAssistantStreamReplay.test.ts src/components/chat/ExecutionTrace.eventCompletion.test.ts src/stores/sessionEventRefresh.test.ts src/features/flow/flow.test.ts`，f1252-red 四场均实得“已完成”，4 败 44 过／4.14s，target 48 过／2.51s。首次 `npm.cmd run typecheck` TS2345，Map 键推导成字面量联合，显式指定 string 键与状态值联合后，`npm.cmd run test -- --maxWorkers=3` 85 文件 **667 过／100.35s**，无 skip、deselect。日志 SHA256 6ecebab90fe2d187bff7f11c646a71bbE55ace2da75274965a948419d3ee7214。`npm.cmd run build -- --outDir ../Agent_Server/.codex-logs/f1252-dist` 含 vue-tsc 通过，3317 模块，Vite 18.28s，提示不会清空工程外新目录，原 dist 未修改。限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、E §12、§16 | §1241、§1251–1252 | executionEvent、ChatTimeline、ExecutionTrace、sessionAssistantStreamReplay | 4 红→48 过，全前端 667 过及构建 | Vue／Pinia／jsdom 与 EventSource 替身，未验实机浏览器和通知，跨回合通知另验 | 本节同提交，见 git log |

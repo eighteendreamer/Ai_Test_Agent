@@ -11,3 +11,24 @@ export function isCompletedTurn(event: ExecutionEvent): boolean {
   const status = event.payload?.session_status;
   return event.type === "turn.completed" && (status === undefined || status === "completed");
 }
+
+type TraceBoundary = "active" | "replying" | "paused" | "interrupted" | "failed" | "complete" | "waiting_approval";
+
+const traceBoundaries = new Map<string, TraceBoundary>([
+  ["turn.paused", "paused"],
+  ["turn.interrupted", "interrupted"],
+  ["turn.failed", "failed"],
+  ["turn.resumed", "active"],
+  ["tool.execution_started", "active"],
+  ["assistant.stream.started", "replying"],
+  ["graph.response_ready", "replying"],
+  ["graph.execution_completed", "replying"],
+]);
+
+export function traceBoundary(event: ExecutionEvent) {
+  if (isCompletedTurn(event)) return "complete";
+  if (event.type === "turn.completed" && event.payload?.session_status === "waiting_approval") {
+    return "waiting_approval";
+  }
+  return traceBoundaries.get(event.type);
+}

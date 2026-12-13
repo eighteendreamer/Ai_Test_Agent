@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import type { ExecutionEvent } from "../../types";
-import { isCompletedTurn } from "../../utils/executionEvent";
+import { traceBoundary } from "../../utils/executionEvent";
 
 const props = defineProps<{
   events: ExecutionEvent[];
@@ -16,26 +16,18 @@ type TraceGroup = {
   label: string;
   summary: string;
   count: number;
-  status: "active" | "complete" | "failed";
+  status: "active" | "complete" | "failed" | "waiting" | "interrupted";
 };
 
 const open = ref(false);
 
 const traceStatus = computed(() => {
   for (let index = props.events.length - 1; index >= 0; index -= 1) {
-    const event = props.events[index];
-    if (event.type === "turn.completed" && event.payload?.session_status === "waiting_approval") {
-      return "waiting_approval";
-    }
-    if (isCompletedTurn(event) || ["assistant.stream.started", "graph.response_ready",
-      "turn.interrupted", "graph.execution_completed"].includes(event.type)) {
-      return "complete";
-    }
-    if (event.type === "tool.execution_started" || event.type === "turn.resumed") return "active";
+    const boundary = traceBoundary(props.events[index]);
+    if (boundary) return boundary;
   }
   return "active";
 });
-const isFinished = computed(() => traceStatus.value === "complete");
 
 const groups = computed<TraceGroup[]>(() => {
   const source = props.events;
@@ -65,7 +57,14 @@ const groups = computed<TraceGroup[]>(() => {
     if (events.some((event) => ["tool.execution_failed", "tool.execution_denied"].includes(event.type))) {
       return "failed";
     }
-    return isFinished.value ? "complete" : "active";
+    switch (traceStatus.value) {
+      case "waiting_approval":
+      case "paused": return "waiting";
+      case "interrupted":
+      case "failed": return "interrupted";
+      case "complete": return "complete";
+      default: return "active";
+    }
   };
 
   return [
@@ -100,13 +99,16 @@ const groups = computed<TraceGroup[]>(() => {
 });
 
 const totalCount = computed(() => groups.value.reduce((sum, group) => sum + group.count, 0));
-const title = computed(() => ({ complete: "已完成", waiting_approval: "等待审批", active: "正在处理" })[traceStatus.value]);
+const title = computed(() => ({
+  complete: "已完成", waiting_approval: "等待审批", active: "正在处理", replying: "正在回复",
+  paused: "已暂停", interrupted: "已中断", failed: "执行失败",
+})[traceStatus.value]);
 
 watch(
   [() => props.turnId, traceStatus],
   ([turnId, status], [previousTurnId]) => {
     if (turnId !== previousTurnId || status !== "active") {
-      open.value = status !== "complete";
+      open.value = status !== "complete" && status !== "replying";
     }
   },
   { immediate: true },
@@ -132,6 +134,8 @@ function toggle() {
         <span class="chat-execution-step-marker" aria-hidden="true">
           <i v-if="group.status === 'complete'" class="fa-solid fa-check"></i>
           <i v-else-if="group.status === 'failed'" class="fa-solid fa-xmark"></i>
+          <i v-else-if="group.status === 'waiting'" class="fa-solid fa-pause"></i>
+          <i v-else-if="group.status === 'interrupted'" class="fa-solid fa-stop"></i>
           <i v-else class="fa-solid fa-spinner fa-spin"></i>
         </span>
         <div class="chat-execution-step-copy">

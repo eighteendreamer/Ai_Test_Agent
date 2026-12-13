@@ -6,7 +6,7 @@ import ExecutionTrace from "./ExecutionTrace.vue";
 import { t } from "../../services/i18n";
 import type { ChatMessage, ExecutionEvent, InputAttachment } from "../../types";
 import { formatServerDateTime } from "../../utils/datetime";
-import { eventTurnId } from "../../utils/executionEvent";
+import { eventTurnId, traceBoundary } from "../../utils/executionEvent";
 
 const props = defineProps<{
   messages: ChatMessage[];
@@ -30,20 +30,13 @@ const EXECUTION_EVENT_TYPES = new Set([
   "model.request_prepared",
   "model.response_received",
   "model.tool_calls_received",
-  "tool.execution_started",
   "tool.execution_blocked",
   "tool.execution_completed",
   "tool.execution_failed",
   "tool.execution_denied",
   "tool.execution_skipped",
   "graph.loop_prepared",
-  "graph.response_ready",
-  "graph.execution_completed",
-  "assistant.stream.started",
   "assistant.stream.completed",
-  "turn.completed",
-  "turn.resumed",
-  "turn.interrupted",
 ]);
 
 const executionTrace = computed(() => {
@@ -53,7 +46,7 @@ const executionTrace = computed(() => {
     .slice()
     .reverse()
     .filter((event) => {
-      if (!EXECUTION_EVENT_TYPES.has(event.type)) return false;
+      if (!EXECUTION_EVENT_TYPES.has(event.type) && !traceBoundary(event)) return false;
       const turnId = eventTurnId(event);
       if (!turnId) return false;
       const key = String(event.id || `${event.type}:${event.timestamp}:${turnId}`);

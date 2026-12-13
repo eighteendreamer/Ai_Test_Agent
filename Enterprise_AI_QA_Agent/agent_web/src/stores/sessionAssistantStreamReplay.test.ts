@@ -303,6 +303,45 @@ describe("assistant SSE replay after loading a persisted transcript", () => {
     expect(updatedMessage?.metadata?.delivery_status).toBe("streaming");
   });
 
+  it.each([
+    ["turn.paused", "已暂停"],
+    ["turn.interrupted", "已中断"],
+    ["turn.failed", "执行失败"],
+  ])("keeps %s distinct from completion in the active timeline", async (type, title) => {
+    const store = useSessionStore();
+    const messages: ChatMessage[] = [{
+      id: "user", role: "user", content: "Inspect", created_at: "2026-09-30T08:00:00Z",
+      metadata: { turn_id: "turn-stream-replay" },
+    }];
+    store.session = sessionDetail("session-stream-replay", "running", messages);
+    store.messages = messages;
+    vi.spyOn(store, "scheduleRefresh").mockImplementation(() => {});
+    const wrapper = mount(defineComponent({
+      setup: () => () => h(ChatTimeline, { messages: store.messages, activity: store.activity }),
+    }));
+    mountedWrappers.push(wrapper);
+    store.connectEvents();
+    const source = FakeEventSource.instances[0];
+    source.emit(assistantEvent("start", "runtime.turn_started", {}));
+    source.emit(assistantEvent("ready", "graph.response_ready", {}));
+    source.emit(assistantEvent("boundary", type, {}));
+    source.emit(assistantEvent("unrelated", "turn.completed", {}, "session-stream-replay", "older"));
+    await nextTick();
+    expect(wrapper.get(".chat-execution-trace-label").text()).toBe(title);
+    expect(wrapper.get(".chat-execution-trace-head").attributes("aria-expanded")).toBe("true");
+    expect(wrapper.find(".chat-execution-step.is-complete, .chat-execution-step .fa-spin").exists()).toBe(false);
+    if (type === "turn.paused") {
+      source.emit(assistantEvent("resume", "turn.resumed", {}));
+      await nextTick();
+      expect(wrapper.get(".chat-execution-trace-label").text()).toBe("正在处理");
+      expect(wrapper.find(".chat-execution-step .fa-spin").exists()).toBe(true);
+      source.emit(assistantEvent("done", "turn.completed", { session_status: "completed" }));
+      await nextTick();
+      expect(wrapper.get(".chat-execution-trace-label").text()).toBe("已完成");
+      expect(wrapper.get(".chat-execution-trace-head").attributes("aria-expanded")).toBe("false");
+    }
+  });
+
   it("reopens a streamed trace on a persisted approval wait and shows the next resume", async () => {
     const store = useSessionStore();
     const messages: ChatMessage[] = [{
@@ -321,10 +360,12 @@ describe("assistant SSE replay after loading a persisted transcript", () => {
     source.emit(assistantEvent("start", "runtime.turn_started", {}));
     source.emit(assistantEvent("stream", "assistant.stream.started", { message_id: "prefix" }));
     await nextTick();
+    expect(wrapper.get(".chat-execution-trace-label").text()).toBe("正在回复");
     expect(wrapper.get(".chat-execution-trace-head").attributes("aria-expanded")).toBe("false");
     source.emit(assistantEvent("wait", "turn.completed", { session_status: "waiting_approval", approval_count: 2 }));
     await nextTick();
     expect(wrapper.get(".chat-execution-trace-label").text()).toBe("等待审批");
+    expect(wrapper.find(".chat-execution-step .fa-spin").exists()).toBe(false);
     expect(wrapper.get(".chat-execution-trace-head").attributes("aria-expanded")).toBe("true");
     await wrapper.get(".chat-execution-trace-head").trigger("click");
     source.emit(assistantEvent("wait-again", "turn.completed", { session_status: "waiting_approval", approval_count: 1 }));
