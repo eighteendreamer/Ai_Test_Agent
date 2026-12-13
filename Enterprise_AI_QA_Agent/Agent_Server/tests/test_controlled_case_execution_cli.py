@@ -11,7 +11,7 @@ import hashlib
 import json
 import os
 from copy import deepcopy
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -54,6 +54,25 @@ pytestmark = pytest.mark.skipif(
     os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
     reason="requires isolated PostgreSQL/MySQL/RustFS, an explicitly configured test Redis, and owned API/Worker processes",
 )
+
+
+@asynccontextmanager
+async def formal_execution_scope(queue, redis_url):
+    session_events = []
+    # The manifest must observe consumer and teardown exceptions before it
+    # can release the restored Sessions' evidence.
+    async with AsyncExitStack() as restore_stack:
+        try:
+            yield restore_stack, session_events
+        finally:
+            await queue.close()
+            cleanup = Redis.from_url(redis_url)
+            try:
+                keys = [queue.stream, queue.stream + ":dead_letter", *session_events]
+                await cleanup.delete(*keys)
+                assert not await cleanup.exists(*keys)
+            finally:
+                await cleanup.aclose()
 
 
 @pytest.mark.asyncio
@@ -127,9 +146,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                 socket_timeout_seconds=1,
             )
             await v2_queue.connect()
-            restore_stack = AsyncExitStack()
             restore_evidence = None
-            session_events = None
 
             async def enter_restored_runtime(selected):
                 if restored_runtime_factory is None:
@@ -138,7 +155,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                 processes.env = child_environment(runtime)
                 return runtime
 
-            try:
+            async with formal_execution_scope(v2_queue, settings.database.redis_url) as (restore_stack, session_events):
                 async with httpx.AsyncClient(
                     base_url=f"http://127.0.0.1:{api_port}/api/v1", timeout=60,
                 ) as client:
@@ -271,7 +288,8 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         initial_tasks = [dict(row) for row in cur.fetchall()]
                     assert len(initial_tasks) == 1, initial_tasks
                     initial_task, = initial_tasks
-                    session_events = "qa:session:" + initial_task["runtime_binding"]["session_id"] + ":events"
+                    if boundary != "mysql_redis_database_restore":
+                        session_events.append("qa:session:" + initial_task["runtime_binding"]["session_id"] + ":events")
                     assert initial_task["operation"] == "case_execute" and initial_task["status"] == "queued"
                     assert initial_task["attempt_no"] == 0 and initial_task["runtime_binding"]["runtime_kind"] == "langgraph"
                     assert len(model_calls) == 1 and effects == [], (model_calls, effects)
@@ -780,21 +798,3 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         "terminal_replay_additional_model_calls": 0,
                         "terminal_replay_additional_effects": 0,
                     }, ensure_ascii=False, indent=2), encoding="utf-8")
-            finally:
-                try:
-                    await v2_queue.close()
-                    cleanup = Redis.from_url(settings.database.redis_url)
-                    try:
-                        owned_keys = [
-                            settings.orchestration.agent_task_v2_stream,
-                            settings.orchestration.agent_task_v2_stream + ":dead_letter",
-                        ]
-                        if session_events is not None:
-                            owned_keys.append(session_events)
-                        await cleanup.delete(*owned_keys)
-                        if session_events is not None:
-                            assert not await cleanup.exists(session_events)
-                    finally:
-                        await cleanup.aclose()
-                finally:
-                    await restore_stack.aclose()

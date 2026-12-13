@@ -1200,6 +1200,8 @@ producer 归档 Git 最近两个实际修改 `Agent_Server/src` 的提交；文�
 
 该测试复用原 PostgreSQL 一致快照／完整 inventory／Delta closure、MySQL 五张配置表、精确列举的测试 Redis stream／pending／session events、原模型证据对象归档和独立 `framework_backup_restore` CLI；PG／MySQL恢复到空 UUID 目标库，Redis／对象仅针对本测试原身份删除后恢复。恢复后逐表／摘要、Redis DUMP／绝对过期时间与原对象字节保持，再在恢复源码与恢复数据库启动原 API，接受原 HTTP 决定并复用原 CLI 结算、消息比较／重复投递与 App 验收。目标消费后源 PG／MySQL保持不变，目标零连接后由原 fixture 收尾。
 
+§1203 的四存储试验从同一 PostgreSQL 快照枚举全部 Session 的事件键，包括父 Session。测试库随机后缀必须与租约命名空间一致，清单还包含该命名空间的 `quota:limits` 与 `fencing:agent`。采集、移除和退出清理前核对未结租约、待清理投递和配额用量。成功消费且进程退出后，只回收源库和恢复库 Session 对应的事件键及上述两个测试计数器，在 `manifest-restore-evidence.json` 的 `redis_trial_state` 记录源 Session 数、合并去重数与实际回收数。消费或队列收尾失败时保留这些派生键用于取证。正式用例与独立制品共用这一规则。仅适用于本次独占的测试库，部署中的共享计数器不在清理范围。
+
 代码 ZIP 与四介质 manifest 在本测试证据中按原 binding 的 release_reference 对应；未给生产 manifest 新增源码归档字段，也不声称已有分布式原子备份。只停止本测试拥有的生产者，不代表共同部署停写、保留期、外部 Runner 状态或跨主机恢复；这些仍是完整 E4／F 的单独出口。维护 CLI 的制品验证由原 restore／verify-installed命令证明，不把只导入 main 的维护进程当作已跑 main lifespan preflight。
 
 §527在同一测试增加 `legacy`／`quiescence` 两种门，形成两决定×两种门四项。原 schema2 路径缺省不变；schema3 路径从本测试实际已退出子进程的 PID／退出码和本次数据库 `claimed`／`running` 任务计数生成停写观测，保留待审批和逻辑 pending 投递。观测文件 SHA 作为既有 `FrameworkBackupQuiescenceEvidence.evidence_id`，sidecar 按原 manifest schema3 记录 SHA；这只证明该 UUID 测试的生产者停止，不推定共同部署已经排空。

@@ -5,6 +5,7 @@ from datetime import datetime
 import hashlib
 import json
 import os
+import zipfile
 
 import pytest
 
@@ -108,6 +109,13 @@ async def test_exact_installed_maintenance_observes_and_retains_pending_then_app
         submission_deadline_seconds=900,capture_recovery_point=capture,after_main_probe=completed,
         extra_process_names=names)
     installed=json.loads((tmp_path/"installed-manifest-result.json").read_bytes())
+    restored=json.loads((tmp_path/"manifest-restore-evidence.json").read_bytes())
+    assert restored["redis_trial_state"] == {"source_sessions": 2, "all_sessions": 3, "removed": 5}
+    namespace="qa:test:lease:"+restored["source_database"].removeprefix("up_execution_cli_")
+    with zipfile.ZipFile(tmp_path/"redis.zip") as archive:
+        present={row["key"] for row in json.loads(archive.read("manifest.json"))["keys"] if row["sha256"]}
+    assert {f"qa:session:{sid}:events" for sid in observations["pending"]["facts"]["session_ids"]} <= present
+    assert {namespace+":quota:limits", namespace+":fencing:agent"} <= present
     gate=json.loads((tmp_path/"strict-gate-result.json").read_bytes())
     assert gate["retention"]["schema_version"]==3 and gate["retention"]["approval_application_captured"]
     assert gate["retention"]["status"]=="complete" and len(gate["retention"]["preservation_approval_ids"])==1

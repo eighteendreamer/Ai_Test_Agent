@@ -16,10 +16,12 @@ import re
 from time import monotonic
 from uuid import uuid4
 
+from psycopg import sql
 from redis.asyncio import Redis
 
 from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.redis_hot_memory_store import RedisHotMemoryStore
 from src.infrastructure.sqlalchemy_runtime import mysql_engine, mysql_raw_connection, postgres_engine
 from src.runtime.framework_backup_manifest import (
     FrameworkBackupManifest, FrameworkBackupQuiescenceEvidence, audit_backup_manifest,
@@ -38,6 +40,32 @@ from tests.framework_backup_trial import mysql_table_hashes
 from tests.test_execution_worker_cli import child_environment
 from tests.test_framework_postgres_backup import backup_cli_options, database_rows
 from tests.postgres_test_database import create_postgres_test_database
+
+
+def trial_redis_state(source, session_ids):
+    """Only derived state of Sessions in this isolated database and its own agent counters."""
+    database = source.database.postgres_database
+    namespace = source.orchestration.resource_lease_namespace
+    match = re.fullmatch(r"up_execution_cli_([0-9a-f]{16})", database)
+    assert match and namespace == "qa:test:lease:" + match[1], "Unexpected trial namespace"
+    return [*(RedisHotMemoryStore._key(sid, "events") for sid in sorted(set(session_ids))),
+        namespace + ":quota:limits", namespace + ":fencing:agent"]
+
+
+async def require_settled_trial(client, source):
+    namespace = source.orchestration.resource_lease_namespace
+    pending = await client.exists(*(namespace + ":" + key for key in (
+        "lease:metadata", "lease:registry", "cleanup:inventory_deliveries")))
+    usage = await client.hgetall(namespace + ":quota:usage")
+    assert not pending and not any(int(value) for value in usage.values()), "Preserve unsettled trial state"
+
+
+async def remove_trial_redis_state(client, source, session_ids):
+    keys = trial_redis_state(source, session_ids)
+    await require_settled_trial(client, source)
+    removed = await client.delete(*keys)
+    assert not await client.exists(*keys)
+    return removed
 
 
 @asynccontextmanager
@@ -64,7 +92,7 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
     assert re.fullmatch(r"up_formal_restore_[0-9a-f]{16}", pg_name)
     assert re.fullmatch(r"up_h12_mysql_[0-9a-f]{16}", mysql_name)
     target.database.postgres_database, target.database.mysql_database = pg_name, mysql_name
-    pg_created = mysql_created = restored = False
+    pg_created = mysql_created = restored = consumed = False
     evidence = {"scope": "one manifest; stopped owned API/Workers; native PG/MySQL, declared Redis, ledger RustFS objects",
         "source_database": source.database.postgres_database, "restored_database": pg_name}
     probe = Redis.from_url(source.database.redis_url, decode_responses=False)
@@ -128,6 +156,10 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         mysql_reference = await asyncio.to_thread(backup_mysql_tables, source, tables, directory / "mysql.sql",
             client_options=mysql_tools[2], dump_command=mysql_tools[0])
         assert mysql_reference.command_output.stdout == mysql_reference.command_output.stderr == b""
+        assert session_id in database_inventory.session_ids
+        derived = trial_redis_state(source, database_inventory.session_ids)
+        redis_keys = list(dict.fromkeys([*redis_keys, *derived]))
+        await require_settled_trial(probe, source)
         before_dump = {key: await probe.dump(key) for key in redis_keys}
         before_expiry = {key: await probe.pexpiretime(key) for key in redis_keys}
         redis_reference = await backup_redis_keys(probe, redis_keys, directory / "redis.zip")
@@ -173,6 +205,7 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             mysql_created = True
         # Only exact test-owned keys and verified original ledger URIs are
         # removed; databases are restored into new empty UUID targets.
+        await require_settled_trial(probe, source)
         await probe.delete(*redis_keys)
         assert not await probe.exists(*redis_keys)
         for uri in object_references:
@@ -233,6 +266,7 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         processes.env = child_environment(settings)
         restored = True
         yield evidence
+        consumed = True
     finally:
         try:
             await processes.close()
@@ -243,6 +277,14 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
                     await asyncio.to_thread(mysql_table_hashes, source, tables) == mysql_before)
                 assert evidence["source_unchanged_after_target_consumption"]
                 assert evidence["mysql_restore"]["source_unchanged_after_target_consumption"]
+            if consumed:
+                # The restored API can create extra Sessions for report history.
+                # Preserve their Redis evidence when consumption fails.
+                with postgres_connect(target) as conn, conn.cursor() as cur:
+                    cur.execute(sql.SQL("SELECT id FROM {}").format(sql.Identifier(target.database.postgres_session_table)))
+                    sessions = set(database_inventory.session_ids) | {str(row["id"]) for row in cur.fetchall()}
+                evidence["redis_trial_state"] = {"source_sessions": len(database_inventory.session_ids),
+                    "all_sessions": len(sessions), "removed": await remove_trial_redis_state(probe, source, sessions)}
         finally:
             settings.database.postgres_database = source.database.postgres_database
             settings.database.mysql_database = source.database.mysql_database
