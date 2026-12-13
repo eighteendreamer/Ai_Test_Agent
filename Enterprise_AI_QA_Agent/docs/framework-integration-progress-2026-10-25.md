@@ -42874,3 +42874,13 @@ Agent_Server，2026-12-13 晚至 14 日，沿 §1246 隔离入口 `& $py -X utf8
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、E §12、§16 | §1241、§1251–1252 | executionEvent、ChatTimeline、ExecutionTrace、sessionAssistantStreamReplay | 4 红→48 过，全前端 667 过及构建 | Vue／Pinia／jsdom 与 EventSource 替身，未验实机浏览器和通知，跨回合通知另验 | 本节同提交，见 git log |
+
+## 1253. v4 C §11、E §12、§16 同一会话逐回合通知与切换时的原预览（2026-12-14）
+
+§1252 提交 bf7d4bc7a。§1241 对通知端口用了替身。本轮穿过 Pinia 与实际 desktopNotifications，仅替换 EventSource 和桌面桥。会话级通知键使第二个 Turn 的失败通知被吞掉，收到两轮实际只通知一次。切换会话后异步导入回调又取到另一会话标题。使用 eventTurnId 绑定会话和回合，在事件到达时选取本回合预览。旧事件无 Turn 身份沿用原会话键，重复回执与迟到重放不再重复提醒，等待与暂停无完成提醒。未更改审批提醒或通知权限。
+
+agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/composables/useSSEStream.test.ts src/stores/sessionReceiptDedup.test.ts src/stores/sessionAssistantStreamReplay.test.ts`，f1253-red 1 败 49 过，target 50 过，switch-red 1 败 50 过，switch 51 过。最终 `npm.cmd run test -- --maxWorkers=3` 85 文件 **669 过／98.34s**，0 skip、0 deselect，日志 SHA256 21b2b36a41885f5b4306342b8bae1f9ff9c2130efd345db3d206fb7255bedd80。`npm.cmd run build -- --outDir ../Agent_Server/.codex-logs/f1253-dist` 包含 vue-tsc，通过，Vite 18.39s，工程外新目录未清空提示，原 dist 未改。限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、E §12、§16 | §1241、§1252–1253 | session、desktopNotifications、sessionEventRefresh | 两次红测、51 过，全前端 669 过及构建 | 未发真实系统通知，未验浏览器与桌面实机投递 | 本节同提交，见 git log |

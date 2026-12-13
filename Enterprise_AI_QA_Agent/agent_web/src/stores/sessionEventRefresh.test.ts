@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../services/api";
 import * as notifications from "../services/desktopNotifications";
 import type { SessionDetail } from "../types";
+import { useGeneralSettingsStore } from "./generalSettings";
 import { useSessionStore } from "./session";
 
 class FakeEventSource {
@@ -44,6 +45,7 @@ describe("session SSE refresh after durable state changes", () => {
   });
 
   afterEach(() => {
+    notifications.clearNotificationHistory();
     useSessionStore().stopWatcher();
     useSessionStore().disconnectEvents();
     vi.useRealTimers();
@@ -113,6 +115,58 @@ describe("session SSE refresh after durable state changes", () => {
       expect(notify).toHaveBeenCalledTimes(count ? 0 : 1);
     }
     expect(notify).toHaveBeenCalledWith("session-1", expect.objectContaining({ title: "Approval" }));
+  });
+
+  it("notifies each settled Turn once across waits, duplicate receipts and later Turns", async () => {
+    vi.useRealTimers();
+    const notify = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("qaAgentDesktop", { isDesktop: true, notify });
+    useGeneralSettingsStore().$patch({
+      notificationPermissionStatus: "granted", notifySessionCompleteWhenAway: true, notificationsAwayOnly: false,
+    });
+    const store = useSessionStore();
+    store.session = {
+      id: "session-1", title: "Two turns", status: "running", pending_approvals: [], messages: [], metadata: {},
+    } as unknown as SessionDetail;
+    vi.spyOn(store, "scheduleRefresh").mockImplementation(() => {});
+    store.connectEvents();
+    const source = FakeEventSource.instances[0];
+    source.emit("turn.paused", { turn_id: "first" }, "pause");
+    source.emit("turn.completed", { turn_id: "first", session_status: "waiting_approval" }, "wait");
+    await vi.dynamicImportSettled();
+    expect(notify).not.toHaveBeenCalled();
+    source.emit("turn.completed", { turn_id: "first", session_status: "completed" }, "done");
+    source.emit("turn.completed", { turn_id: "first", session_status: "completed" }, "done-again");
+    await vi.dynamicImportSettled();
+    expect(notify).toHaveBeenCalledTimes(1);
+    source.emit("turn.failed", { turn_id: "second" }, "failed");
+    source.emit("turn.completed", { turn_id: "first" }, "replay");
+    await vi.dynamicImportSettled();
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify.mock.calls[1][0].body).toContain("执行失败");
+    expect(notify.mock.calls[1][0].tag).not.toBe(notify.mock.calls[0][0].tag);
+  });
+
+  it("keeps the notification preview bound to the original session and turn during a switch", async () => {
+    vi.useRealTimers();
+    const store = useSessionStore();
+    store.session = {
+      id: "session-1", title: "First session", status: "running", messages: [], pending_approvals: [], metadata: {},
+    } as unknown as SessionDetail;
+    store.messages = ["first", "second"].map((turn_id) => ({
+      id: turn_id, role: "assistant", content: `Answer ${turn_id}`, metadata: { turn_id },
+      created_at: "2026-09-27T00:00:00Z",
+    }));
+    vi.spyOn(store, "scheduleRefresh").mockImplementation(() => {});
+    const notify = vi.spyOn(notifications, "notifySessionComplete").mockImplementation(() => {});
+    store.connectEvents();
+    FakeEventSource.instances[0].emit("turn.completed", { turn_id: "first", session_status: "completed" });
+    store.session = { ...store.session, id: "session-2", title: "Different session" };
+    store.messages = [];
+    await vi.dynamicImportSettled();
+    expect(notify).toHaveBeenCalledWith("session-1", {
+      title: "First session", body: "已完成 · Answer first", turnId: "first",
+    });
   });
 
   it("does not merge the previous Session's queued resume into the active Session", () => {

@@ -114,6 +114,7 @@ async function sendNotification(title: string, options?: NotificationOptions): P
 }
 
 export interface SessionNotificationOptions {
+  turnId?: string;
   title?: string;
   body?: string;
 }
@@ -125,7 +126,11 @@ export function notifySessionComplete(sessionId: string, options?: SessionNotifi
   if (!settings.canSendDesktopNotifications) return;
   if (settings.notificationsAwayOnly && !isUserAway(sessionId)) return;
 
-  const notifyKey = `session_complete_${sessionId}`;
+  // Replayed receipts for one Turn share a tag. Older events without a
+  // Turn identity keep their original session-scoped notification.
+  const notifyKey = options?.turnId
+    ? `turn_complete_${JSON.stringify([sessionId, options.turnId])}`
+    : `session_complete_${sessionId}`;
   if (notifiedIds.has(notifyKey)) return;
   notifiedIds.add(notifyKey);
 

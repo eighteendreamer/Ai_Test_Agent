@@ -953,16 +953,16 @@ export const useSessionStore = defineStore("session", {
             event.type === "turn.failed"
           ) {
             if (isCompletedTurn(event) || event.type === "turn.failed") {
+              const turnId = eventTurnId(event);
+              const sessionTitle = this.session.title?.trim() || `会话 ${event.session_id.slice(0, 8)}`;
+              const lastMessage = [...this.messages].reverse().find((message) =>
+                (!turnId || message.metadata?.turn_id === turnId) && String(message.content || "").trim());
+              const statusLabel = event.type === "turn.completed" ? "已完成" : "执行失败";
+              const bodyPreview = lastMessage
+                ? `${statusLabel} · ${String(lastMessage.content).trim().slice(0, 60)}`
+                : `会话${statusLabel}`;
               import("../services/desktopNotifications").then(({ notifySessionComplete }) => {
-                const sessionTitle = this.session?.title?.trim() || `会话 ${event.session_id.slice(0, 8)}`;
-                const lastMessage = [...this.messages]
-                  .reverse()
-                  .find((m) => String(m.content || "").trim());
-                const statusLabel = event.type === "turn.completed" ? "已完成" : "执行失败";
-                const bodyPreview = lastMessage
-                  ? `${statusLabel} · ${String(lastMessage.content).trim().slice(0, 60)}`
-                  : `会话${statusLabel}`;
-                notifySessionComplete(event.session_id, { title: sessionTitle, body: bodyPreview });
+                notifySessionComplete(event.session_id, { turnId, title: sessionTitle, body: bodyPreview });
               });
             }
             if (event.type === "approval.created") {
