@@ -160,6 +160,11 @@ is_resumable 从 true 变为 false。工作台持续展示未决项，暂停状�
 构造父进程、原 Worker 和恢复 Worker 的租约管理器。终态空窗用例在强杀前读取真实租约核对 cleanup_stream，
 退出仍仅按本次前缀清理。默认流中的历史条目不由 fixture 消费或删除。
 
+§1211 工作台实测入口为 test_framework_operator_browser.py::test_workbench_resumes_before_deciding_paused_sibling。
+沿用 RUN_LIVE_OPERATOR_BROWSER 与 QA_OPERATOR_UI_NODE。真实浏览器从已持久暂停的 Session 打开，继续 202 前后
+保留 B 且禁止裁决，回到待审批后才能显式拒绝。只允许两个指定 POST，原消息不变，B 有应用回执，只有 A 产生工具效果。
+应用端使用正式路由与同进程 Dispatcher，非独立队列投递证明。
+
 新 pause v2 保留官方 fan-out task_path 的 str/int/bool 分量，不字符串化，也不伪造 pause interrupt。
 stage39 与冻结 eligibility 是旧 Worker 领取前的格式边界；旧模型节点 pause v1／stage37/38 继续可读。
 该组不覆盖新型审批检查点暂停在应用投影前/后强杀的全部恢复窗口，不能外推现有模型节点 pause 强杀矩阵结果。

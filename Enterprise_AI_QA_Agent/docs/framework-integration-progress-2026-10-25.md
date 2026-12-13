@@ -42345,3 +42345,13 @@ DB12 仍一个键，但 qa:tasks:cleanup 在该组从22条增至30条。新增8�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3、H07/H12、§13.4 | §1210 | test_agent_task_dispatch、11个框架 Worker 入口、test_framework_terminal_gap、test-quality-gates | 隔离1红→8绿 | 原回调反例待修、矩阵未完整通过、既有清理流30条保留 | 本节同提交，见 git log |
+
+## 1211. v4 C §11、H10、§16 Chromium 工作台继续原会话后单独裁决（2026-12-13）
+
+§1210 提交 `473b5c4ff`。沿用 §1036 browser_application、§1007 真实暂停材料与原 run_delivery。浏览器只访问测试 Vite 同源，正式 API 认证、路由、PG19/Redis 和隔离 MySQL 工作区表，不注入 Pinia 或替换浏览器响应。初始暂停由 fixture 生成，浏览器从 /home?session_id=原会话 打开。只允许一次继续和一次拒绝原 B，不另建会话。202 前后两按钮禁用，实际 Dispatcher 处理原 outbox 后才显示待审批，完整原生消息不变；拒绝 B 后页面完成，B 回执已应用，效果仅 A。检查 SSE HTTP 200，不单凭此证明无轮询的断线重放。
+
+Agent_Server 设置 RUN_LIVE_OPERATOR_BROWSER=1、QA_OPERATOR_UI_NODE 为本机 node 路径；`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_operator_browser.py::test_workbench_resumes_before_deciding_paused_sibling -v -rs --tb=short --basetemp=C:/qa-1211-current --junitxml=.codex-logs/f1211-current.xml`。先以 `git archive 3a1c16bba` 前端原件及同一 node_modules，用私有 pytest 插件 -p previous_web 只指定 WEB 根，核对 session.ts Git blob。f1211-original **1 failed／26.58s**，期望已暂停，实际待审批。当前工作区前端 34b316a2e 不加载该插件，f1211-current **1 passed、0 skipped、0 deselected／25.79s**，JUnit SHA256 bfe768dcb6a2e271c1c27d837cddf4d2b2cad471c0caa554bfdee2f856ebe7e6。单独检查缓存可执行文件时 Playwright 同步探针退出产生 TargetClosedError 警告，正式异步 Chromium 跑完未出现该警告。两次临时 PG 均已停机清理，DB12 默认流仍为 §1210 的30条原摘要。compileall、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、H10、§16 | §1211 | test_framework_operator_browser、test-quality-gates | 修复前 Chromium 1红→当前1绿 | 同进程 Dispatcher 读取真实 outbox，模型与工具替身。独立 Worker 证据见 §1208，未合并计为跨机或生产验收 | 本节同提交，见 git log |

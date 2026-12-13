@@ -1,4 +1,4 @@
-"""Original lost POST -> shipped workbench -> personal auth -> original settlement.
+"""Shipped workbench controls for the original approval and its durable outcome.
 
 No mocked browser responses, injected Pinia state or replacement adjudication.
 The model remains controlled; PG/Redis, target HTTP, Worker kill and UI/API are real.
@@ -25,6 +25,7 @@ from tests.test_framework_checkpoint_fencing import checkpoint_harness
 from tests.test_framework_approval_projection import projection_harness
 from tests.test_framework_approval_runtime import fresh_runtime_harness
 from tests.test_framework_approval_graph_input import prepared_approval_runtime
+from tests.test_framework_approval_pause_lifecycle import paused_application_material
 from tests import test_framework_unsealed_result_reconstruction as original
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,7 +35,7 @@ pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_OPERATOR_BROWSER") != "1",
 
 
 @asynccontextmanager
-async def browser_application(app, h, directory):
+async def browser_application(app, h, directory, *, api_token="fixture-shared-access"):
     from src.api.routes import auth, health, registry, settings as settings_routes
     from src.application.registries.registry_service import RegistryService
     from src.application.settings.settings_service import SettingsService
@@ -91,7 +92,7 @@ async def browser_application(app, h, directory):
         command = [node, str(WEB / "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", str(port)]
         with (directory / "vite.stdout").open("wb") as out, (directory / "vite.stderr").open("wb") as err:
             frontend = await asyncio.create_subprocess_exec(*command, cwd=WEB,
-                env={**os.environ, "VITE_API_PROXY_TARGET": api_origin, "API_AUTH_TOKEN": "fixture-shared-access"},
+                env={**os.environ, "VITE_API_PROXY_TARGET": api_origin, "API_AUTH_TOKEN": api_token},
                 stdout=out, stderr=err)
             async with httpx.AsyncClient() as client, asyncio.timeout(30):
                 while True:
@@ -114,6 +115,97 @@ async def browser_application(app, h, directory):
         if created:
             with mysql_raw_connection(settings) as connection, connection.cursor() as cursor:
                 cursor.execute(f"DROP TABLE `{table}`")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_workbench_resumes_before_deciding_paused_sibling(paused_application_material, tmp_path):
+    from fastapi import FastAPI
+    from src.api.api_auth_middleware import APIAuthenticationMiddleware
+    from src.api.routes.sessions import router
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from tests.test_framework_approval_continuation import receipt
+    from tests.test_framework_approval_recovery import run_delivery
+
+    h = paused_application_material
+    await h.tasks.finish(h.pause_producer, status="paused", result_status="paused")
+    h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
+    before = await h.store.get_latest_snapshot(h.session_id)
+    sibling = h.proposals["B"].approval.id
+    assert before.graph_state["pending_turn"]["pending_approval_ids"] == [sibling]
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    app.state.session_service = h.sessions
+    app.state.agent_task_dispatcher = h.dispatcher
+    access = uuid4().hex
+    app.add_middleware(APIAuthenticationMiddleware, api_token=access, api_v1_prefix="/api/v1", app_env="test")
+    session_path = f"/api/v1/sessions/{h.session_id}"
+    resume_path = f"{session_path}/resume"
+    decision_path = f"{session_path}/approvals/{sibling}"
+    posts, errors, streams = [], [], []
+    async with browser_application(app, h, tmp_path, api_token=access) as origin, async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        try:
+            context = await browser.new_context(service_workers="block", viewport={"width": 1440, "height": 1000})
+
+            async def restrict(route):
+                url = urlparse(route.request.url)
+                if url.scheme in {"http", "https"} and url.netloc != urlparse(origin).netloc:
+                    errors.append("unexpected origin")
+                    await route.abort()
+                    return
+                if route.request.method == "POST":
+                    posts.append(url.path)
+                await route.continue_()
+
+            await context.route("**/*", restrict)
+            page = await context.new_page()
+            page.on("pageerror", lambda error: errors.append(type(error).__name__))
+            page.on("response", lambda response: streams.append(response.status)
+                if urlparse(response.url).path == f"{session_path}/events" else None)
+            await page.goto(f"{origin}/home?session_id={h.session_id}")
+            status = page.locator(".runtime-status-square-label")
+            card = page.locator(".approval-sidecard")
+            resume = page.locator("button.runtime-action-btn")
+            await expect(card).to_be_visible(timeout=30000)
+            await expect(status).to_have_text("已暂停")
+            await expect(card.locator("button:disabled")).to_have_count(2)
+            await expect(card).to_contain_text("会话恢复后再审批")
+            async with page.expect_response(lambda r: urlparse(r.url).path == resume_path
+                    and r.request.method == "POST") as resumed:
+                await resume.click()
+            response = await resumed.value
+            assert response.status == 202
+            queued = await response.json()
+            assert queued["task"]["operation"] == "manual_resume"
+            assert [item["id"] for item in queued["session"]["pending_approvals"]] == [sibling]
+            await expect(resume).to_have_count(0)
+            await expect(card.locator("button:disabled")).to_have_count(2)
+            assert posts == [resume_path] and receipt(h, "B") is None
+            await run_delivery(h, queued["task"]["id"])
+            await expect(status).to_have_text("待审批", timeout=15000)
+            await expect(card.locator("button:enabled")).to_have_count(2)
+            after = await h.store.get_latest_snapshot(h.session_id)
+            assert after.graph_state["framework_messages"] == before.graph_state["framework_messages"]
+            assert receipt(h, "B") is None and posts == [resume_path]
+            async with page.expect_response(lambda r: urlparse(r.url).path == decision_path
+                    and r.request.method == "POST") as decided:
+                await card.locator("button.secondary-btn").click()
+            response = await decided.value
+            assert response.status == 202 and response.request.post_data_json["decision"] == "denied"
+            decision = await response.json()
+            assert decision["task"]["reference_id"] == sibling
+            await run_delivery(h, decision["task"]["id"])
+            await expect(status).to_have_text("已完成", timeout=15000)
+            await expect(card).to_have_count(0)
+            assert receipt(h, "B").applied_at is not None
+            assert [value for value, _ in h.effects] == ["A"]
+            assert posts == [resume_path, decision_path] and streams and set(streams) == {200}
+            assert not errors
+        finally:
+            await browser.close()
 
 
 @pytest.mark.asyncio
