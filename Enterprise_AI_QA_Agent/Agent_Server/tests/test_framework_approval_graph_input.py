@@ -240,9 +240,12 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         if api_runner_target else
         [{"name": tool_key, "args": {"value": key}, "id": key, "type": "tool_call"} for key in ("A", "B")])
     ordinary = isinstance(selected, dict) and selected.get("ordinary_before_approval")
+    ordinary_after = isinstance(selected, dict) and selected.get("ordinary_after_approval")
     prefix = [AIMessage(id="ordinary-source", content="", tool_calls=[
         {"name": "inspect_readonly", "args": {"value": "first"}, "id": "ordinary", "type": "tool_call"}])] if ordinary else []
-    build_runtime(h, responses=[*prefix, AIMessage(id="prepared-source", content="", tool_calls=calls),
+    suffix = [AIMessage(id="later-source", content="", tool_calls=[
+        {"name": "inspect_readonly", "args": {"value": "last"}, "id": "later", "type": "tool_call"}])] if ordinary_after else []
+    build_runtime(h, responses=[*prefix, AIMessage(id="prepared-source", content="", tool_calls=calls), *suffix,
         (selected["output_message"] if isinstance(selected, dict) and "output_message" in selected
             else AIMessage(id="prepared-final", content=selected.get("output_text", "finished") if isinstance(selected, dict) else "finished"))],
         structured_output_enabled=selected.get("structured", False) if isinstance(selected, dict) else False)
@@ -279,7 +282,7 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
     h.stages = FrameworkMessageStages(h.tasks)
     runtime_context = {"requested_tool_keys": [tool_key],
         **(selected.get("runtime_context", {}) if isinstance(selected, dict) else {})}
-    if ordinary:
+    if ordinary or ordinary_after:
         from tests.test_framework_approval_runtime import register_ordinary_inspection
 
         h.ordinary_jobs = []

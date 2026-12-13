@@ -42779,3 +42779,17 @@ Agent_Server，沿 §1244 环境与隔离入口，`& $py -X utf8 .codex-logs/f12
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C §11、H04/H05/H07/H10/H11 | §1242、§1244–1245 | framework_runtime_results、framework_tool_materials、framework_message_result_reader、审批暂停与冷 Worker 夹具、质量门 | 三场复现，独立进程强杀及扩展 118 过 | 最后审批后新增工具的资产窗口、各模式真实供应商和领域验收、跨机生产演练 | 本节同提交，见 git log |
+
+## 1246. v4 A2-2 §7、§9.2–9.4、H04/H05/H11 审批后的新增工具及事件原件（2026-12-13）
+
+§1245 提交 01cd06f93。强制 B 先批准或拒绝，再批准 A；在审批后调用普通工具，或在双审批前后各调用一次。模型为预置官方消息，工具为带内联附件的测试处理器，使用真实 SDK、PG19、Redis 和已有资产前异常注入。终态原件含有新增普通工具，但旧读取器把调用前准备当作终态全集。仅后置的两场报 Approval result has an unprepared business tool or missing original job；前后都有的两场报 Original ordinary tool differs from its prepared slot or source。
+
+沿用同事务 native_source_graph、read_unapproved_tool_materials 和已应用审批回执。read_terminal_tool_materials 对照全部实际 Job、原始调用、工具消息和工件，在完整连续的应用序位上逐项核验冻结前缀。旧 waiting 槽位仍由原单和 applied 回执证明。仅后续免审批工具可超出前缀，按 execution_logging.governed_tool_event_payload 和 framework_event_completion.read_pending_tool_event_tail 的既有请求、结算、step 和 trace 规则在本次事件后缀核验。完整顺序交回 project_original_completed_turn。无任务原件的额外业务结果仍拒绝。无新增格式、恢复分支或执行权。
+
+Agent_Server，沿 §1245 隔离入口，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> -v -rs --tb=short --basetemp=C:/qa-1246-<标签> --junitxml=.codex-logs/f1246-<标签>.xml`。
+- red 选择 `tests/test_framework_approval_result_reconstruction.py::test_later_ordinary_tool_uses_terminal_material_beyond_frozen_prefix`，**4 failed／40.43s**，JUnit SHA256 90a71e2e7bb064b5254fa88c1c6e4b3e2e4a789fccac691c2ab3483c97acfcda。target 另加同文件 test_assetless_reader_cannot_omit_unprepared_business_job，**5 passed／47.43s**，fd064d70fa081342366b0d025fdf5eb7cd7181c05efaa278fe16fdbf2e39e262。
+- wide 选择 `tests/test_framework_approval_result_reconstruction.py tests/test_framework_approval_material_slots.py tests/test_framework_approval_asset_gap_recovery.py::test_owned_reconciliation_seals_original_and_delivers_only_finalization tests/test_framework_approval_pause_lifecycle.py::test_pause_keeps_prior_ordinary_original_through_resume tests/test_framework_approval_graph_input.py::test_sibling_approval_preserves_published_download_descriptors tests/test_framework_tool_messages.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_message_result_reconstruction.py::test_message_tool_materials_do_not_invent_or_omit_original_results tests/test_controlled_case_approval_state.py::test_mixed_wait_keeps_completion_ordinal_and_exact_original_terminal_string 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]'`，**129 passed／603.05s**，JUnit SHA256 60c241fc44a5ff731a8a65d18ef9a7babb4938165ea9a4200de0bf0e5214bd2f。含真实调用后缀的缺请求、重复结算及外来 Job 负例，12 个收尾及重投，混合暂停强杀，§53 原拒绝强杀样本，完整 Delta 与严格终态。后置工具新例是进程内故障注入，不替代独立进程强杀。三组均 0 skip、0 deselect，保留 12 条中继重置日志。临时 PG19 已停机清理，DB10 空且无其他连接，DB12 原流摘要不变。五文件 compileall 及限定 diff --check 通过。未执行独立 Python lint／类型检查，未启生产、拉镜像、调用真实供应商。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2、C §7、H04/H05/H11 | §1244–1246 | framework_tool_materials、framework_approval_result_reader、graph_input／result_reconstruction／asset_gap_recovery 测试及质量门 | 4 红、5 绿、129 过 | 人工继续后新调用、无 Job 治理拒绝的混合场景、D/E 各模式真实质量与 F 跨机演练 | 本节同提交，见 git log |

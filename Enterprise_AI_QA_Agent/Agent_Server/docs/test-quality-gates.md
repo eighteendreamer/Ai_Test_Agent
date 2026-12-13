@@ -2146,3 +2146,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1244 read_invocation_tool_materials 取代 §1242 的审批限定入口。普通工具先于双审批时，必须在原图调用来源、任务位置、ToolJob 输出、工件描述与内联正文、已发布消息及原序位相符时复用。运行 test_framework_approval_result_reconstruction.py 的两条 test_prior_ordinary 与 test_framework_approval_asset_gap_recovery.py 的 test_owned_reconciliation_seals_original_and_delivers_only_finalization。应覆盖批准、拒绝、预算封存、来源或工件漂移、原回执不变及收尾重投，不以展示链接一致替代原件核验。
 
 §1245 tests/test_framework_approval_pause_lifecycle.py::test_pause_keeps_prior_ordinary_original_through_resume 在 §1244 的普通带附件工具后暂停。仍有兄弟审批时不得消费其决定。最后一项完成后可在模型前暂停，继续时重新获取资源。独立 Worker 资产前强杀后校验原件不变、无重复普通工具效果，重复投递不再生成事件。冷启动夹具必须提供原图声明的相同工具，不能跳过拓扑校验。
+
+§1246 冻结图输入中的工具记录限定原前缀。后续普通调用必须有同一绑定的原生消息、执行前来源、已结 ToolJob、工件和本次已确认的请求及结算事件，禁止只按 Job 数量推断。运行 test_framework_approval_result_reconstruction.py 中 test_later_ordinary_tool_uses_terminal_material_beyond_frozen_prefix、test_later_tool_requires_its_request_and_settlement_in_this_invocation、test_assetless_reader_cannot_omit_unprepared_business_job 及 §1244 收尾全组。

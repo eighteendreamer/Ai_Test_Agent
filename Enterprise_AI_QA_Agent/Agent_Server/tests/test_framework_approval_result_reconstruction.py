@@ -164,6 +164,52 @@ async def test_prior_ordinary_attachment_survives_approval_and_asset_gap(approva
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime", [
+    {"ordinary_after_approval": True, "transcript_lifecycle": True},
+    {"ordinary_before_approval": True, "ordinary_after_approval": True, "transcript_lifecycle": True},
+], indirect=True)
+@pytest.mark.parametrize("approval_asset_gap", ["approved", "denied"], indirect=True)
+async def test_later_ordinary_tool_uses_terminal_material_beyond_frozen_prefix(approval_asset_gap, monkeypatch):
+    h = approval_asset_gap
+    jobs = [await h.jobs.get_job(job_id) for job_id in h.ordinary_jobs]
+    assert jobs[-1].input_payload == {"value": "last"} and jobs[-1].artifact_count == 1
+    rows = h.oracle.state["tool_results"]
+    prepared = h.stages.get(h.initial_task_id, h.session_id).source_manifest["approval_graph_inputs"][h.a.id]
+    prefix = prepared["graph_input_asset"]["runtime_preparation"]["initial_state"]["tool_results"]
+    assert [row["call_id"] for row in rows[:-1]] == [row["call_id"] for row in prefix]
+    assert rows[-1]["job_id"] == jobs[-1].id and rows[-1]["approval_id"] is None
+    assert h.oracle.tool_messages[-1].metadata["ordinal"] == len(rows)
+    assert "download_urls" in h.oracle.tool_messages[-1].content
+    await assert_original_approval_unchanged(h, monkeypatch)
+    assert [await h.jobs.get_job(job_id) for job_id in h.ordinary_jobs] == jobs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"ordinary_after_approval": True, "transcript_lifecycle": True},
+], indirect=True)
+async def test_later_tool_requires_its_request_and_settlement_in_this_invocation(approval_asset_gap, monkeypatch):
+    from src.runtime.framework_approval_result_reader import _require_later_tool_events
+
+    h = approval_asset_gap
+    result = await read_original(h, monkeypatch)
+    initial = result.preparation.graph_input_asset.runtime_preparation.initial_state
+    call_id = h.oracle.state["tool_results"][-1]["call_id"]
+    later = result.originals[2][call_id]
+    events = result.runtime_result.state["event_log"]
+    request, settled = [i for i, event in enumerate(events) if event["payload"].get("call_id") == call_id]
+    assert len(initial["event_log"]) <= request < settled
+    _require_later_tool_events(h.binding, initial, events, [later])
+    changed = deepcopy(events)
+    changed[settled]["payload"]["tool_job_id"] = "foreign"
+    for drift in (events[:request] + events[request + 1:], [*events, events[settled]], changed):
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="Later ordinary tool"):
+            _require_later_tool_events(h.binding, initial, drift, [later])
+    assert await h.tasks.get(h.a.id) == h.expired
+    assert "runtime_result_asset" not in h.stages.get(h.initial_task_id, h.session_id).source_manifest
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
     {"ordinary_before_approval": True, "transcript_lifecycle": True},
 ], indirect=True)
 @pytest.mark.parametrize("changed", ["source", "artifact", "content", "output"])

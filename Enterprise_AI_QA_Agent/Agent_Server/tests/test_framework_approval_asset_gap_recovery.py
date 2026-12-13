@@ -74,7 +74,9 @@ async def test_new_result_time_is_the_original_durable_graph_boundary(frozen_app
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime", ["api-tester", {"tool_key": "api-tester", "legacy_terminal": True},
     pytest.param({"tool_key": "api-tester", "ordinary_before_approval": True, "transcript_lifecycle": True},
-        id="ordinary-first")], indirect=True)
+        id="ordinary-first"),
+    pytest.param({"tool_key": "api-tester", "ordinary_after_approval": True, "transcript_lifecycle": True},
+        id="ordinary-last")], indirect=True)
 @pytest.mark.parametrize("approval_asset_gap", ["approved", "denied", {"decision": "approved", "capture_budget": True}], indirect=True)
 async def test_owned_reconciliation_seals_original_and_delivers_only_finalization(approval_asset_gap, monkeypatch):
     from src.application.deep_agents.framework_transcript import serialize_messages
@@ -156,7 +158,8 @@ async def test_owned_reconciliation_seals_original_and_delivers_only_finalizatio
     if hasattr(h, "ordinary_jobs"):
         assert h.ordinary_jobs == [ordinary_id] and await h.jobs.get_job(ordinary_id) == ordinary_job
         session = await h.store.get_session(h.session_id)
-        original = h.oracle.tool_messages[0]
+        original, = [item for item in h.oracle.tool_messages if item.metadata["tool_call_id"] == ordinary_job.call_id]
+        assert "download_urls" in original.content
         assert [message for message in session.messages if message.id == original.id] == [original]
     assert h.effects == effects and len(h.adapter_requests) == calls
 
