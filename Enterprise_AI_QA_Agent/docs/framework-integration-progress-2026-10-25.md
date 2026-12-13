@@ -42615,3 +42615,13 @@ Agent_Server 下 `& $py -X utf8 -m pytest tests/test_code_review_quality_gate.py
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.3、H11/H12 | §1204、§1229、§1233 | framework_database_backup_inventory、同名测试、质量门 | 5 红→5 绿，补项 1 红 1 绿，扩大 240 过 2 失败→242 过，正式入口 1 过，旧备份只读 | 跨盘夹具、候选制品恢复与跨机切换、生产存量处置仍独立 | 本节同提交，见 git log |
+
+## 1234. v4 F §14.3、H12 跨盘临时目录实测本地工件和四存储恢复（2026-12-13）
+
+§1233 提交 `356d9b8e8`。沿用该节原失败样本 2 failed，历史 §909 也曾出现。同盘重跑只证明环境前提。ArtifactStorageService.__init__ 和库存读取以源码根解析相对配置，_observe_local_path 按进程工作目录解析相对文件名。pytest 临时卷不一定与这两个基准相同。沿用项目 TemporaryDirectory 和 request.addfinalizer，只在跨卷的相对样本将本次工件建在对应卷，额外断言输入为相对路径，原文件、摘要和归档检查均保留。未改变生产目录、cwd、服务配置或采集代码。
+
+沿 §1233 隔离入口，full 另按 §1201 指定原容器及专属 PG 内部 55440、MySQL 备份和 RustFS。Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> -v -rs --tb=short --basetemp=C:/qa-1234-<标签> --junitxml=.codex-logs/f1234-<标签>.xml`。target 选择 `tests/test_framework_database_backup_inventory.py::test_database_inventory_discovers_local_tool_artifact_files` **8 passed／24.27s**，JUnit SHA256 1c4350e2275dcaead94a5563e685d32fc184f4c64e1c3a5193f62c2df5defb1a。full 选择 `tests/test_framework_database_backup_inventory.py tests/test_framework_local_file_backup.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_database_manifest_live.py tests/test_framework_backup_restore_live.py` **88 passed／153.19s**，JUnit SHA256 4a4132dec0bbb10a74ee70a0e34981a7e8f15c016361d25d185e9f29c2ab3eb5。均 0 skip、0 deselect。库存 66、本地文件 13、PG 配对 7、四存储恢复 2。首次复读误将单对象 restore.stdout 也按多阶段解析，KeyError stages。按 manifest_id 和 stages 核对两份实际恢复，分别创建 3 个 Redis 键及 1 对象、1 个键及 4 对象和 1 本地文件。临时工件目录无残留，专属 PG 均停机清理，DB12 原流摘要未变。compileall、限定 diff --check 通过。模型及业务工具为受控替身，不替代独立安装或生产演练。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.3、H12 | §1233–1234 | test_framework_database_backup_inventory、质量门 | 跨盘 2 失败→8 过，扩大 88 过 | 独立候选制品、跨主机及生产排空仍待 | 本节同提交，见 git log |

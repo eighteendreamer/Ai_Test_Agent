@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -684,17 +685,22 @@ async def test_database_inventory_captures_deep_document_impact_objects(inventor
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('variant', ['absolute', 'relative_root', 'relative_path', 'empty', 'missing', 'directory', 'outside', 'uri'])
-async def test_database_inventory_discovers_local_tool_artifact_files(inventory_harness, storage, tmp_path, variant):
+async def test_database_inventory_discovers_local_tool_artifact_files(inventory_harness, storage, tmp_path, variant, request):
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 
     h = inventory_harness.h
     root = tmp_path / 'artifacts'
+    source_root = Path(sys.modules[ArtifactStorageService.__module__].__file__).resolve().parents[2]
+    if variant in {'relative_root', 'relative_path'}:
+        # Windows relative paths must share a volume with their actual resolver.
+        base = source_root.parent if variant == 'relative_root' else Path.cwd()
+        if tmp_path.drive != base.drive:
+            local = TemporaryDirectory(prefix='qa-inventory-', dir=base)
+            request.addfinalizer(local.cleanup)
+            root = Path(local.name) / 'artifacts'
     root.mkdir()
-    h.settings.storage.artifact_root_dir = str(root)
-    if variant == 'relative_root':
-        from src.application.artifacts.artifact_storage_service import ArtifactStorageService
-        source_root = Path(sys.modules[ArtifactStorageService.__module__].__file__).resolve().parents[2]
-        h.settings.storage.artifact_root_dir = os.path.relpath(root, source_root)
+    h.settings.storage.artifact_root_dir = os.path.relpath(root, source_root) if variant == 'relative_root' else str(root)
     local_file = root / 'compatibility' / 'artifact.log'
     local_file.parent.mkdir()
     content = b'' if variant == 'empty' else b'local runner evidence'
@@ -705,6 +711,10 @@ async def test_database_inventory_discovers_local_tool_artifact_files(inventory_
     elif variant != 'missing':
         local_file.write_bytes(content)
     path = os.path.relpath(local_file) if variant == 'relative_path' else str(local_file)
+    if variant == 'relative_root':
+        assert not Path(h.settings.storage.artifact_root_dir).is_absolute()
+    if variant == 'relative_path':
+        assert not Path(path).is_absolute()
     if variant == 'uri':
         path = 'https://invalid.local/artifact'
     table = 'agent_test_local_artifact_' + uuid4().hex[:12]
