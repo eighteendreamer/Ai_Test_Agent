@@ -395,6 +395,8 @@ class FrameworkApprovalRecovery:
 
     def _apply(self, task, original=None):
         tasks, owner = self._tasks, task.runtime_owner
+        if original is not None:
+            original.verify_tool_objects(self._settings)
         with postgres_connect(self._settings) as connection, connection.cursor() as cur:
             session, row, origin = self._owned_origin(cur, task)
             from src.runtime.framework_approval_finalization import _save

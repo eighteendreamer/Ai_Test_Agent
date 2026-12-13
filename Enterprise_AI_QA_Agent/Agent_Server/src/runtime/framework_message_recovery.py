@@ -611,6 +611,7 @@ class FrameworkMessageRecovery:
 
                     original = await FrameworkRuntimeResults(self._tasks).read_completed_message(
                         result.binding, task_id, native_reader=native_reader)
+                    await asyncio.to_thread(original.verify_tool_objects, self._settings)
                 from src.runtime.framework_message_pending_reader import FrameworkPausedSubagentOriginalRead
 
                 if isinstance(original, FrameworkPausedSubagentOriginalRead) and not (

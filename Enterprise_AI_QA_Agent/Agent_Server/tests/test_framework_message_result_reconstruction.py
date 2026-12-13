@@ -56,7 +56,8 @@ async def message_asset_gap(fresh_runtime_harness, monkeypatch, request):
         return {"status": "failed" if selected == "failed" else "completed", "summary": "original tool evidence",
             "z": {"z": 1, "a": 2}, "a": arguments["value"], "checks": [{"passed": selected != "failed"}],
             **({"artifacts": [{"type": "cli_transcript", "label": arguments["value"] + ".json",
-                "content": "{}"}]} if selected == "attachments" else {}),
+                "content": "{}", **({"filename": arguments["value"] + ".json"} if hasattr(h, "terminal_storage")
+                    else {})}]} if selected == "attachments" else {}),
             **({"large": "x" * 60_000} if selected == "large" else {})}
 
     h.runtime._tool_runtime_service._handlers[tool_key] = handle

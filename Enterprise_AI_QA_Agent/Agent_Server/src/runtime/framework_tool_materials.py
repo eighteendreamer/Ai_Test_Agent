@@ -22,7 +22,15 @@ def _require(condition, message):
         raise FrameworkMessageStageRecoveryRequired(message)
 
 
-def _require_artifacts_match_job_output(job, artifacts, *, object_storage=None, verify_external_objects=False):
+@dataclass(frozen=True)
+class _ExternalArtifact:
+    tool_job_id: str
+    artifact_id: str
+    uri: str
+    sha256: str
+
+
+def _require_artifacts_match_job_output(job, artifacts, *, collect_external=False):
     """Bind each stored artifact row to its original ToolJob output descriptor."""
     raw_artifacts = job.output_payload.get("artifacts", [])
     if not isinstance(raw_artifacts, list):
@@ -69,7 +77,7 @@ def _require_artifacts_match_job_output(job, artifacts, *, object_storage=None, 
         _require(match_index is not None,
             "Controlled original ToolArtifact identity, metadata, or inline content differs from its ToolJob output")
         descriptor = unmatched[match_index]
-        if verify_external_objects and artifact.path.startswith("rustfs://"):
+        if collect_external and artifact.path.startswith("rustfs://"):
             expected_sha256 = descriptor["metadata"].get("sha256")
             if (not isinstance(expected_sha256, str) or len(expected_sha256) != 64
                 or any(character not in "0123456789abcdef" for character in expected_sha256)):
@@ -77,63 +85,71 @@ def _require_artifacts_match_job_output(job, artifacts, *, object_storage=None, 
                     "tool_job_id": job.id, "artifact_id": artifact.id,
                     "reason": "external_object_digest_missing"})
                 _require(False, "Controlled original RustFS ToolArtifact has no supported content digest")
-            try:
-                actual_sha256 = object_storage.read_object_sha256_sync(artifact.path)
-            except Exception as exc:
-                logger.warning("framework_tool_original_artifact_rejected", extra={
-                    "tool_job_id": job.id, "artifact_id": artifact.id,
-                    "reason": "external_object_unreadable", "error_type": type(exc).__name__})
-                raise FrameworkMessageStageRecoveryRequired(
-                    "Controlled original RustFS ToolArtifact bytes could not be verified") from exc
-            if actual_sha256 != expected_sha256:
-                logger.warning("framework_tool_original_artifact_rejected", extra={
-                    "tool_job_id": job.id, "artifact_id": artifact.id,
-                    "reason": "external_object_digest_mismatch"})
-            _require(actual_sha256 == expected_sha256,
-                "Controlled original RustFS ToolArtifact bytes differ from their frozen digest")
-            external_object_materials.append({"tool_job_id": job.id, "artifact_id": artifact.id,
-                "sha256": actual_sha256})
+            external_object_materials.append(_ExternalArtifact(job.id, artifact.id, artifact.path, expected_sha256))
         unmatched.pop(match_index)
     _require(not unmatched, "Controlled original ToolJob has an artifact without a stored ToolArtifact row")
     return external_object_materials
 
 
-def read_projected_job_outputs(cur, settings, jobs, *, include_artifact_digest=False,
-                               verify_external_objects=False):
-    """Original artifacts and the existing enrichment rule on this connection."""
+def _verify_external_artifacts(settings, references):
+    """Hash only references matched to both the Job and its stored artifact rows."""
+    if not references:
+        return []
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+
+    object_storage = ArtifactStorageService(settings)
+    external_object_materials = []
+    try:
+        for artifact in references:
+            try:
+                actual_sha256 = object_storage.read_object_sha256_sync(artifact.uri)
+            except Exception as exc:
+                logger.warning("framework_tool_original_artifact_rejected", extra={
+                    "tool_job_id": artifact.tool_job_id, "artifact_id": artifact.artifact_id,
+                    "reason": "external_object_unreadable", "error_type": type(exc).__name__})
+                raise FrameworkMessageStageRecoveryRequired(
+                    "Controlled original RustFS ToolArtifact bytes could not be verified") from exc
+            if actual_sha256 != artifact.sha256:
+                logger.warning("framework_tool_original_artifact_rejected", extra={
+                    "tool_job_id": artifact.tool_job_id, "artifact_id": artifact.artifact_id,
+                    "reason": "external_object_digest_mismatch"})
+            _require(actual_sha256 == artifact.sha256,
+                "Controlled original RustFS ToolArtifact bytes differ from their frozen digest")
+            external_object_materials.append({"tool_job_id": artifact.tool_job_id, "artifact_id": artifact.artifact_id,
+                "sha256": actual_sha256})
+    finally:
+        object_storage.close_sync()
+    return external_object_materials
+
+
+def _read_job_materials(cur, settings, jobs, *, include_artifact_digest, collect_external):
     from src.application.runtime.tool_runtime_service import ToolRuntimeService
     from src.runtime.postgres_tool_job_store import _artifact_from_row
 
-    outputs = {}
-    artifact_materials = []
-    external_object_materials = []
-    object_storage = None
-    try:
-        for job in jobs:
-            cur.execute(f"SELECT * FROM {settings.database.postgres_tool_artifact_table} WHERE tool_job_id=%s "
-                "ORDER BY created_at ASC FOR SHARE", (job.id,))
-            artifacts = [_artifact_from_row(row) for row in cur.fetchall()]
-            _require(len(artifacts) == job.artifact_count and all((a.session_id, a.turn_id, a.tool_key)
-                == (job.session_id, job.turn_id, job.tool_key) for a in artifacts),
-                "Controlled original artifacts differ from their ToolJob")
-            if include_artifact_digest:
-                if (verify_external_objects and object_storage is None
-                    and any(artifact.path.startswith("rustfs://") for artifact in artifacts)):
-                    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    outputs, artifact_materials, references = {}, [], []
+    for job in jobs:
+        cur.execute(f"SELECT * FROM {settings.database.postgres_tool_artifact_table} WHERE tool_job_id=%s "
+            "ORDER BY created_at ASC FOR SHARE", (job.id,))
+        artifacts = [_artifact_from_row(row) for row in cur.fetchall()]
+        _require(len(artifacts) == job.artifact_count and all((a.session_id, a.turn_id, a.tool_key)
+            == (job.session_id, job.turn_id, job.tool_key) for a in artifacts),
+            "Controlled original artifacts differ from their ToolJob")
+        if include_artifact_digest:
+            references.extend(_require_artifacts_match_job_output(job, artifacts, collect_external=collect_external))
+            artifact_materials.append({"tool_job_id": job.id, "artifacts": [
+                artifact.model_dump(mode="json") for artifact in sorted(artifacts, key=lambda item: item.id)]})
+        outputs[job.id] = ToolRuntimeService.project_record_output(tool_key=job.tool_key,
+            result=job.output_payload, session_id=job.session_id, artifacts=artifacts, metadata=job.metadata)
+    return outputs, artifact_materials, tuple(references)
 
-                    object_storage = ArtifactStorageService(settings)
-                external_object_materials.extend(_require_artifacts_match_job_output(
-                    job, artifacts, object_storage=object_storage,
-                    verify_external_objects=verify_external_objects))
-            outputs[job.id] = ToolRuntimeService.project_record_output(tool_key=job.tool_key,
-                result=job.output_payload, session_id=job.session_id, artifacts=artifacts, metadata=job.metadata)
-            if include_artifact_digest:
-                artifact_materials.append({"tool_job_id": job.id, "artifacts": [
-                    artifact.model_dump(mode="json") for artifact in sorted(artifacts, key=lambda item: item.id)]})
-    finally:
-        if object_storage is not None:
-            object_storage.close_sync()
+
+def read_projected_job_outputs(cur, settings, jobs, *, include_artifact_digest=False,
+                               verify_external_objects=False):
+    """Original artifacts and the existing enrichment rule on this connection."""
+    outputs, artifact_materials, references = _read_job_materials(cur, settings, jobs,
+        include_artifact_digest=include_artifact_digest, collect_external=verify_external_objects)
     if include_artifact_digest:
+        external_object_materials = _verify_external_artifacts(settings, references)
         return (outputs, approval_value_hash(artifact_materials),
             approval_value_hash(sorted(external_object_materials,
                 key=lambda item: (item["tool_job_id"], item["artifact_id"]))))
@@ -203,6 +219,12 @@ class TerminalToolInputs:
     applied: tuple
     outputs: dict
     artifact_digest: str
+    external_artifacts: tuple[_ExternalArtifact, ...]
+
+    def verify_objects(self, settings):
+        # Do not hold the Session or Task locks while streaming object bytes.
+        # The next transaction rechecks this exact input including references.
+        _verify_external_artifacts(settings, self.external_artifacts)
 
 
 def read_terminal_tool_inputs(cur, settings, source, asset, jobs, applied, sealed):
@@ -210,12 +232,13 @@ def read_terminal_tool_inputs(cur, settings, source, asset, jobs, applied, seale
     from src.application.deep_agents.native_terminal import read_native_terminal_original
 
     approved_ids = {item.record.job_id for item in applied}
-    ordinary = [job for job in jobs if job.id not in approved_ids]
-    outputs, artifact_digest, _ = read_projected_job_outputs(cur, settings, ordinary, include_artifact_digest=True)
+    ordinary = any(job.id not in approved_ids for job in jobs)
+    outputs, artifacts, references = _read_job_materials(cur, settings, jobs,
+        include_artifact_digest=True, collect_external=True)
     # Unsealed admission already verifies this exact state with its ACK prefix.
     if sealed is not None and (ordinary or _refusal_events(sealed.event_log)):
         read_native_terminal_original(cur, settings, source, sealed.completion.native_terminal, asset)
-    return TerminalToolInputs(tuple(jobs), tuple(applied), outputs, artifact_digest)
+    return TerminalToolInputs(tuple(jobs), tuple(applied), outputs, approval_value_hash(artifacts), references)
 
 
 def project_terminal_tool_materials(asset, binding, native, events, inputs):

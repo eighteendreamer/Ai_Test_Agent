@@ -260,7 +260,10 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         handle = h.runtime._tool_runtime_service._handlers["inspect_value"]
 
         async def verified_handle(arguments, context):
-            return {**await handle(arguments, context), "checks": [{"passed": True}]}
+            output = {**await handle(arguments, context), "checks": [{"passed": True}]}
+            if isinstance(selected, dict) and selected.get("approved_object"):
+                output["artifacts"] = [{"type": "text", "filename": arguments["value"] + ".txt", "content": "{}"}]
+            return output
 
         h.runtime._tool_runtime_service._handlers[tool_key] = verified_handle
     session = await h.store.get_session(h.session_id)
@@ -292,7 +295,8 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         async def read_once(arguments, context):
             h.ordinary_jobs.append(context.tool_job_id)
             return {"status": "completed", "summary": "prior ordinary tool", "value": arguments["value"],
-                "artifacts": [{"type": "cli_transcript", "label": "result.json", "content": "{}"}]}
+                "artifacts": [{"type": "cli_transcript", "label": "result.json", "content": "{}",
+                    **({"filename": "result.json"} if hasattr(h, "terminal_storage") else {})}]}
 
         h.runtime._tool_runtime_service._handlers["inspect_readonly"] = read_once
         if selected.get("refuse_ordinary"):

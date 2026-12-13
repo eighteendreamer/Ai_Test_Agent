@@ -54,7 +54,7 @@ def refuse_after_exposure(h, monkeypatch, tool_key):
 
 
 def build_runtime(h, *, responses=None, model_call_policy=None, structured_output_enabled=False, new_turns_enabled=True):
-    tools = ToolRuntimeService(tool_job_service=h.jobs)
+    tools = ToolRuntimeService(tool_job_service=h.jobs, artifact_storage_service=getattr(h, "terminal_storage", None))
 
     async def handle(arguments, context):
         h.effects.append((arguments["value"], context.tool_job_id))

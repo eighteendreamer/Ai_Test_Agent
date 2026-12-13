@@ -51,6 +51,9 @@ class FrameworkMessageResultRead:
     checkpoint_event_prefix: RuntimeCheckpointEventPrefix | None = None
     native_read: NativeTerminalRead | None = field(default=None, repr=False)
 
+    def verify_tool_objects(self, settings):
+        self.originals[-2].verify_objects(settings)
+
 
 def _originals(tasks, binding, task_id, *, native=None, expected=None):
     settings = tasks._settings
@@ -271,6 +274,7 @@ async def read_completed_message(tasks, binding, task_id, *, native_reader):
         original, source, read, _, model_hash, tool_hash, _, _, inputs, _ = before
         async with native_reader(original, source=source) as (agent, saver):
             native = await _read_native(agent, saver, source, read.completion if read else None)
+        await asyncio.to_thread(inputs.verify_objects, tasks._settings)
         read = await asyncio.to_thread(_originals, tasks, binding, task_id, native=native, expected=before)
         projected, verifications = project_original_message_result(original, source, read, native, inputs)
         assembled = FrameworkMessageResultRead(original, source, read.completion, projected,

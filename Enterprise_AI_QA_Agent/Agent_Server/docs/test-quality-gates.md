@@ -2154,3 +2154,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1250 终态共用 read_terminal_tool_inputs 与 project_terminal_tool_materials，取代 §1248 的 read_terminal_tool_materials。真实治理在执行前拒绝或缺少处理器时允许没有 Job，原请求、非重放结算、时间、原生消息和展示槽位必须完整一致。执行 test_jobless_refusal_survives_approval_asset_gap、test_terminal_jobless_tool_needs_exact_governance_pair、两类资产空窗和未封存恢复的 refused 参数、test_controlled_case_result.py 的 test_preexecution_refusal_is_a_real_result_but_never_external_tool_evidence。核对无新增 Job、外部效果、审批决定或重复收尾。
 
 §1251 暂停结果的每项审批必须对应唯一 Job。按原应用序位核对全部普通记录，包括无 Job 的执行前拒绝。运行 test_framework_approval_pause_lifecycle.py 中 test_pause_keeps_jobless_refusal_through_resume、test_pause_keeps_prior_ordinary_original_through_resume、test_paused_result_original_reader_rejects_database_and_native_drift。待审批、模型前及独立进程资产前强杀后，核同一消息、原请求与拒绝、未决审批及原图继续，不得重复执行。
+
+§1254 开启 QA_RUN_LIVE_RUSTFS_TESTS=1，在已授权的测试服务运行 tests/test_framework_terminal_objects.py。测试只向新建随机桶写入本次 Session／Turn 对象，完成后确认清空自有对象并移除自有桶。普通消息、审批前后工具与已批准工具的终态重建，必须在 Job 和工件行一致后验证实际字节，在进入封存事务前再次核对，事务内比对同一批引用和数据库原件。对象等长变更不能签发后继。沿用待恢复任务已有摘要格式，校验不证明跨存储原子性。

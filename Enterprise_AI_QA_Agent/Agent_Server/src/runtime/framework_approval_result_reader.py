@@ -50,6 +50,9 @@ class FrameworkApprovalResultRead:
     checkpoint_event_prefix: RuntimeCheckpointEventPrefix | None = None
     native_read: NativeTerminalRead | None = field(default=None, repr=False)
 
+    def verify_tool_objects(self, settings):
+        self.originals[2].verify_objects(settings)
+
 
 def _originals(tasks, binding, task_id, continuation, *, native=None, expected=None):
     with postgres_connect(tasks._settings) as connection, connection.cursor() as cur:
@@ -200,6 +203,7 @@ async def read_completed_approval(tasks, binding, task_id, *, continuation, agen
             _require(agent is None and saver is None, "Approval result native reader selection is ambiguous")
             async with native_reader(preparation.graph_input_asset, source=source) as (agent, saver):
                 native = await _read_native(agent, saver, source, completion)
+        await asyncio.to_thread(materials.verify_objects, tasks._settings)
         read = await asyncio.to_thread(_originals, tasks, binding, task_id, continuation, native=native, expected=before)
         projected, verifications = project_original_approval_result(preparation, source, read, native, materials)
         assembled = FrameworkApprovalResultRead(preparation, read.completion, projected,
