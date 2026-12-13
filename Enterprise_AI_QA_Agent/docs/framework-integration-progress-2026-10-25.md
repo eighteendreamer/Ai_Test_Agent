@@ -42546,3 +42546,16 @@ P0 回看 §52–54。原五条消息中两条反序是 PostgreSQL Delta 按任�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §6.2、§13.4、§17.2 | §1218–1219、§1226–1228 | capture_code_review_quality、配置校验与五个测试模块、两份契约 | 独立 2 红、回调 7 红 → 14 过、扩大 61 过 | 本机受控模型及真实四存储。供应商实际输出上限和重复报量未解决，真实结构化双例与独立裁决未通过 | 本节同提交，见 git log |
+
+## 1229. v4 F §14.1–14.3、§17.2/H12 同一候选制品的四存储恢复及迟到投递（2026-12-13）
+
+§1228 提交 `ed006c8ee`。本节是同一候选制品的两场联合验收。保持两次构建之间的 HEAD 不变，不以历史 §1206、§1207 的旧制品代替。本机原锁 SHA256 c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243，逐个重算 115 份 wheel 的 SHA256，全部命中原锁。沿用 §1200 的离线 wheelhouse 和 RUN_OFFLINE_RELEASE_INSTALL、§1201 的四存储参数（容器 bigdata-major，独立 PG19 内部 55440，宿主 55439），RUN_LIVE_EXECUTION_CLI_TESTS、QA_RUN_LIVE_RUSTFS_TESTS 均为 1，QA_ISOLATED_RUNTIME_REDIS_URL 指向 loopback DB12。两轮均在临时独立环境以 --no-index、--require-hashes 安装，两个环境各 117 个发行包，四份 pip check 均为 No broken requirements found。独立导入源码 954bd4212、79efd5318。交接用旧制品 954bd4212、当前制品 ed006c8ee，两场各自实测 ZIP 大小、SHA 与 CRC，旧归档 cf3feb9b47bee9c6305574171328740ab8d788e29adcc1a6419d124395605edc，候选归档 d648bfc8edd01fa353607062003f81963381831054633c35b9204fcde6965b31。
+
+- Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/qa-1229-installed --junitxml=.codex-logs/f1229-installed.xml` **1 passed、0 skipped、0 deselected／921.45s**，JUnit SHA256 0ab287e1352cd90efd3a6e4c83b9d62d98655ef8761a451b54c94664910c6f31。复读 installed-application-inventory-result.json SHA256 bfaecc250872f217f4b6010e75bee5ef8ae0c0e223940d76d007564efafa4629，18 份进程报告绑定同一当前制品。保留审计 complete，源存储消费后不变，同一审批从 pending 到 approved/delivered 且应用时间存在。恢复 Redis 6 键、4 对象，3 个 Session 的自有临时状态清理 5 键，两个恢复目标在无连接后释放。正式条目 passed，原生 4 条，账本 5 项，本机受控模型请求 6 次。
+- `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_worker_retirement.py -v -rs --tb=short --basetemp=C:/qa-1229-retire --junitxml=.codex-logs/f1229-retire.xml` **6 passed、0 skipped、0 deselected／958.52s**，JUnit SHA256 aa84d253bb35da738e966ba56695401076d8016452ee8b61b3a27607fb7d737c。5 个反例加 1 个实际 11 进程交接。复读 owned-worker-late-delivery-result.json SHA256 8740d072768473e7665f6d5db3552c3ac6593259e5641919740e24b9da50f93a，旧绑定完成、新准入关闭、重投原任务后当前制品延后 1 次、兼容制品终态 ACK 1 次、PEL 0、无新增尝试或模型调用。6 份 retirement 数据库快照 SHA256 均为 63d003191f718cd9b20f98501720d23e0f71287c4d091a0d451bb9fcb4b4db3a。自有临时状态清理 5 键。
+
+两轮均保留中继断连日志，子进程 stderr 未见 traceback。专属 PG 已停机清理，DB12 各次只有原流、原摘要未变。未连共享 PG main，未拉新镜像、启用生产路由或调用外部模型。该步复用原验收，不改运行时。跨主机部署、生产队列和未结绑定实际处置、生产灰度窗口与撤回条件、各模式真实目标及真实供应商独立评分不在这两场证明范围。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、§17.2、H12 | §1206–1207、§1229 | installed_application_inventory、worker_retirement、独立安装及原 CLI | 同一候选两次构建，四存储恢复 1 过、交接 6 过 | 本机 E4 部分证据。未确认自动兼容路由、生产排空或跨主机切换 | 受测 ed006c8ee，本节记录同提交，见 git log |
