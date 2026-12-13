@@ -261,8 +261,13 @@ async def test_preexisting_result_keeps_its_original_time_and_finalizer_authorit
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("changed", ["preparation", "event", "owner"])
-async def test_seal_rechecks_originals_and_live_owner_after_read(approval_asset_gap, monkeypatch, changed):
+@pytest.mark.parametrize("changed,prepared_approval_runtime", [
+    *(pytest.param(change, "inspect_value", id=change) for change in ("preparation", "event", "owner")),
+    pytest.param("artifact_time", {"ordinary_after_approval": True, "transcript_lifecycle": True}, id="artifact-time"),
+], indirect=["prepared_approval_runtime"])
+async def test_seal_rechecks_originals_and_live_owner_after_read(
+    approval_asset_gap, monkeypatch, changed, prepared_approval_runtime,
+):
     from src.schemas.framework_approval import approval_value_hash
     from tests.test_framework_approval_graph_input import replace_stage
 
@@ -286,6 +291,12 @@ async def test_seal_rechecks_originals_and_live_owner_after_read(approval_asset_
             with postgres_connect(h.settings) as connection, connection.cursor() as cur:
                 cur.execute(f"UPDATE {h.settings.database.postgres_event_table} SET payload=payload || %s::jsonb WHERE id=%s",
                     ('{"sealing_drift":true}', event_id))
+        elif changed == "artifact_time":
+            job_id, = h.ordinary_jobs
+            with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+                cur.execute(f"UPDATE {h.settings.database.postgres_tool_artifact_table} "
+                    "SET created_at=created_at+interval '1 second' WHERE tool_job_id=%s", (job_id,))
+                assert cur.rowcount == 1
         else:
             assert await h.store.renew_turn_execution(h.session_id, claimed.lease_token, 0)
         return original

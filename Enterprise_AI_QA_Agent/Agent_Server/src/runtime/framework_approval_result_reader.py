@@ -58,7 +58,7 @@ def _originals(tasks, binding, task_id, continuation, *, native=None, expected=N
         if native is None:
             return current
         _require(current == expected, "Approval result original materials changed during native read")
-        preparation, read, _, budget, _, _, _, source = current
+        preparation, read, _, budget, _, _, _, _, source = current
         return read_terminal_event_materials(cur, tasks._settings, source, preparation.graph_input_asset, native, budget, read)
 
 
@@ -130,15 +130,17 @@ def read_approval_originals(cur, tasks, binding, task_id, continuation, *, allow
     cur.execute(f"SELECT * FROM {settings.database.postgres_tool_job_table} "
         "WHERE session_id=%s AND turn_id=%s ORDER BY id FOR SHARE", (binding.session_id, binding.turn_id))
     jobs = [_job_from_row(row) for row in cur.fetchall()]
+    artifact_digest = None
     if len(jobs) > len(materials):
-        ordered = read_terminal_tool_materials(cur, settings, source, preparation.graph_input_asset,
+        ordered, artifact_digest = read_terminal_tool_materials(cur, settings, source, preparation.graph_input_asset,
             jobs, tuple(materials.values()), checkpoint_id=read.completion.native_terminal.checkpoint_id if read else None)
         materials = {item.record.call_id: item for item in ordered}
     _require(len(jobs) == len(materials) >= len(initial["tool_results"])
         and {(job.id, job.call_id) for job in jobs} == {(v.record.job_id, v.record.call_id) for v in materials.values()},
         "Approval result has an unprepared business tool or missing original job")
     return (preparation, read, materials, budget,
-        _model_hash(cur, settings, binding), _tool_hash(cur, settings, binding), stage.source_sha256, source)
+        _model_hash(cur, settings, binding), _tool_hash(cur, settings, binding), stage.source_sha256,
+        artifact_digest, source)
 
 
 async def _read_native(agent, saver, source, completion):
@@ -205,7 +207,7 @@ async def read_completed_approval(tasks, binding, task_id, *, continuation, agen
     """No long transaction across native I/O; recheck original facts afterwards."""
     try:
         before = await asyncio.to_thread(_originals, tasks, binding, task_id, continuation)
-        preparation, read, materials, _, model_hash, tool_hash, _, source = before
+        preparation, read, materials, _, model_hash, tool_hash, _, _, source = before
         completion = read.completion if read else None
         if native_reader is None:
             _require(agent is not None and saver is not None, "Approval result requires its original native reader")

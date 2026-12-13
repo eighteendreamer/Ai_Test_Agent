@@ -34,7 +34,7 @@ def remove_fixture_seal(h, *, terminal_events):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("message_asset_gap", ["none", "tools", "planning", "api-tester"], indirect=True)
+@pytest.mark.parametrize("message_asset_gap", ["none", "tools", "planning", "api-tester", "attachments"], indirect=True)
 @pytest.mark.parametrize("terminal_events", [False, True])
 async def test_unsealed_message_reuses_complete_original_projection_without_writes(message_asset_gap, terminal_events):
     h = message_asset_gap
@@ -151,7 +151,7 @@ async def test_unsealed_approval_read_failure_never_grants_native_replay(approva
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("message_asset_gap", ["none", "tools", "planning"], indirect=True)
+@pytest.mark.parametrize("message_asset_gap", ["none", "tools", "planning", "attachments"], indirect=True)
 @pytest.mark.parametrize("terminal_events", [False, True])
 async def test_unsealed_message_admission_seals_once_and_runs_only_existing_finalizer(message_asset_gap, monkeypatch, terminal_events):
     from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset

@@ -649,10 +649,10 @@ class FrameworkMessageRecovery:
         owner and Session, revalidates all originals, and publishes the narrow
         finalizer successor in this same transaction. No graph rights transfer.
         """
-        from src.runtime.framework_message_result_reader import read_message_originals
+        from src.runtime.framework_message_result_reader import read_terminal_message_originals
         from src.runtime.framework_runtime_results import _freeze_runtime_result
 
-        current = read_message_originals(cur, self._tasks, binding, predecessor["id"], allow_unsealed=True)
+        current = read_terminal_message_originals(cur, self._tasks, binding, predecessor["id"])
         if current != original.originals:
             _reject("Original message materials changed before admission sealing")
         source, prepared = original.source, original.graph_input_asset

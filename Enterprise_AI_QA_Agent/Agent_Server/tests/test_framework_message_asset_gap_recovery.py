@@ -19,7 +19,8 @@ from tests.test_framework_approval_recovery import run_delivery
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("message_asset_gap", ["api-tester", "none", "tools", "failed", "large", "budget", "planning", "history", "recovered"], indirect=True)
+@pytest.mark.parametrize("message_asset_gap", ["api-tester", "none", "tools", "failed", "large", "budget", "planning",
+    "history", "recovered", "attachments"], indirect=True)
 async def test_terminal_delivery_seals_original_and_runs_only_the_existing_finalizer(message_asset_gap, monkeypatch):
     h = message_asset_gap
     before = h.stages.get(h.initial_task_id, h.session_id)
@@ -80,6 +81,47 @@ async def test_terminal_delivery_seals_original_and_runs_only_the_existing_final
         assert await h.tasks.get(h.pre_graph_terminal.id) == h.pre_graph_terminal
     assert await h.calls.snapshot(h.binding) == budget
     assert h.effects == effects and h.adapter_requests == requests
+    if any(row["output"].get("download_urls") for row in h.oracle.state["tool_results"]):
+        session = await h.store.get_session(h.session_id)
+        assert len(h.oracle.tool_messages) == 2
+        for message in h.oracle.tool_messages:
+            assert "download_urls" in message.content
+            assert [item for item in session.messages if item.id == message.id] == [message]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message_asset_gap", ["attachments"], indirect=True)
+@pytest.mark.parametrize("changed", ["content_text", "created_at"])
+async def test_attachment_drift_between_terminal_read_and_seal_cannot_grant_finalization(
+    message_asset_gap, monkeypatch, changed,
+):
+    h = message_asset_gap
+    read = FrameworkRuntimeResults.read_completed_message
+    before = h.stages.get(h.initial_task_id, h.session_id)
+    effects = deepcopy(h.effects)
+    changed_jobs = []
+
+    async def read_then_change(*args, **kwargs):
+        original = await read(*args, **kwargs)
+        assert original.runtime_result == h.oracle
+        job_id = h.oracle.state["tool_results"][0]["job_id"]
+        update = ("content_text='changed'" if changed == "content_text" else
+            "created_at=created_at+interval '1 second'")
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            cur.execute(f"UPDATE {h.settings.database.postgres_tool_artifact_table} SET {update} "
+                "WHERE tool_job_id=%s AND storage_mode='inline_text'", (job_id,))
+            assert cur.rowcount == 1
+        changed_jobs.append(job_id)
+        return original
+
+    monkeypatch.setattr(FrameworkRuntimeResults, "read_completed_message", read_then_change)
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id,
+        native_reader=h.runtime._deep_agent_bound_runtime_adapter.open_native_reader)
+    assert len(changed_jobs) == 1
+    assert successor is None
+    assert h.stages.get(h.initial_task_id, h.session_id) == before
+    assert not [task for task in await h.tasks.list_session(h.session_id) if task.parent_task_id == h.owner.id]
+    assert h.effects == effects
 
 
 @pytest.mark.asyncio

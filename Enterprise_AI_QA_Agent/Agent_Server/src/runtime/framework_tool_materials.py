@@ -205,14 +205,14 @@ def read_terminal_tool_materials(cur, settings, source, asset, jobs, applied, *,
     approved_ids = {item.record.job_id for item in applied}
     ordinary = [job for job in jobs if job.id not in approved_ids]
     messages = _original_tool_messages(cur, settings, source, asset, checkpoint_id)
-    outputs, _, _ = read_projected_job_outputs(cur, settings, ordinary, include_artifact_digest=True)
+    outputs, artifact_digest, _ = read_projected_job_outputs(cur, settings, ordinary, include_artifact_digest=True)
     ordered = read_unapproved_tool_materials(asset, binding, messages, jobs, applied_materials=applied,
         projected_outputs=outputs, verify_ordinary_sources=True)
     _require(len(ordered) >= len(rows) and all(
         item.record.call_id == row["call_id"] and (item.record == ToolExecutionRecord.model_validate(row)
             if row.get("approval_id") is None else item.record.approval_id == row["approval_id"])
         for row, item in zip(rows, ordered)), "Terminal tools differ from their original prepared prefix")
-    return ordered
+    return tuple(ordered), artifact_digest
 
 
 def read_ordinary_slot_materials(cur, settings, asset, binding, messages, jobs, slots, event_log):
@@ -262,7 +262,7 @@ def read_prepared_approval_materials(cur, binding, preparations, records, *, con
     return materials
 
 
-def _require_ordinary_source(binding, source, material, job):
+def _require_ordinary_source(binding, source, material, job, *, original):
     from src.application.deep_agents.native_interrupts import _source_call
     from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
 
@@ -270,6 +270,14 @@ def _require_ordinary_source(binding, source, material, job):
     try:
         _source_call([source], identity.tool_call_id, identity.tool_name, identity.arguments)
         if job is not None:
+            # Pre-position Jobs were readable only as already settled, plain
+            # message results. No pending continuation or mixed approval can
+            # acquire a task identity from this historical display contract.
+            if (NATIVE_TASK_KEY not in job.metadata and not original.runtime_preparation.initial_state["tool_results"]
+                and job.artifact_count == 0 and material.record.output == job.output_payload):
+                logger.debug("framework_terminal_pre_position_job_read", extra={
+                    "binding_id": binding.binding_id, "tool_job_id": job.id})
+                return
             position = FrameworkNativeToolTask.model_validate(job.metadata.get(NATIVE_TASK_KEY))
             if position.thread_id != binding.thread_id or position.binding_fingerprint != binding.fingerprint:
                 raise ValueError("Ordinary tool belongs to another native thread or binding")
@@ -326,7 +334,7 @@ def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_l
         if ordinary_slots is not None or verify_ordinary_sources:
             _require(source is not None and source.id == material.source.source_message_id
                 and record.approval_id is None, "Original ordinary tool differs from its native source")
-            _require_ordinary_source(binding, source, material, job)
+            _require_ordinary_source(binding, source, material, job, original=original)
         _require(isinstance(material, FrameworkRuntimeToolProjection),
             "Message result has missing or unsupported original tool material")
         if job is None and event_log is not None:

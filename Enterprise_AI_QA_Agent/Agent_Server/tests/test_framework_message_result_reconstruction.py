@@ -55,6 +55,8 @@ async def message_asset_gap(fresh_runtime_harness, monkeypatch, request):
         h.effects.append((arguments["value"], context.tool_job_id))
         return {"status": "failed" if selected == "failed" else "completed", "summary": "original tool evidence",
             "z": {"z": 1, "a": 2}, "a": arguments["value"], "checks": [{"passed": selected != "failed"}],
+            **({"artifacts": [{"type": "cli_transcript", "label": arguments["value"] + ".json",
+                "content": "{}"}]} if selected == "attachments" else {}),
             **({"large": "x" * 60_000} if selected == "large" else {})}
 
     h.runtime._tool_runtime_service._handlers[tool_key] = handle
@@ -150,7 +152,8 @@ def tool_originals(h):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("message_asset_gap", ["none", "tools", "api-tester", "failed", "large", "budget", "planning", "history"], indirect=True)
+@pytest.mark.parametrize("message_asset_gap", ["none", "tools", "api-tester", "failed", "large", "budget", "planning",
+    "history", "attachments"], indirect=True)
 async def test_message_original_result_is_complete_repeatable_and_read_only(message_asset_gap, monkeypatch):
     h = message_asset_gap
     stage = h.stages.get(h.initial_task_id, h.session_id)
@@ -183,6 +186,34 @@ async def test_message_original_result_is_complete_repeatable_and_read_only(mess
     assert await h.store.get_latest_snapshot(h.session_id) is None
     # Read output is material only; the existing admission must still refuse.
     assert await h.tasks.ensure_framework_message_recovery(h.owner.id) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("position", ["absent", "null", "foreign"])
+async def test_terminal_read_preserves_pre_position_jobs_without_accepting_corrupt_identity(
+    message_asset_gap, position,
+):
+    h = message_asset_gap
+    job_id = h.oracle.state["tool_results"][0]["job_id"]
+    expression = {
+        "absent": "metadata - 'framework_native_task'",
+        "null": "jsonb_set(metadata,'{framework_native_task}','null'::jsonb)",
+        "foreign": "jsonb_set(metadata,'{framework_native_task,source_message_id}','\"other\"'::jsonb)",
+    }[position]
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        cur.execute(f"UPDATE {h.settings.database.postgres_tool_job_table} SET metadata={expression} "
+            "WHERE id=%s AND metadata ? 'framework_native_task'", (job_id,))
+        assert cur.rowcount == 1
+    original = await h.jobs.get_job(job_id)
+    if position == "absent":
+        assert "framework_native_task" not in original.metadata
+        assert (await read_original(h)).runtime_result == h.oracle
+    else:
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="original native call"):
+            await read_original(h)
+    assert await h.jobs.get_job(job_id) == original
+    assert await h.tasks.get(h.owner.id) == h.expired
+    assert "runtime_result_asset" not in h.stages.get(h.initial_task_id, h.session_id).source_manifest
 
 
 @pytest.mark.asyncio

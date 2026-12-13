@@ -56,15 +56,40 @@ def _originals(tasks, binding, task_id, *, native=None, expected=None):
     settings = tasks._settings
     with postgres_connect(settings) as connection, connection.cursor() as cur:
         configure_runtime_owner_transaction(cur, settings)
-        current = read_message_originals(cur, tasks, binding, task_id, allow_unsealed=True)
+        current = read_terminal_message_originals(cur, tasks, binding, task_id)
         if native is None:
             return current
         _require(current == expected, "Message result original materials changed during native read")
-        original, source, read, _, _, _, _, _, budget = current
+        original, source, read, _, _, _, _, _, _, budget = current
         return read_terminal_event_materials(cur, settings, source, original, native, budget, read)
 
 
+def read_terminal_message_originals(cur, tasks, binding, task_id):
+    """Retain the artifact row digest across native I/O and the final admission transaction."""
+    from src.runtime.framework_tool_materials import read_terminal_tool_materials
+
+    facts = _read_message_facts(cur, tasks, binding, task_id, allow_unsealed=True)
+    original, source, read, jobs, _, _, _, applied, budget = facts
+    artifact_digest = None
+    if len(jobs) > len(applied):
+        applied, artifact_digest = read_terminal_tool_materials(cur, tasks._settings, source, original, jobs, applied,
+            checkpoint_id=read.completion.native_terminal.checkpoint_id if read else None)
+    return (*facts[:-2], artifact_digest, applied, budget)
+
+
 def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False, allow_recovery_predecessor=False):
+    """Pending batches can still lack native writes. Only authenticate already frozen slots here."""
+    from src.runtime.framework_tool_materials import read_prepared_ordinary_materials
+
+    facts = _read_message_facts(cur, tasks, binding, task_id, allow_unsealed=allow_unsealed,
+        allow_recovery_predecessor=allow_recovery_predecessor)
+    original, source, read, _, _, _, _, applied, budget = facts
+    ordinary = read_prepared_ordinary_materials(cur, tasks._settings, source, original,
+        checkpoint_id=read.completion.native_terminal.checkpoint_id if read else None)
+    return (*facts[:-2], (*applied, *ordinary), budget)
+
+
+def _read_message_facts(cur, tasks, binding, task_id, *, allow_unsealed=False, allow_recovery_predecessor=False):
     """Share exact material verification with the separate admission transaction."""
     settings = tasks._settings
     cur.execute(f"SELECT id,project_id::text AS project_id FROM {settings.database.postgres_session_table} WHERE id=%s FOR SHARE", (binding.session_id,))
@@ -210,13 +235,6 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
             jobs=ToolJobService(PostgresToolJobStore(settings)))
         applied = tuple(read_prepared_approval_materials(cur, binding, manifest.get("approval_graph_inputs", {}),
             records, continuation=continuation).values())
-    if task["operation"] == "manual_resume" and len(records) < len(initial["tool_results"]):
-        from src.runtime.framework_tool_materials import read_prepared_ordinary_materials
-
-        # The original ordinary slots, like applied approvals, predate this
-        # invocation. Verify them before matching them to its terminal messages.
-        applied += tuple(read_prepared_ordinary_materials(cur, settings, source, original,
-            checkpoint_id=read.completion.native_terminal.checkpoint_id if read else None))
     from src.application.models.framework_model_budget_projection import model_call_records_sha256
 
     # A source-only pending read must preserve unsent/unsettled facts. The
@@ -252,7 +270,7 @@ def project_original_message_result(original, source, read, native, jobs, *, app
 async def read_completed_message(tasks, binding, task_id, *, native_reader):
     try:
         before = await asyncio.to_thread(_originals, tasks, binding, task_id)
-        original, source, read, jobs, model_hash, tool_hash, _, applied, _ = before
+        original, source, read, jobs, model_hash, tool_hash, _, _, applied, _ = before
         async with native_reader(original, source=source) as (agent, saver):
             native = await _read_native(agent, saver, source, read.completion if read else None)
         read = await asyncio.to_thread(_originals, tasks, binding, task_id, native=native, expected=before)
