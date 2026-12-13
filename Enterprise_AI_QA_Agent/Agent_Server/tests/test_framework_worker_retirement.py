@@ -15,6 +15,7 @@ from src.runtime.framework_approval_journal import FrameworkApprovalJournal,fram
 from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 from src.schemas.framework_approval import FrameworkInterruptLink,approval_value_hash
 from src.schemas.runtime_binding import RuntimeBinding
+from tests.framework_manifest_trial import remove_trial_redis_state,trial_redis_state
 from tests.test_execution_worker_cli import child_environment,isolated_runtime,wait_api
 from tests.test_framework_installed_approval import (
     ReleaseProcesses,database_originals,
@@ -26,6 +27,37 @@ from tests.test_rustfs_installed_sdk import scoped_installed_releases
 pytestmark=pytest.mark.skipif(any(os.getenv(name)!="1" for name in (
     "RUN_OFFLINE_RELEASE_INSTALL","RUN_LIVE_EXECUTION_CLI_TESTS")),
     reason="requires fixed offline wheels, independent releases and authorized local production processes")
+
+
+def require_late_terminal_ack(current,compatible,task_id):
+    def original_event(log,event):
+        lines=[line for line in log.splitlines() if event in line]
+        assert len(lines)==1, (event,len(lines))
+        fields=json.loads(lines[0][lines[0].index("{"):])
+        assert fields["task_id"]==task_id
+        return fields
+
+    assert "framework_release_artifact_unavailable" in current
+    assert "agent_case_delivery_acknowledged" not in current and "redis_task_deferred" not in compatible
+    original_event(current,"redis_task_deferred")
+    assert original_event(compatible,"agent_case_delivery_acknowledged")["automatic_replay"] is False
+
+
+@pytest.mark.parametrize("fault",["duplicate","foreign","different_line","wrong_worker","foreign_defer"])
+def test_late_terminal_ack_requires_one_compatible_event_for_original_task(fault):
+    deferred='redis_task_deferred {"task_id":"original"}'
+    current="framework_release_artifact_unavailable\n"+deferred
+    ack='agent_case_delivery_acknowledged {"task_id":"original","automatic_replay":false}'
+    require_late_terminal_ack(current,ack,"original")
+    current,compatible={
+        "duplicate":(current,ack+"\n"+ack),
+        "foreign":(current,ack.replace("original","another")),
+        "different_line":(current,ack.replace("false","true")+'\nother {"automatic_replay":false}'),
+        "wrong_worker":(current+"\n"+ack,ack),
+        "foreign_defer":(current.replace("original","another"),ack),
+    }[fault]
+    with pytest.raises(AssertionError):
+        require_late_terminal_ack(current,compatible,"original")
 
 
 @pytest.mark.asyncio
@@ -219,8 +251,8 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             assert pending["message_id"]==message_id and pending["consumer"]=="retired-late-current"
             assert pending["times_delivered"]==1 and await redis.xlen(stream+":dead_letter")==0
             (tmp_path/"retirement-late-pending.json").write_text(json.dumps(pending,indent=2),encoding="utf-8")
-            stderr=(tmp_path/"retired-late-current.stderr").read_text(encoding="utf-8")
-            assert "framework_release_artifact_unavailable" in stderr and "redis_task_deferred" in stderr
+            current_stderr=(tmp_path/"retired-late-current.stderr").read_text(encoding="utf-8")
+            assert "framework_release_artifact_unavailable" in current_stderr and "redis_task_deferred" in current_stderr
             # Observe the existing fixture's actual Redis idle requirement;
             # never shorten it, edit a lease, or reclaim in the parent process.
             until=asyncio.get_running_loop().time()+5
@@ -237,7 +269,7 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             assert acknowledged==before and not await queue.pending()
             assert await redis.xrange(stream)==entries and await redis.xlen(stream+":dead_letter")==0
             stderr=(tmp_path/"retired-late-compatible.stderr").read_text(encoding="utf-8")
-            assert "agent_case_delivery_acknowledged" in stderr and '"automatic_replay":false' in stderr
+            require_late_terminal_ack(current_stderr,stderr,approval_task.task_id)
         finally:
             await standby.close()
             await processes.close()
@@ -255,8 +287,16 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             assert proof["src_module_count"]>100
             assert not any(proof[key] for key in ("new_turns_enabled","case_policy_configured","message_policy_configured"))
             late_proofs[label]=proof
+        # The old and current workers are stopped. Only release derived state
+        # belonging to this database after checking the original late ACK.
+        async with Redis.from_url(settings.database.redis_url) as redis:
+            keys=trial_redis_state(settings,facts.session_ids)
+            assert len(facts.session_ids)==3 and await redis.exists(*keys)==5
+            removed=await remove_trial_redis_state(redis,settings,facts.session_ids)
+            assert removed==5
         (tmp_path/"owned-worker-late-delivery-result.json").write_text(json.dumps({
             "references":references,"delivery_message_id":message_id,"task_id":approval_task.task_id,
+            "original_task_defer_count":1,"compatible_terminal_ack_count":1,"redis_trial_keys_removed":removed,
             "current_artifact_deferred":True,"compatible_artifact_terminal_acknowledged":True,
             "original_stream_entry_retained":True,"all_original_pg_rows_unchanged":True,
             "no_new_execution_attempt_or_model_call":True,"pending_after_ack":0,"processes":late_proofs,

@@ -42297,3 +42297,15 @@ full 实际执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_fra
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0 §8.3、F §14.1–14.3 | §1206 | 复用原 approval_recovery 与 installed_application_inventory | 独立强杀6与18进程安装恢复1通过 | 迟到投递与退役、逐模式 E3、跨机和实际灰度回滚、旧绑定与未知效果处置 | 本节同提交，见 git log |
+
+## 1207. v4 F §14.1–14.2、§17.2 待命与迟到投递按原任务核验（2026-12-13）
+
+§1206 提交 `a93226cab`。承接 §595–596、§1094 及 §1203。原 test_framework_worker_retirement 只在整份 stderr 分别查询 ACK 和 automatic_replay=false。复读 §1094 私有原件时直接解析整行报 JSONDecodeError，核对 formatter 后按事件行的 JSON 字段解析。原 AgentTaskDispatcher 在终态确认时写入 task_id 和 automatic_replay，现核实原任务在新进程仅延后一次、无 ACK，兼容进程只 ACK 一次且同一事件不重放。保留 Redis 原件、真实 idle/PEL、死信和逐表比较。全部进程退出后，按 §1203 完成清单的3个 Session 及租约命名空间核对和回收5个派生键。同步质量门。原制品和业务原件不改写。
+
+Agent_Server 设置 RUN_OFFLINE_RELEASE_INSTALL 与 RUN_LIVE_EXECUTION_CLI_TESTS 为1，`& $py -X utf8 -m pytest tests/test_framework_worker_retirement.py::test_late_terminal_ack_requires_one_compatible_event_for_original_task -q --tb=short -rs`，JUnit f1207-red/green，原断言 **5 failed／10.94s**，重复确认、他任务确认、跨行误匹配、错误进程确认、他任务延后均未被拒绝。修复后 **5 passed／8.72s**，§1094 两份原 stderr 及原任务 ID 复核通过。
+
+沿用 §1202 同一环境及离线参数，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_worker_retirement.py -v -rs --tb=short --basetemp=C:/qa-1207-retirement --junitxml=.codex-logs/f1207-retirement.xml`，**6 passed、0 skipped、0 deselected／937.50s**，JUnit SHA256 `8c66089a904b602783a1dbcdfc908dc74b9496d16d705c30683001e4066bc741`。含5个日志反例与1个完整双环境11进程演练。旧制品 d61c2dc44，新制品 a93226cab，保留旧绑定完成审批，现制品停新准入待命。重投原 outbox 后，新制品延后、兼容制品原任务 ACK 各1次，PEL 归零，无新增尝试或模型请求。6份全表快照 SHA256 均为 `ce7f69d2132ada14cbc022f274c3a558f300238e33909769f209a1fba3e4476b`。owned-worker-late-delivery-result.json SHA256 `b182735f4929a8fdf00cf18a6f29b40c1042a2547d1072c3ed9bc5099c2ff235`。保留 relay reset，子进程 stderr 无 traceback，DB12 原 stream 摘要不变，专属 PG19 停机清理。该文件 compileall、限定 diff --check 通过。两次独立安装均使用原锁，未拉镜像、改共享 PG 或开启生产路由。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1–14.2、§17.2 | §1207 | test_framework_worker_retirement、test-quality-gates | 5红→5绿，实服组合6通过 | 同机自有工作负载和明确指定兼容进程，不证明自动路由、跨机或生产排空。真实供应商和逐模式出口仍开放 | 本节同提交，见 git log |
