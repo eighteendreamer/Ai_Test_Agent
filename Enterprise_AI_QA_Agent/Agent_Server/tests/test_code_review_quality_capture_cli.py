@@ -24,6 +24,7 @@ from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.settings import ModelConfigUpdateRequest
 from tests import test_framework_chat_models as providers
+from tests.framework_manifest_trial import require_settled_trial, trial_redis_state
 from tests.test_execution_worker_cli import (
     child_environment, configure_live_rustfs, free_port, isolated_runtime, wait_api,
 )
@@ -85,6 +86,19 @@ async def retain_quality_runtime_observation(directory, settings, objects, *, bu
     return manifest
 
 
+async def remove_quality_redis_state(redis, settings, stream, session_ids):
+    """The initial empty DB check cannot establish ownership of later writes."""
+    owned = trial_redis_state(settings, session_ids)
+    if stream:
+        owned.extend([stream, stream + ":dead_letter"])
+    await require_settled_trial(redis, settings)
+    present = [key for key in owned if await redis.exists(key)]
+    if present:
+        await redis.delete(*present)
+    assert not await redis.exists(*owned)
+    return sorted(present)
+
+
 async def execute_frozen_review_case(
     tmp_path, current_source_release, *, case_index, model_payload, capture_kind,
     provider_scope, before_worker=None, validate_capture=None,
@@ -113,6 +127,8 @@ async def execute_frozen_review_case(
     source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
     evidence = {'scope': provider_scope, 'capture_kind': capture_kind,
         'case_id': case['case_id'], 'release_ready': False}
+    settings = stream = None
+    session_ids = []
     try:
         async with isolated_runtime(tmp_path, redis_url=redis_url) as (settings, processes, _, objects, owned_objects):
             configure_live_rustfs(settings)
@@ -137,7 +153,8 @@ async def execute_frozen_review_case(
                 settings.deep_agents.message_submission_policy = FrameworkMessageSubmissionPolicy(
                     checkpoint_namespace='quality-cli:v2', max_calls=max_calls_per_case,
                     max_tokens=1_000_000, deadline_seconds=300)
-                settings.orchestration.agent_task_v2_stream = 'qa:test:' + uuid4().hex + ':quality:v2'
+                stream = 'qa:test:' + uuid4().hex + ':quality:v2'
+                settings.orchestration.agent_task_v2_stream = stream
                 settings.orchestration.agent_task_v2_consumer_group = 'quality-' + uuid4().hex[:16]
                 models = MySQLModelConfigStore(settings)
                 models.initialize()
@@ -164,6 +181,7 @@ async def execute_frozen_review_case(
                         'name': 'Frozen historical quality fixture'}, 201)
                     session = await post('/sessions', {'title': 'Frozen review', 'mode_key': 'code_review',
                         'project_id': project['id'], 'preferred_model': model.key, 'selected_agent': 'code-review-agent'}, 200)
+                    session_ids.append(session['id'])
                     accepted = await post(f"/sessions/{session['id']}/messages", {
                         'content': review_content,
                         'mode_key': 'code_review', 'agent_key': 'code-review-agent', 'model_key': model.key,
@@ -237,16 +255,15 @@ async def execute_frozen_review_case(
                 assert object_client.list_objects_v2(Bucket=bucket).get('KeyCount', 0) == 0
                 object_client.delete_bucket(Bucket=bucket)
     finally:
-        # The assigned DB was empty and had no other clients before allocation.
-        # Never FLUSHDB or touch the application's configured DB0.
-        keys = [key async for key in redis.scan_iter()]
-        assert all(key.startswith(b'qa:') for key in keys), 'unattributed key in assigned test DB; preserve it'
-        evidence['owned_redis_keys_removed'] = [key.decode() for key in sorted(keys)]
-        if keys:
-            await redis.delete(*keys)
-        assert await redis.dbsize() == 0
-        await redis.aclose()
-        (tmp_path / 'quality-cli-evidence.json').write_text(json.dumps(evidence, indent=2), encoding='utf-8')
+        try:
+            if settings is not None:
+                evidence['owned_redis_keys_removed'] = await remove_quality_redis_state(
+                    redis, settings, stream, session_ids)
+                evidence['remaining_redis_keys'] = await redis.dbsize()
+                assert evidence['remaining_redis_keys'] == 0, 'Unattributed Redis state preserved'
+        finally:
+            await redis.aclose()
+            (tmp_path / 'quality-cli-evidence.json').write_text(json.dumps(evidence, indent=2), encoding='utf-8')
     return captures[0]
 
 

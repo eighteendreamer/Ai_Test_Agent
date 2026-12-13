@@ -42427,3 +42427,15 @@ Agent_Server 沿 §1214 隔离命令，红测选 test_configured_review_quality_
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §6.2、§13.4、§17.3 | §1218 | capture_code_review_quality、capture/CLI、configured CLI 和契约 | 7 红→52 通过 | 独立 CLI、真实供应商协议与结构化结果、独立裁决；§1078 失败仍在 | 本节同提交，见 git log |
+
+## 1219. v4 A3/D §10–13、§17.2 独立质量 CLI 清理范围和逐调用证据（2026-12-13）
+
+§1218 提交 `46f051b33`。执行前静态核对发现独立质量夹具仅凭启动时空库，把退出时出现的所有 qa: 键认作自有。以 §1210 真实默认流键名和另一 Session 事件作迟到写入替身，`& $py -X utf8 -m pytest tests/test_code_review_quality_execution_contract.py -q -rs --tb=short`，f1219-red **2 failed、1 passed／14.25s**，两个键在 runtime 尚未取得时即被删除。未在实库制造误删。改为复用 §1203 framework_manifest_trial.trial_redis_state 与 require_settled_trial，核对独立库、命名空间、资源结清，限原 Session、租约计数、随机队列与死信，未取得运行时不删。扩大同命令加入 test_framework_manifest_trial.py、test_configured_review_quality_contract.py 后 f1219-green **30 passed／10.91s**。
+
+复用 bigdata-major，DB12 原流保持不变。核对 Redis DB10 为空且无其它连接后只将 QA_ISOLATED_RUNTIME_REDIS_URL 指向该库，RUN_LIVE_EXECUTION_CLI_TESTS 和 QA_RUN_LIVE_RUSTFS_TESTS 均设为 1，未启用配置供应商开关。Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_configured_review_quality_loopback_cli.py tests/test_code_review_quality_capture_cli.py tests/test_code_review_quality_failure_cli.py -x -v -rs --tb=short --basetemp=C:/qa-1219-cli --junitxml=.codex-logs/f1219-cli.xml`，**4 passed、0 skipped、0 deselected／437.87s**，JUnit SHA256 6b37fd7aed10439149c8afb3b7d205f5b6ef5e5ad56b8714bbd5d4f3a2f92acd。两个模块 compileall 和限定 diff --check 通过。
+
+分别读回四份 quality-cli-evidence，均为保留 8 对象、删除 8 个自有对象、清理 4 键、剩余 0、release_ready=false。配置模型本机对照和两份历史源码的双次独立导出各自摘要相同，每次均为 [3,3]，评分均 partial。缺结构化结果的反例保留原件且无 capture。API、Worker、捕获与评分子进程、PG19、Redis、MySQL、RustFS 为真实本地实现，模型为受控 loopback。临时 PG 停机清理，复读 DB10 为空、DB12 摘要与 §1214 一致，保留中继重置日志。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/D §10–13、§17.2 | §1219 | test_code_review_quality_capture_cli、execution_contract、质量门 | 2红→30绿，四场独立 CLI 通过 | 真实端点协议仍失败，独立质量评分、逐模式 E3 与部署门未关闭 | 本节同提交，见 git log |
