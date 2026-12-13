@@ -1869,6 +1869,12 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
             assert snapshot.graph_state["pending_turn"]["native_pause"]["schema_version"] == 2
             assert snapshot.graph_state["pending_turn"]["native_pause"]["boundary"] == "waiting_approval"
             assert snapshot.graph_state["pending_turn"]["pending_approval_ids"] == [h.proposals["B"].approval.id]
+            detail = await client.get(f"/sessions/{h.session_id}")
+            assert detail.status_code == 200
+            paused_detail = detail.json()
+            assert paused_detail["status"] == "paused" and paused_detail["is_resumable"] is True
+            assert [item["id"] for item in paused_detail["pending_approvals"]] == [h.proposals["B"].approval.id]
+            assert paused_detail["pending_approvals"][0]["metadata"]["framework_binding_id"] == h.binding.binding_id
             assert h.stages.get(h.initial_task_id, h.session_id).schema_version >= 42
             assert "paused_runtime_result_asset" in h.stages.get(h.initial_task_id, h.session_id).source_manifest
             from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
@@ -1878,6 +1884,10 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
                 h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:sibling-pause-cold:v2"
             resumed = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "sibling-pause-resume"})
             assert resumed.status_code == 202, resumed.text
+            queued = resumed.json()["session"]
+            assert queued["status"] == "paused" and queued["is_resumable"] is False
+            assert [item["id"] for item in queued["pending_approvals"]] == [h.proposals["B"].approval.id]
+            assert queued["pending_approvals"][0]["metadata"]["framework_binding_id"] == h.binding.binding_id
             if cold_worker:
                 from tests.framework_worker_diagnostics import native_pause_resume_worker_process
 
@@ -1926,6 +1936,10 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
                     waiting = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
                 assert waiting.session.status.value == "waiting_approval"
                 await h.tasks.finish(successor, status="completed", result_status="waiting_approval")
+            detail = await client.get(f"/sessions/{h.session_id}")
+            assert detail.status_code == 200
+            assert detail.json()["status"] == "waiting_approval"
+            assert [item["id"] for item in detail.json()["pending_approvals"]] == [h.proposals["B"].approval.id]
             after = await h.store.get_latest_snapshot(h.session_id)
             assert after.graph_state["framework_messages"] == snapshot.graph_state["framework_messages"]
             assert "native_pause" not in after.graph_state["model_response_summary"]

@@ -9,6 +9,7 @@ import { formatServerTime } from "../../utils/datetime";
 const sessionStore = useSessionStore();
 
 const props = defineProps<{ approval: ToolApprovalRequest }>();
+const paused = computed(() => sessionStore.isApprovalPaused(props.approval));
 
 /** ui_recording 审批特化卡（P0-10）：项目 / 入口 URL / 三源缺口 / 驱动。 */
 const isUiRecordingApproval = computed(
@@ -272,7 +273,8 @@ async function handleDecision(approvalId: string, decision: "approved" | "denied
           </span>
         </div>
 
-        <p class="approval-sidecard-hint">
+        <p v-if="paused" class="approval-sidecard-hint">{{ t("approvalPanel.paused_hint") }}</p>
+        <p v-else class="approval-sidecard-hint">
           {{ isUiRecordingApproval ? t("approvalPanel.hint_recording") : approvalHint(approval) }}
         </p>
 
@@ -282,7 +284,7 @@ async function handleDecision(approvalId: string, decision: "approved" | "denied
         <button
           class="secondary-btn"
           type="button"
-          :disabled="sessionStore.isResolvingApproval(approval.id)"
+          :disabled="paused || sessionStore.isResolvingApproval(approval.id)"
           @click="handleDecision(approval.id, 'denied')"
         >
           {{ t("approvalPanel.deny") }}
@@ -290,7 +292,7 @@ async function handleDecision(approvalId: string, decision: "approved" | "denied
         <button
           class="primary-btn"
           type="button"
-          :disabled="sessionStore.isResolvingApproval(approval.id)"
+          :disabled="paused || sessionStore.isResolvingApproval(approval.id)"
           @click="handleDecision(approval.id, 'approved')"
         >
           <i

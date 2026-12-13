@@ -606,6 +606,10 @@ export const useSessionStore = defineStore("session", {
     pendingApprovals(state): ToolApprovalRequest[] {
       return state.session?.pending_approvals ?? [];
     },
+    isApprovalPaused(state) {
+      return (approval?: ToolApprovalRequest) =>
+        state.session?.status === "paused" && Boolean(approval?.metadata?.framework_binding_id);
+    },
     isResolvingApproval() {
       return (approvalId: string) => _approvalManager.isResolving(approvalId);
     },
@@ -728,9 +732,9 @@ export const useSessionStore = defineStore("session", {
     },
     watcherPhase(): SessionWatcherPhase {
       if (!this.session) return "idle";
+      if (this.session.status === "paused") return "paused";
       if (this.pendingApprovals.length > 0) return "waiting_approval";
       if (this.session.is_interrupted || this.session.status === "interrupted") return "interrupted";
-      if (this.session.status === "paused") return "paused";
       if (this.workerFailureGuard?.blocked || this.session.status === "failed") return "failed";
       if (
         this.isAssistantStreaming ||
@@ -1231,6 +1235,7 @@ export const useSessionStore = defineStore("session", {
       const sessionId = this.session.id;
       const refreshGeneration = this.refreshGeneration;
       const approval = this.session.pending_approvals.find((item) => item.id === approvalId);
+      if (this.isApprovalPaused(approval)) return;
       _approvalManager.markResolving(approvalId);
       this.error = "";
       try {

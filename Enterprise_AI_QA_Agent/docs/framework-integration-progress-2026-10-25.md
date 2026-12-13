@@ -42309,3 +42309,15 @@ Agent_Server 设置 RUN_OFFLINE_RELEASE_INSTALL 与 RUN_LIVE_EXECUTION_CLI_TESTS
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1–14.2、§17.2 | §1207 | test_framework_worker_retirement、test-quality-gates | 5红→5绿，实服组合6通过 | 同机自有工作负载和明确指定兼容进程，不证明自动路由、跨机或生产排空。真实供应商和逐模式出口仍开放 | 本节同提交，见 git log |
+
+## 1208. v4 C §11、H10、§16 工作台保留暂停中的同批审批并暂停裁决（2026-12-13）
+
+§1207 提交 `3a1c16bba`。承接 §1007 的 A 执行、B 未决样本。SessionService 仍返回 B，framework_approval_submission.assert_active_approval 在 paused 时拒绝决定。工作台却先看 pending_approvals，显示待审批且允许发出两种决定。按现有 Session.status 和 ToolGovernanceService 写入的 framework_binding_id，Store 和卡片共享暂停判断，保留原 B，明确继续不代替审批。未修改服务端准入、API、原生消息或正式运行路由。按本地《Agent轨迹与协议鲁棒性》核对中间状态和权限。
+
+agent_web，Node 22.22.1、npm 10.9.4。原 `npm run typecheck` 通过，`npm run test -- --maxWorkers=1 --reporter=default --reporter=junit --outputFile.junit=<证据目录>/f1208-test.xml` 85 文件 646 通过／180.40s。相同参数指定 src/components/chat/ApprovalPanel.progress.test.ts、src/stores/sessionFrameworkApproval.test.ts，f1208-red **3 failed、27 passed／6.06s**，实际显示待审批，批准、拒绝分别调用一次。修复后加 sessionApprovalLifecycle、sessionReceiptDedup 与 tests/i18nKeys，f1208-green **43 passed／8.75s**。最终 `npm run build -- --outDir <证据目录>/f1208-dist` 含 vue-tsc 通过，Vite 10.12s，外部新目录不清空，未覆盖原 dist。最终同参数全量 f1208-full **85 文件 649 passed、0 skipped／186.28s**，JUnit SHA256 8ef9b70fa4185c1cb9babc144a1e64365883f476e7e9ddadb851aec0d9d39bbc。证据目录为本机 C 盘 test-evidence/enterprise-ai-qa-agent-20261213。
+
+Agent_Server，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_approval_pause_lifecycle.py::test_public_pause_keeps_sibling_approval_pending_after_inflight_tool -v -rs --tb=short --basetemp=C:/qa-1208-binding --junitxml=.codex-logs/f1208-binding.xml`。先核对 GET、202、继续完成 GET，f1208-sibling **4 passed／84.65s**。补对真实响应内原 binding_id 后 f1208-binding **4 passed、0 skipped、0 deselected／89.80s**，JUnit SHA256 3ee6388320f6bd69f9bb6b5d1861de5108c5e4dbd2e50f079e73bf0f71c64b84。固定官方图、进程内 ASGI、真实隔离 PG19/Redis、同进程及独立 Worker 各批准与拒绝，模型和工具为测试实现。两次专属目录停机清理，DB12 原 stream 摘要不变。compileall、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、H10、§16 | §1208 | session、ApprovalDecisionCard、两种基础语言、上述三份测试及 test-quality-gates | 3红，前端649、后端4通过 | 独立验证客户端与后端，未跑浏览器贯通，继续回执并发、断线和全模式发布门仍开放 | 本节同提交，见 git log |

@@ -921,6 +921,7 @@ export default {
   // Approval Panel
   "approvalPanel.title": "Approval Required",
   "approvalPanel.pending": "Pending",
+  "approvalPanel.paused_hint": "Review this request after the session resumes. Resuming will neither approve nor deny it.",
   "approvalPanel.progress_title": "Approval progress",
   "approvalPanel.progress_decision_submitted": "Decision submitted, awaiting processing",
   "approvalPanel.progress_executing": "Tool running",

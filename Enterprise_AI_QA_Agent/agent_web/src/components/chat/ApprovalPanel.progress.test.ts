@@ -7,6 +7,7 @@ import { registerLocale, setLocale } from "../../services/i18n";
 import { useSessionStore } from "../../stores/session";
 import type { SessionDetail } from "../../types";
 import ApprovalPanel from "./ApprovalPanel.vue";
+import RuntimeStatusPanel from "./RuntimeStatusPanel.vue";
 import ConversationWorkbenchPlugin from "../../features/workbench/plugins/ConversationWorkbenchPlugin.vue";
 
 describe("per-item approval panel", () => {
@@ -29,6 +30,40 @@ describe("per-item approval panel", () => {
     expect(wrapper.text()).toContain("reviewer");
     expect(wrapper.text()).toContain("audit");
     wrapper.unmount();
+  });
+
+  it("keeps the sibling visible but read-only through pause and resume admission", async () => {
+    const store = useSessionStore();
+    store.session = { id: "session-1", status: "paused", is_resumable: true, pending_approvals: [{
+      id: "B", tool_key: "inspect", tool_name: "Inspect B", status: "pending",
+      created_at: "2026-10-26T00:00:00Z", metadata: { framework_binding_id: "binding-1" },
+    }] } as unknown as SessionDetail;
+    const resolve = vi.spyOn(store, "resolveApproval").mockResolvedValue();
+    const resume = vi.spyOn(store, "resumeCurrentSession").mockResolvedValue();
+    const panel = mount(ApprovalPanel);
+    const runtime = mount(RuntimeStatusPanel);
+    expect(runtime.get(".runtime-status-square-label").text()).toBe("已暂停");
+    expect(panel.text()).toContain("Inspect B");
+    expect(panel.text()).toContain("会话恢复后再审批");
+    for (const button of panel.findAll("button")) {
+      expect(button.element.disabled).toBe(true);
+      await button.trigger("click");
+    }
+    await runtime.get(".runtime-action-btn").trigger("click");
+    expect(resume).toHaveBeenCalledOnce();
+    store.session.is_resumable = false;
+    await flushPromises();
+    expect(runtime.find(".runtime-action-btn").exists()).toBe(false);
+    expect(panel.findAll("button:disabled")).toHaveLength(2);
+    expect(resolve).not.toHaveBeenCalled();
+    store.session.status = "waiting_approval";
+    await flushPromises();
+    expect(store.watcherPhase).toBe("waiting_approval");
+    expect(panel.findAll("button:enabled")).toHaveLength(2);
+    await panel.get("button.primary-btn").trigger("click");
+    expect(resolve).toHaveBeenCalledExactlyOnceWith("B", "approved", expect.any(String));
+    panel.unmount();
+    runtime.unmount();
   });
 
   it("allows choosing B before A and keeps recording details scoped to A", async () => {

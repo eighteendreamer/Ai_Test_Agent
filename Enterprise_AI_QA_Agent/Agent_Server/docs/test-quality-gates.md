@@ -146,6 +146,11 @@ A 只执行一次，B 仍待定；暂停期间不能裁决 B；继续只读审�
 同进程分支明确禁止图 ainvoke/astream，并验证批次摘要漂移拒绝；fresh spawn Worker 分支要求模型调用为零、资源释放。
 之后分别批准／拒绝 B 才完成，继续前后原生 framework_messages 严格相等，原 ToolJob 不变。
 
+§1208 补充客户端契约。对同一 B，暂停后 GET 与继续 202 回执均返回 paused、原审批 ID 和原 framework_binding_id，
+is_resumable 从 true 变为 false。工作台持续展示未决项，暂停状态优先，批准与拒绝在卡片和提交入口均不可用。
+继续任务完成后 GET 返回 waiting_approval 和原 B，用户才可另行决定。前端组件与 Store 用例分别验证显示和请求，
+后端四场验证真实序列化结果，二者没有合并为一次浏览器端到端演练。
+
 新 pause v2 保留官方 fan-out task_path 的 str/int/bool 分量，不字符串化，也不伪造 pause interrupt。
 stage39 与冻结 eligibility 是旧 Worker 领取前的格式边界；旧模型节点 pause v1／stage37/38 继续可读。
 该组不覆盖新型审批检查点暂停在应用投影前/后强杀的全部恢复窗口，不能外推现有模型节点 pause 强杀矩阵结果。

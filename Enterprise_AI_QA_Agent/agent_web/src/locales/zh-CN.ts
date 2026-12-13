@@ -740,6 +740,7 @@ export default {
   // Approval Panel
   "approvalPanel.title": "权限审批",
   "approvalPanel.pending": "待处理",
+  "approvalPanel.paused_hint": "会话恢复后再审批。继续执行不会自动批准或拒绝此操作。",
   "approvalPanel.progress_title": "审批进度",
   "approvalPanel.progress_decision_submitted": "决定已提交，等待处理",
   "approvalPanel.progress_executing": "工具执行中",

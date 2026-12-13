@@ -25,6 +25,20 @@ describe("durable framework approval progress", () => {
     vi.useRealTimers(); vi.restoreAllMocks();
   });
 
+  it.each(["approved", "denied"] as const)("does not submit %s for a paused native sibling", async (decision) => {
+    const store = useSessionStore();
+    const paused = detail();
+    paused.status = "paused";
+    paused.pending_approvals = paused.pending_approvals.filter(item => item.id === "B");
+    paused.pending_approvals[0].metadata.framework_binding_id = "binding-1";
+    store.applySession(paused);
+    const submit = vi.spyOn(api, "resolveApproval").mockRejectedValue(new Error("unexpected decision"));
+    await store.resolveApproval("B", decision);
+    expect(submit).not.toHaveBeenCalled();
+    expect(store.pendingApprovals.map(item => item.id)).toEqual(["B"]);
+    expect(store.isResolvingApproval("B")).toBe(false);
+  });
+
   it.each(["approved", "denied"] as const)("shows an accepted %s decision without claiming execution", async (decision) => {
     const store = useSessionStore();
     store.applySession(detail());
