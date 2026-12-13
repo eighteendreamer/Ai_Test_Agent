@@ -42377,3 +42377,13 @@ agent_web，`npm.cmd run test -- src/composables/useSSEStream.test.ts src/stores
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、H10、§16 | §1213 | useSSEStream、同名测试、sessionEventRefresh.test、test-quality-gates | 4红→98绿、前端全量660绿、构建通过 | FakeEventSource 证明迟到顺序，实际浏览器断线续读另验；后端 §13.4 第一组重跑中 | 本节同提交，见 git log |
+
+## 1214. v4 P0 §8.3、A2-2、H01/H05/H07/H11/H12、§13.4 第一组与 Delta 整组复验（2026-12-13）
+
+§1213 提交 `be5ea522a`。被测后端为 §1212 的 `c7b3e1a85`，期间前端提交和独立工作台测试草稿均不在本组执行路径。§52 的部分投影为续接基线。§53 原 5 条 messages 中间两条反序由 §54 修正 PostgreSQL Delta 祖先写入回放顺序，按原 task_path 恢复。没有忽略或重排比较输入。§1210 的第 72 项另因缺参失败的无名回调被拒绝，修复见 §1212。
+
+Agent_Server，沿 §1210 现有 bigdata-major 内本轮专属 PG19 和 Redis DB12，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_terminal_gap.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_native_interrupts.py tests/test_framework_checkpoint_fencing.py -x -v -rs --tb=short --basetemp=C:/qa-1213-matrix1 --junitxml=.codex-logs/f1213-matrix1.xml`。**229 passed、0 skipped、0 deselected／1068.65s**。Delta 7、原生终态 32、终态空窗 52、适配器 110、原生中断 14、检查点 fence 14。含缺参 failed 的两窗口四传输、Windows 文件和目录链接。JUnit SHA256 df07a2dabb13889a3b373c52d63dff29e0b050832220aa615f5f7263c6cafc8c。保留强杀时中继 ConnectionResetError，pytest 与封装进程退出 0。临时 PG 已停机清理，DB12 唯一键 DUMP SHA256 仍为 775f261afd635a130746526a50f1522d6f8bec308404851cfd12bcc2339c5b4f。仅复验，无后端行为变更。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、A2-2、H01/H05/H07/H11/H12、§13.4 | §1214 | §1212 后端与第一组 5 模块加 Delta | 229 通过，含真实 PG/Redis、独立进程及官方 SDK 对本机受控服务 | 第二组审批/投影、官方 Saver、逐模式真实依赖、E4 单独验证 | 本节同提交，见 git log |
