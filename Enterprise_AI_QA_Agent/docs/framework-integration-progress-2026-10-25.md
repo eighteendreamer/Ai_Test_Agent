@@ -42677,3 +42677,17 @@ Agent_Server 下 `& $py -X utf8 -m pytest tests/test_framework_route_rollback.py
 | D/E §12–13、§17 | §1061、§1078、§1196、§1230–1232、§1235 | 真实协议诊断、评测、跨引擎、混合流式 | 再核 §1078 私有验证清单 SHA256 1111ce6a7b0e11ef519aee4b541635975ddad4a694f5c2050afdc9e8a626716c，仍为已消耗的四次诊断 | 供应商上限与报量、双例结构化结果、独立评审及各模式 E3 尚未齐备 | 74c3affa4、f8abecd17、9c0ccc40b、8f91d247f |
 
 以上证据不授权任何生产模式。§1062 的开发库旧队列仅为历史观察，未据此重置、重跑或连接共享数据库。
+
+## 1239. v4 E §12.2 默认协作、B/C §5–7、§11、A3、H07/H09/H10 跨回合实服（2026-12-13）
+
+§1238 提交 `79e798fd9`。核对 §52–54，拒绝审批样本为原生五条消息中两项工具顺序相反，Delta 按任务散列而非 task_path 读取。§54 已修复，最近 §1237 原独立强杀与严格比较通过，本节未重跑该组。§1078 的追加四次协议诊断已用尽，保留报量失败。当前工作树父仓既有删除与 v3 草稿不在本次范围。
+
+test_code_review_stream_cli 原入口固定 code_review 和 read_file，不能证明默认协作。参考 AgentRegistry.coordinator、ToolRuntimeService._run_session_history 与原流式测试，保留生产提交、官方图、真实独立 Worker、SSE 与重投，默认协作仅传当前会话计数请求，未传只读项目。仿质量采集的自有随机桶及 Redis 派生键清理，含中断残留。已核对受限外部注入入口仍自管资源。没有改变应用代码或默认开关。
+
+Agent_Server 使用 Agent Python，RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_RUSTFS_TESTS 打开，QA_ISOLATED_RUNTIME_REDIS_URL 指向本机空闲 DB10。复用 bigdata-major 专属临时 PG19、随机 MySQL 表、RustFS 自有桶和本机合成 Chat。执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> -v -rs --tb=short --basetemp=C:/qa-1239-<标签> --junitxml=.codex-logs/f1239-<标签>.xml`。选择 tests/test_default_collaboration_cli.py 的 queued_followup，red **1 failed／57.33s**，原入口 unexpected keyword argument 'mode_key'，未启动目标工具。target **1 passed／197.91s**。补 wire、原生模式和共用清理断言后，full 选择 `tests/test_default_collaboration_cli.py tests/test_code_review_stream_cli.py tests/test_code_review_runtime_scope_contract.py tests/test_code_review_quality_execution_contract.py tests/test_framework_manifest_trial.py`，**34 passed／865.27s**，各轮 0 skip、0 deselect。JUnit SHA256 依次 2b1350a96d04e2a7b6a7e1571ea3705f46a175951dfe89d03620b7b3cbf73770、b6d56bf3a2d294d612788a2550d8193b9d41b2afa88df3919d330b9a5362d6d9、2be6b242d13e30cc70e32b90980afb9f53b7abb42d5bcccca013ff0ac6e1c8b9。
+
+复读两场 default 的 postgres-finally、stream-cleanup 与 followup 证据。各一会话、两个不同绑定、两个不同 call_id 的 completed Job，scope=current_session、计数各 1，免审批。每场 4 次本地请求，重投两条后没有新增，当前输入 1 次、PEL 和死信均 0。排队快照 4→8 条原生消息，中断 1→5 条，旧请求 socket EOF 且后缀未放行，账本 completed/unknown，按预留量计入。两份 followup 原件 SHA256 4d78bc9f9497add9c2bd1c4fe4dde47162bad0504e6ef25c38a49c17f1c4f22a、89aaa41ba8439827cd7e2ae6150757f82fb9a25f64c77f1cdaced93b6cc58dc4。另四场代码审查完成、中断以及两类续问均通过。六场各清理 4 键，自有对象 16、13、8、5、16、13。DB10 复核 0 键 0 其他连接，DB12 单原流摘要与 §1214 相同。保留中继断连及 PG 已在事务内警告，独立进程 stderr 无 traceback。专属 PG 已停机清理，共享 main 未动。两测试 compileall 和限定 diff --check 通过，未运行独立 lint/类型检查。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.2、B/C、A3、H07/H09/H10 | §1237–1239 | default_collaboration_cli、code_review_stream_cli、质量门 | 1 红→1 过→34 过，E1/E2 和真实对象存储 | 默认协作审批、受限委派、各模式 E3、D 供应商与独立评审、F 生产存量和窗口待验收 | 本节同提交，见 git log |

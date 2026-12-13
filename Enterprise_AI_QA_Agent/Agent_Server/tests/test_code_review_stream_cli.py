@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ from src.core.config import FrameworkMessageSubmissionPolicy
 from src.infrastructure.model_config_store import MySQLModelConfigStore
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_task_queue import RedisTaskQueue
+from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.postgres_runtime_owner import runtime_owner_table
 from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
@@ -25,6 +27,7 @@ from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.settings import ModelConfigUpdateRequest
 from tests import test_framework_chat_models as providers
+from tests.test_code_review_quality_capture_cli import remove_quality_redis_state
 from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, free_port, isolated_runtime, wait_api
 from tests.test_framework_release_binding import current_source_release
 
@@ -36,40 +39,93 @@ FOLLOWUP = "FOLLOWUP_CURRENT_INPUT: read the same fixed source in the new Turn."
 FOLLOWUP_ANSWER = "后续审查 src/example.py:1：VALUE 仍为 7。"
 
 
+@asynccontextmanager
+async def owned_stream_runtime(directory):
+    """Keep cleanup local to this trial, including a cancelled SDK request."""
+    stream = "qa:test:" + uuid4().hex + ":stream:v2"
+    bucket = "stream-" + uuid4().hex[:20]
+    observation = {}
+    async with isolated_runtime(directory) as resources:
+        settings, processes, _, objects, _ = resources
+        settings.orchestration.agent_task_v2_stream = stream
+        configure_live_rustfs(settings)
+        settings.storage.rustfs_bucket = bucket
+        storage = objects._rustfs_client()
+        with pytest.raises(storage.exceptions.ClientError) as missing:
+            storage.head_bucket(Bucket=bucket)
+        assert missing.value.response["ResponseMetadata"]["HTTPStatusCode"] == 404
+        storage.create_bucket(Bucket=bucket)
+        try:
+            # This fixture owns the complete random bucket, including partial writes.
+            yield (*resources[:4], [])
+        finally:
+            await processes.close()
+            keys = [entry["Key"] for page in storage.get_paginator("list_objects_v2").paginate(Bucket=bucket)
+                for entry in page.get("Contents", [])]
+            for key in keys:
+                await objects.delete_object_uri(f"rustfs://{bucket}/{key}")
+            assert storage.list_objects_v2(Bucket=bucket)["KeyCount"] == 0
+            storage.delete_bucket(Bucket=bucket)
+            facts = await capture_database_backup_inventory(settings)
+            async with Redis.from_url(settings.database.redis_url) as redis:
+                removed = await remove_quality_redis_state(redis, settings, stream, facts.session_ids)
+            observation.update(removed_keys=len(removed), removed_objects=len(keys),
+                sessions=len(facts.session_ids), bindings=len(facts.runtime_bindings))
+            (directory / "stream-cleanup.json").write_text(json.dumps(observation, indent=2), encoding="utf-8")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("control", ["complete", "interrupt", "queued_followup", "interrupting_followup"])
 async def test_code_review_provider_prefix_is_persisted_and_replayed_before_completion(
     tmp_path, current_source_release, monkeypatch, control,
-    *, runtime_factory=isolated_runtime, object_bucket=None, worker_stream=None, stream_observer_url=None,
+    *, runtime_factory=owned_stream_runtime, object_bucket=None, worker_stream=None, stream_observer_url=None,
+    mode_key="code_review",
 ):
     source = tmp_path / "project" / "src" / "example.py"
     source.parent.mkdir(parents=True)
     source.write_text("VALUE = 7\n", encoding="utf-8")
     source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    assert mode_key in {"code_review", "default"}
+    review = mode_key == "code_review"
+    agent = "code-review-agent" if review else "coordinator"
+    context = ({"project_source": {"source_type": "local", "root_path": str(source.parents[1])}}
+        if review else {"requested_tool_keys": ["session-history"]})
+    initial = "Read the fixed source and explain it." if review else "Count only this current session using session-history."
+    followup = FOLLOWUP if review else "FOLLOWUP_CURRENT_INPUT: count only this session again using session-history."
+    first, last, answer = ((FIRST, LAST, FOLLOWUP_ANSWER) if review else
+        ("已读取当前会话🙂", "，共一个会话。", "再次读取后仍为一个会话。"))
+    tool_name = "read_file" if review else "session-history"
+    arguments = {"file_path": "/src/example.py"} if review else {"action": "count_sessions", "scope": "current_session"}
+    expected_tool_text = "VALUE = 7" if review else "Counted the current session."
     sent, release, disconnected = Event(), Event(), Event()
     timing = {}
     original = providers._reply
 
     def reply(transport):
+        if not review:
+            offered = {item["function"]["name"] for item in requests[-1]["body"]["tools"]}
+            assert tool_name in offered and "read_file" not in offered
         response = original(transport)
         response["id"] = f"chatcmpl_stream_{len(requests)}"
         if len(requests) in {1, 3}:
             response["choices"][0].update(finish_reason="tool_calls", message={"role": "assistant", "content": "",
                 "tool_calls": [{"id": "read-source" if len(requests) == 1 else "read-followup-source", "type": "function", "function": {
-                    "name": "read_file", "arguments": json.dumps({"file_path": "/src/example.py"})}}]})
+                    "name": tool_name, "arguments": json.dumps(arguments)}}]})
         else:
             assert len(requests) in {2, 4}
             tool_rows = [row for row in requests[-1]["body"]["messages"] if row["role"] == "tool"]
             if len(requests) == 2:
                 assert len(tool_rows) == 1
             tool, = [row for row in tool_rows if row["tool_call_id"] == ("read-source" if len(requests) == 2 else "read-followup-source")]
-            assert "VALUE = 7" in tool["content"]
-            response["choices"][0]["message"]["content"] = FIRST + LAST if len(requests) == 2 else FOLLOWUP_ANSWER
+            assert expected_tool_text in tool["content"]
+            response["choices"][0]["message"]["content"] = first + last if len(requests) == 2 else answer
         if len(requests) >= 3:
             messages = requests[-1]["body"]["messages"]
-            assert len([row for row in messages if row["role"] == "user" and row["content"] == FOLLOWUP]) == 1
+            assert len([row for row in messages if row["role"] == "user" and row["content"] == followup]) == 1
+            if control == "queued_followup":
+                assert sum(row["role"] == "assistant" and row.get("content") == first + last for row in messages) == 1
             if control == "interrupting_followup":
-                assert not any(row["role"] == "assistant" and row.get("content") == FIRST + LAST for row in messages)
+                assert not any(row["role"] == "assistant" and row.get("content") == first + last for row in messages)
         return response
 
     def frames(events):
@@ -77,8 +133,8 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
             return events
         event, = events
         return [{**event, "usage": None, "choices": [{"index": 0, "finish_reason": None,
-            "delta": {"role": "assistant", "content": FIRST}}]},
-            {**event, "choices": [{"index": 0, "finish_reason": "stop", "delta": {"content": LAST}}]}]
+            "delta": {"role": "assistant", "content": first}}]},
+            {**event, "choices": [{"index": 0, "finish_reason": "stop", "delta": {"content": last}}]}]
 
     def write_body(handler, raw):
         if len(requests) != 2:
@@ -109,18 +165,20 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                 reference_path.write_text(reference.model_dump_json(), encoding="utf-8")
                 settings.deep_agents.enabled = True
                 settings.deep_agents.checkpoint_enabled = True
-                settings.deep_agents.read_only_filesystem_enabled = True
+                settings.deep_agents.read_only_filesystem_enabled = review
                 settings.deep_agents.governed_tools_enabled = True
-                settings.deep_agents.pilot_mode_keys = ["code_review"]
+                settings.deep_agents.pilot_mode_keys = [mode_key]
                 settings.deep_agents.release_store = release_store
                 settings.deep_agents.release_reference = reference_path
                 settings.deep_agents.message_submission_policy = FrameworkMessageSubmissionPolicy(
                     checkpoint_namespace="review-stream:v2", max_calls=4, max_tokens=1_000_000, deadline_seconds=300)
-                settings.orchestration.agent_task_v2_stream = worker_stream or "qa:test:" + uuid4().hex + ":stream:v2"
+                if worker_stream is not None:
+                    settings.orchestration.agent_task_v2_stream = worker_stream
                 settings.orchestration.agent_task_v2_consumer_group = "review-stream-" + uuid4().hex[:16]
                 settings.orchestration.session_sse_poll_seconds = .05
                 configure_live_rustfs(settings)
-                settings.storage.rustfs_bucket = object_bucket or "stream-" + uuid4().hex[:20]
+                if object_bucket is not None:
+                    settings.storage.rustfs_bucket = object_bucket
                 models = MySQLModelConfigStore(settings)
                 models.initialize()
                 model = models.upsert(ModelConfigUpdateRequest(model_name="review-stream-local", provider="openai",
@@ -162,14 +220,14 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                             assert await processes.wait(runner, timeout=300) == 0
                             finished = await get("/sessions/" + session["id"])
                             assert finished["status"] == "completed" and finished["metadata"]["control"]["last_turn_id"] == future["turn_id"]
-                            users = [row for row in finished["messages"] if row["role"] == "user" and row["content"] == FOLLOWUP]
+                            users = [row for row in finished["messages"] if row["role"] == "user" and row["content"] == followup]
                             assert len(users) == 1 and users[0]["metadata"]["turn_id"] == future["turn_id"]
-                            answers = [row for row in finished["messages"] if row["role"] == "assistant" and row["content"] == FOLLOWUP_ANSWER]
+                            answers = [row for row in finished["messages"] if row["role"] == "assistant" and row["content"] == answer]
                             assert len(answers) == 1 and answers[0]["metadata"]["turn_id"] == future["turn_id"]
                             snapshots = await get(f"/sessions/{session['id']}/snapshots?include_graph_state=true&limit=1")
                             snapshot, = snapshots
                             assert snapshot["graph_state"]["turn_id"] == future["turn_id"]
-                            native_users = [row for row in snapshot["graph_state"]["framework_messages"] if row["type"] == "human" and row["data"]["content"] == FOLLOWUP]
+                            native_users = [row for row in snapshot["graph_state"]["framework_messages"] if row["type"] == "human" and row["data"]["content"] == followup]
                             assert len(native_users) == 1
                             events = await get(f"/sessions/{session['id']}/events/history?limit=500")
                             completed = [row for row in events if row["type"] == "turn.completed" and row["turn_id"] == future["turn_id"]]
@@ -186,6 +244,8 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                                     (queue.stream, original_task["id"], future["id"]))
                                 deliveries = [row["payload"] for row in cur.fetchall()]
                             assert len(requests) == 4 and len(future_ledger) == 2
+                            assert snapshot["graph_state"]["mode_key"] == mode_key
+                            assert snapshot["graph_state"]["selected_agent_key"] == agent
                             assert all(row["phase"] == "completed" for row in future_ledger)
                             assert len(deliveries) == 2
                             verified = {}
@@ -232,6 +292,8 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                             assert hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
                             (tmp_path / "review-followup-evidence.json").write_text(json.dumps({"control": control,
                                 "scope": "production concurrent admission and independent CLI; local synthetic provider and fixed project",
+                                "mode_key": mode_key, "agent": agent, "tool_name": tool_name,
+                                "original_turn": original_task["turn_id"], "future_turn": future["turn_id"],
                                 "original_task_id": original_task["id"], "future_task_id": future["id"],
                                 "original_binding": original_task["runtime_binding"]["binding_id"], "future_binding": future["runtime_binding"]["binding_id"],
                                 "original_phases": [row["phase"] for row in original_ledger], "future_ledger": future_ledger,
@@ -243,13 +305,13 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                                 "events": events, "source_sha256": source_hash}, ensure_ascii=False, indent=2), encoding="utf-8")
 
                         project = await post("/projects", {"project_key": "stream-" + uuid4().hex, "name": "Stream fixture"}, 201)
-                        session = await post("/sessions", {"mode_key": "code_review", "project_id": project["id"]}, 200)
+                        session = await post("/sessions", {"mode_key": mode_key, "project_id": project["id"]}, 200)
                         accepted = await post(f"/sessions/{session['id']}/messages", {
-                            "content": "Read the fixed source and explain it.", "mode_key": "code_review",
-                            "agent_key": "code-review-agent", "model_key": model.key,
-                            "context": {"project_source": {"source_type": "local", "root_path": str(source.parents[1])}},
+                            "content": initial, "mode_key": mode_key,
+                            "agent_key": agent, "model_key": model.key, "context": context,
                             "metadata": {"client_message_id": "stream-review"}}, 202)
                         task = accepted["task"]
+                        assert session["mode_key"] == mode_key and task["runtime_binding"]["runtime_kind"] == "deepagents"
                         await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
                         child = processes.start("review-stream-worker", "-m", "src.cli.run_agent_v2_worker", "--once",
                             "--worker-id", "review-stream-worker", "--release-store", str(release_store),
@@ -267,7 +329,7 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                                                 first_delta = event
                                                 break
                             timing["client_prefix"] = monotonic()
-                            assert first_delta is not None and first_delta["payload"]["delta"] == FIRST
+                            assert first_delta is not None and first_delta["payload"]["delta"] == first
                             assert sent.is_set() and not release.is_set() and child.poll() is None
                             persisted = await get(f"/sessions/{session['id']}/events/history?limit=500")
                             assert first_delta == next(row for row in persisted if row["id"] == first_delta["id"])
@@ -281,9 +343,9 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                                 timing["followup_started"] = monotonic()
                                 async with asyncio.timeout(30):
                                     receipt = await post(f"/sessions/{session['id']}/messages", {
-                                        "content": FOLLOWUP, "mode_key": "code_review", "agent_key": "code-review-agent", "model_key": model.key,
+                                        "content": followup, "mode_key": mode_key, "agent_key": agent, "model_key": model.key,
                                         "submit_mode": "queued", "interrupt_if_busy": control == "interrupting_followup",
-                                        "context": {"project_source": {"source_type": "local", "root_path": str(source.parents[1])}},
+                                        "context": context,
                                         "metadata": {"client_message_id": "review-followup"}}, 202)
                                 timing["followup_admitted"] = monotonic()
                                 future = receipt["task"]
@@ -310,7 +372,7 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                                 assert detail["status"] == "interrupted" and not detail["is_resumable"]
                                 assert [row for row in events if row["type"] == "assistant.stream.delta"] == [first_delta]
                                 assert not any(row["type"] == "turn.completed" for row in events)
-                                assert not any(row["role"] == "assistant" and LAST in row["content"] for row in detail["messages"])
+                                assert not any(row["role"] == "assistant" and last in row["content"] for row in detail["messages"])
                                 with postgres_connect(settings) as conn, conn.cursor() as cur:
                                     cur.execute(f"SELECT status,attempt_no,interrupt_requested FROM {settings.database.postgres_agent_task_table} WHERE id=%s",
                                         (task["id"],))
@@ -385,10 +447,10 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                         completed = await get("/sessions/" + session["id"])
                         assert completed["status"] == "completed", completed
                         assistant, = [row for row in completed["messages"] if row["role"] == "assistant"]
-                        assert assistant["content"] == FIRST + LAST
+                        assert assistant["content"] == first + last
                         events = await get(f"/sessions/{session['id']}/events/history?limit=500")
                         deltas = [row for row in events if row["type"] == "assistant.stream.delta"]
-                        assert "".join(row["payload"]["delta"] for row in deltas) == FIRST + LAST
+                        assert "".join(row["payload"]["delta"] for row in deltas) == first + last
                         assert len([row for row in events if row["type"] == "assistant.stream.started"]) == 1
                         assert {(row["payload"]["turn_id"], row["payload"]["message_id"]) for row in deltas} == {
                             (task["turn_id"], assistant["id"])}
