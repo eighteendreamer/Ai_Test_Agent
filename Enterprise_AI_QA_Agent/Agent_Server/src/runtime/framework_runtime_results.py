@@ -316,6 +316,8 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
     recovery admission, even when the producer is still a live owner.
     """
     from src.application.deep_agents.native_pause import require_native_pause_original
+    from src.application.deep_agents.framework_transcript import deserialize_messages
+    from src.runtime.framework_tool_materials import read_ordinary_slot_materials, read_prepared_approval_materials
     from src.application.runtime.tool_messages import waiting_tool_record
     from src.application.runtime.turn_projection import project_runtime_snapshot
     from src.application.testing.verification_service import VerificationService
@@ -421,11 +423,12 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
         pause, result.state["framework_messages"])
     native_by_id = {item.interrupt_id: item for item in pending_native}
     journal = FrameworkApprovalJournal(settings)
-    records = {item.get("job_id"): item for item in result.state.get("tool_results", [])}
-    _require(len(records) == len(jobs) and set(records) == {job.id for job in jobs},
+    rows = result.state.get("tool_results", [])
+    records = {item.get("job_id"): item for item in rows}
+    _require(len(rows) == len(records) == len(jobs) and set(records) == {job.id for job in jobs},
         "Paused result has missing or foreign original tool records")
     approvals = {item["id"]: item for item in result.approvals}
-    matched_pending, original_messages = set(), {}
+    matched_pending, settled_approvals, ordinary_jobs = set(), [], []
     for job in jobs:
         record = ToolExecutionRecord.model_validate(records[job.id])
         if job.status.value == "waiting_approval":
@@ -444,22 +447,22 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
                 and waiting_tool_record(approval, job).model_dump(mode="json") == record.model_dump(mode="json"),
                 "Paused original pending approval identity or waiting projection changed")
             matched_pending.add(link.interrupt_id)
+        elif record.approval_id is not None:
+            settled_approvals.append(records[job.id])
         else:
-            candidates = [value["task_id"] for value in stage.source_manifest.get("approval_graph_inputs", {}).values()
-                if value["approval_id"] == record.approval_id]
-            _require(bool(candidates), "Paused settled tool has no original applied preparation")
-            for candidate in candidates:
-                material = continuation.read_applied_tool_projection_in_transaction(cur, binding, candidate)
-                _require(material.record.model_dump(mode="json") == record.model_dump(mode="json"),
-                    "Paused settled tool differs from its original applied projection")
-                _require(material.message.id not in original_messages
-                    or original_messages[material.message.id] == material.message.model_dump(mode="json"),
-                    "Paused original tool display materials conflict")
-                original_messages[material.message.id] = material.message.model_dump(mode="json")
+            ordinary_jobs.append(job)
     _require(matched_pending == set(native_by_id), "Paused native approval batch differs from original business waiting state")
-    _require(len(result.tool_messages) == len(original_messages)
+    materials = list(read_prepared_approval_materials(cur, binding,
+        stage.source_manifest.get("approval_graph_inputs", {}), settled_approvals, continuation=continuation).values())
+    if ordinary_jobs:
+        slots = {index: ToolExecutionRecord.model_validate(row) for index, row in enumerate(rows, start=1)
+            if row.get("approval_id") is None}
+        materials.extend(read_ordinary_slot_materials(cur, settings, preparation.graph_input_asset, binding,
+            deserialize_messages(result.state["framework_messages"]), ordinary_jobs, slots, result.state["event_log"]))
+    original_messages = {item.message.id: item.message.model_dump(mode="json") for item in materials}
+    _require(len(result.tool_messages) == len(original_messages) == len(materials)
         and {item.id: item.model_dump(mode="json") for item in result.tool_messages} == original_messages,
-        "Paused result tool messages differ from their original applied materials")
+        "Paused result tool messages differ from their original materials")
     for item in result.state["event_log"]:
         event = ExecutionEvent(session_id=binding.session_id, **item)
         cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE id=%s", (event.id,))

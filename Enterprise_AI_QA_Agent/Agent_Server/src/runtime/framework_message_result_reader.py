@@ -210,6 +210,13 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
             jobs=ToolJobService(PostgresToolJobStore(settings)))
         applied = tuple(read_prepared_approval_materials(cur, binding, manifest.get("approval_graph_inputs", {}),
             records, continuation=continuation).values())
+    if task["operation"] == "manual_resume" and len(records) < len(initial["tool_results"]):
+        from src.runtime.framework_tool_materials import read_prepared_ordinary_materials
+
+        # The original ordinary slots, like applied approvals, predate this
+        # invocation. Verify them before matching them to its terminal messages.
+        applied += tuple(read_prepared_ordinary_materials(cur, settings, source, original,
+            checkpoint_id=read.completion.native_terminal.checkpoint_id if read else None))
     from src.application.models.framework_model_budget_projection import model_call_records_sha256
 
     # A source-only pending read must preserve unsent/unsettled facts. The

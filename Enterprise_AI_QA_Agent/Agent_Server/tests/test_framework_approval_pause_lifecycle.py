@@ -1830,6 +1830,30 @@ def _published_attachment(session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}, "ordinary_before_approval": True,
+        "transcript_lifecycle": True},
+], indirect=True)
+@pytest.mark.parametrize("boundary", ["waiting_approval", "before_model", "kill_before_asset"])
+async def test_pause_keeps_prior_ordinary_original_through_resume(
+    prepared_approval_runtime, monkeypatch, caplog, boundary,
+):
+    h = prepared_approval_runtime
+    job_id, = h.ordinary_jobs
+    original = await h.jobs.get_job(job_id)
+    published = _published_attachment(await h.store.get_session(h.session_id))
+    assert published.metadata["ordinal"] == 1 and original.artifact_count == 1
+    if boundary == "waiting_approval":
+        await _pause_with_sibling(h, monkeypatch, "denied", False, False)
+    else:
+        await _pause_before_model(h, "kill_before_asset" if boundary == "kill_before_asset" else False,
+            False, monkeypatch, caplog)
+    assert h.ordinary_jobs == [job_id] and await h.jobs.get_job(job_id) == original
+    assert _published_attachment(await h.store.get_session(h.session_id)) == published
+    assert await h.redis.get(f"{h.prefix}:ordinary-repeat") is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 @pytest.mark.parametrize("cold_worker,with_attachment", [
     pytest.param(False, False, id="False"), pytest.param(True, False, id="True"),
@@ -1842,7 +1866,10 @@ def _published_attachment(session):
 async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
     prepared_approval_runtime, monkeypatch, decision, cold_worker, with_attachment,
 ):
-    h = prepared_approval_runtime
+    await _pause_with_sibling(prepared_approval_runtime, monkeypatch, decision, cold_worker, with_attachment)
+
+
+async def _pause_with_sibling(h, monkeypatch, decision, cold_worker, with_attachment):
     h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
     h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
     app = FastAPI()
@@ -2015,7 +2042,10 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
 async def test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph(
     prepared_approval_runtime, cold_worker, with_attachment, monkeypatch, caplog,
 ):
-    h = prepared_approval_runtime
+    await _pause_before_model(prepared_approval_runtime, cold_worker, with_attachment, monkeypatch, caplog)
+
+
+async def _pause_before_model(h, cold_worker, with_attachment, monkeypatch, caplog):
     caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
     h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
     h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
@@ -2184,7 +2214,8 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                     else "after_asset" if cold_worker == "kill_after_asset"
                     else "before_resume" if kill_worker else "none")
                 process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-                    args=(h.settings, h.prefix, h.binding, pause_at, None, h.worker_tool_key))
+                    args=(h.settings, h.prefix, h.binding, pause_at, None, h.worker_tool_key),
+                    kwargs={"ordinary_before_approval": hasattr(h, "ordinary_jobs")})
                 process.start()
                 if kill_worker:
                     reached = await wait_gate(h.redis, f"{h.prefix}:control:entered", 30, process=process)

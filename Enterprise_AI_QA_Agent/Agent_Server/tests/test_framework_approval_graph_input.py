@@ -280,10 +280,10 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
     runtime_context = {"requested_tool_keys": [tool_key],
         **(selected.get("runtime_context", {}) if isinstance(selected, dict) else {})}
     if ordinary:
+        from tests.test_framework_approval_runtime import register_ordinary_inspection
+
         h.ordinary_jobs = []
-        descriptor = h.registry.get("inspect_value").model_copy(update={
-            "key": "inspect_readonly", "permission_level": "safe"})
-        h.registry.register_dynamic(descriptor, "inspect_readonly")
+        register_ordinary_inspection(h.registry)
         runtime_context["requested_tool_keys"].append("inspect_readonly")
 
         async def read_once(arguments, context):

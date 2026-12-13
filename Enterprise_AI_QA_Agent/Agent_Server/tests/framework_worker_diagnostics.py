@@ -33,6 +33,7 @@ def framework_worker_process(
     model_transport=None,
     model_url=None,
     worker_id=None,
+    ordinary_before_approval=False,
 ):
     """Spawn through a light module, then import the real v2 Worker fixtures."""
     with framework_worker_diagnostics() as started:
@@ -55,6 +56,7 @@ def framework_worker_process(
             model_transport=model_transport,
             model_url=model_url,
             worker_id=worker_id,
+            ordinary_before_approval=ordinary_before_approval,
         )
 
 

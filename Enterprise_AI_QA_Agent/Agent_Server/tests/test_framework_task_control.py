@@ -51,6 +51,7 @@ def _run_framework_worker(
     model_transport=None,
     model_url=None,
     worker_id=None,
+    ordinary_before_approval=False,
 ):
     request_pause_inflight = pause_at.startswith("pause_")
     if request_pause_inflight:
@@ -110,6 +111,16 @@ def _run_framework_worker(
             h.runtime._model_runtime_service = model_runtime
             h.runtime._deep_agent_bound_runtime_adapter._model_resolver = model_runtime.resolve_langchain_chat_model
         sessions._runtime_service = h.runtime
+        if ordinary_before_approval:
+            from tests.test_framework_approval_runtime import register_ordinary_inspection
+
+            register_ordinary_inspection(h.registry)
+
+            async def forbidden_repeat(arguments, context):
+                await redis.incr(f"{prefix}:ordinary-repeat")
+                raise AssertionError("Cold Worker must not repeat the prior ordinary tool")
+
+            h.runtime._tool_runtime_service._handlers["inspect_readonly"] = forbidden_repeat
         if recovery_mode in {"settled-model-continue", "settled-summary-continue"}:
             from src.application.artifacts.artifact_storage_service import ArtifactStorageService
             from src.application.models.framework_model_evidence import FrameworkModelEvidence

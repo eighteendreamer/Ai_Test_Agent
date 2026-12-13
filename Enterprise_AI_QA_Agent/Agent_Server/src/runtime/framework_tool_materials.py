@@ -186,10 +186,16 @@ def read_prepared_ordinary_materials(cur, settings, source, asset, *, checkpoint
         (job_ids, binding.session_id, binding.turn_id))
     jobs = [_job_from_row(row) for row in cur.fetchall()]
     _require(len(jobs) == len(job_ids), "Prepared ordinary tool has no matching original job")
+    return read_ordinary_slot_materials(cur, settings, asset, binding, snapshot.values.get("messages", []),
+        jobs, slots, initial["event_log"])
+
+
+def read_ordinary_slot_materials(cur, settings, asset, binding, messages, jobs, slots, event_log):
+    """Use the caller's verified native snapshot and locked business jobs."""
     # Download links alone do not authenticate the inline bytes behind them.
     outputs, _, _ = read_projected_job_outputs(cur, settings, jobs, include_artifact_digest=True)
-    return read_unapproved_tool_materials(asset, binding, snapshot.values.get("messages", []), jobs,
-        event_log=initial["event_log"], projected_outputs=outputs, ordinary_slots=slots)
+    return read_unapproved_tool_materials(asset, binding, messages, jobs,
+        event_log=event_log, projected_outputs=outputs, ordinary_slots=slots)
 
 
 def read_prepared_approval_materials(cur, binding, preparations, records, *, continuation, pending_approval_id=None):
@@ -254,12 +260,12 @@ def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_l
                                   applied_materials=(), ordinary_slots=None):
     # Application ordinals are completion order, not native task-path order.
     by_job, materials = {job.id: job for job in jobs}, {}
-    # The caller must authenticate these through the approval journal's
-    # original applied-material reader. Native artifacts alone are not proof.
+    # The caller authenticates prior records through the original approval
+    # receipts or ordinary slots. Native artifacts alone are not proof.
     applied = {item.record.call_id: item for item in applied_materials}
     by_source = {(item.source.source_message_id, item.source.tool_call_id): item for item in applied_materials}
     _require(len(applied) == len(by_source) == len(applied_materials),
-        "Message result has conflicting original applied approval identities")
+        "Message result has conflicting original applied tool identities")
     frozen_history = deserialize_messages(original.framework_messages)
     source = None
     for message in messages:
@@ -271,7 +277,7 @@ def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_l
                 material.require_native_message(message, binding=binding, source=material.source)
                 _require(isinstance(material, FrameworkRuntimeToolProjection)
                     and material.record.job_id in by_job,
-                    "Message result has missing or unsupported applied approval material")
+                    "Message result has missing or unsupported applied tool material")
                 _require(material.record.call_id not in materials or materials[material.record.call_id] == material,
                     "Message result has conflicting original tool materials")
                 materials[material.record.call_id] = material

@@ -31,6 +31,12 @@ from tests.test_framework_tool_bridge import Model, state_for
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
 
+def register_ordinary_inspection(registry):
+    descriptor = registry.get("inspect_value").model_copy(update={
+        "key": "inspect_readonly", "permission_level": "safe"})
+    registry.register_dynamic(descriptor, "inspect_readonly")
+
+
 def build_runtime(h, *, responses=None, model_call_policy=None, structured_output_enabled=False, new_turns_enabled=True):
     tools = ToolRuntimeService(tool_job_service=h.jobs)
 
