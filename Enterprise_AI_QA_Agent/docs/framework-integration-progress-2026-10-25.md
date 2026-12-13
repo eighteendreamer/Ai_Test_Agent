@@ -42397,3 +42397,13 @@ Agent_Server，沿 §1210 现有 bigdata-major 内本轮专属 PG19 和 Redis DB
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、H10、§16 | §1215 | test_framework_operator_browser、test-quality-gates | 断线负对照1红1绿→连续与重连2绿 | Vite、Chromium、API 与本机真存储，同进程 Dispatcher，模型/工具替身；非跨主机或供应商证据 | 本节同提交，见 git log |
+
+## 1216. v4 §13.4 第二组、P0／A1／A2／A3、H02–H07 回归（2026-12-13）
+
+§1215 提交 `7b182fa7d`。沿 §1214 隔离配置，在 Agent_Server 运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_model_policy.py tests/test_framework_approval_recovery.py tests/test_framework_application_projection.py tests/test_framework_partial_projection_recovery.py -x -v -rs --tb=short --basetemp=C:/qa-1216-matrix2 --junitxml=.codex-logs/f1216-matrix2.xml`。模型策略 56、审批恢复 31、应用投影 52、部分投影恢复 34，**173 passed、0 skipped、0 deselected／645.74s**，JUnit SHA256 fded589a7a0d401a96ea1e79273a5bee61387d150d3a4f13ccb161accabbe141。包括 approved-after_native、denied-after_applied 分别在不二次强杀、对账提交前后强杀的全部六场，及 after_commit、before_post_commit_effect、after_turn_memory_row 三个应用窗口。原消息比较不变，未发现 §53 反序复发。第二次失租、重复投递、分项漂移与 ACK 权限按原测试核对。PG/Redis 实服、独立 Worker、受控模型和本机 HTTP，不代表整套 Memory 外部依赖。
+
+保留强杀中继日志，pytest 与隔离入口均退出 0。专属 PG 停机清理，DB12 仅原 stream，摘要与 §1214 一致。既有模块直接复验，无生产代码修改。§1214 和本节共 402 项，不能据此推断 §13.3 所有模式通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、A1/A2/A3、§13.4 | §1216 | model_policy、approval_recovery、application_projection、partial_projection_recovery | 173 通过 | H08–H10/H12 消费方复验，D 供应商质量、逐模式 E3、F 部署及存量 | 本节同提交，见 git log |
