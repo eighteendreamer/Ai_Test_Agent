@@ -42520,3 +42520,17 @@ P0 回看 §52–54。原五条消息中两条反序是 PostgreSQL Delta 按任�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0、C/D/E §6.2、§12.2、H01/H09 | §1078、§1226 | Chat 两入口、流观察与报告、四测试文件 | 8 红转绿、原件双路径重放、扩大 200、P0 45 通过 | 结构化流计量、配置质量实测与独立裁决、各模式 E3/F E4 仍待验 | 本节同提交，见 git log |
+
+## 1227. v4 D/E §6.2、§11、§12.2、§13 H01/H09 结构化审查的第二次流式请求（2026-12-13）
+
+§1226 提交 `954bd4212`。§1219 configured loopback 的两份 wire-request 均有 stream=true，第二份原始 SDK 对象 SHA256 c21bfaf0c01e95f09aafa0c4ef1fd4a889c20d5ec19bc3752fedab6c1fbf55e1 却无 observations。先按 manifest 核对全部 8 个对象的大小与 SHA，再用原 SDK 消息和原 SSE 帧核对同一工具调用，复现 graph_stream_performance 返回 None。参考固定 langchain/agents/factory.py 中 ToolStrategy 同时返回 output 和 ToolMessage 的处理，以及本项目 framework_model_call_policy.model_usage 按 AIMessage 取数的规则，改为只在模型回复唯一时计量。未改 SDK、ToolStrategy、消息、结算及投影。
+
+私有重放脚本 f1226_replay_recorded.py、f1227_replay_structured.py 保留于 Agent_Server/.codex-logs。该目录之外的原件见 §1078、§1219。在 Agent_Server 用 `Get-Content -Raw -Encoding utf8 .codex-logs/f1227_replay_structured.py | & $py -X utf8 -`，旧实现 AssertionError，修复后原生输出 3、TTFT 空，保留未确认 EOF、无耗时、无文本限制。重放仅使用模拟观察上下文，不补造历史时钟。前一脚本同样复核四次 loopback 重放成功，未触发供应商请求。
+
+沿用 §1226 full 隔离参数，目标 `tests/test_framework_stream_performance.py::test_structured_stream_keeps_one_measurement_with_its_local_tool_receipt tests/test_model_stream_performance.py::test_stream_measurement_requires_one_model_message_even_with_tool_receipts`，f1227-red **6 failed、1 passed／21.90s**。五个实际图场景均 KeyError observations，纯 ToolMessage 误读 usage_metadata 抛 AttributeError，多条 AIMessage 负例通过。修复后原组 f1227-target **7 passed／24.49s**，JUnit SHA256 0373172b6600f2ff31137cf50c6b24269ab8acb347015d44d4f47d04302e3dce。实际图含四传输及 Chat 重复计数，均保留原工具身份，读回不重发、不重复计量。
+
+扩大 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_stream_performance.py tests/test_model_stream_performance.py tests/test_framework_structured_result.py tests/test_model_stream_metrics.py tests/test_ai_stream_metrics.py tests/test_native_stream_performance_facts.py tests/test_code_review_quality_capture.py -v -rs --tb=short --basetemp=C:/qa-1227-full --junitxml=.codex-logs/f1227-full.xml` **181 passed、0 skipped、0 deselected／256.66s**，JUnit SHA256 effaa56537e55e5a22033103a4d1f26d882b23accc8d2ddbafefd1e5adb4b3c9。图计量使用真实 RustFS，结构化契约和质量捕获另含对象替身、受控模型。三次独立 PG 均已停机清理，DB12 原流摘要未变。三个 Python 文件 compileall、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E §11、§12.2、H01/H09 | §1219、§1226–1227 | framework_stream_observation、图/单元计量 | 原件复现、6 红 1 过 → 7 过、扩大 181 过 | 配置质量验收的重复报量、真实模型质量与独立裁决待验 | 本节同提交，见 git log |

@@ -36,8 +36,12 @@ def graph_stream_performance(observation, intent, messages):
     belong beside the response, not inside native message/checkpoint values.
     Other protocols use pinned SDK readers on the already captured wire bytes.
     """
-    if (observation is None or not observation.request_attempt_count or not observation.graph_stream_observed
-            or len(messages) != 1):
+    if observation is None or not observation.request_attempt_count or not observation.graph_stream_observed:
+        return None
+    # ToolStrategy also returns local ToolMessage receipts. As in model_usage,
+    # only the provider's AIMessage carries the result of this physical stream.
+    replies = [message for message in messages if isinstance(message, AIMessage)]
+    if len(replies) != 1:
         return None
     if intent.transport != "openai_chat_completions":
         facts = native_stream_facts(observation, intent.transport)
@@ -47,7 +51,7 @@ def graph_stream_performance(observation, intent, messages):
         result["limitations"] = list(dict.fromkeys(result["limitations"] + facts["limitations"]))
         result.update(native_response_sha256=facts["response_sha256"], output_usage_source="captured_native_stream")
         return result
-    message = messages[0]
+    message, = replies
     metadata = message.response_metadata
     return observation.stream_performance.snapshot(transport=intent.transport,
         usage=message.usage_metadata, terminal_received=bool(metadata.get("finish_reason")),

@@ -2110,3 +2110,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1224 旧回归和运行修订任务的原 seed 不可改写。新任务在结果行保存通过关联和去重的 verification_ids，模型输入不传此辅助字段。历史缺少关联 ID 的验证明细不能从自身重建关联，只传原结果身份、状态及公开摘要并记录缺失。实测领取、失租、第二次领取和终态拒绝，不把旧任务的数据库原文当作已脱敏归档。
 
 §1226 Chat 流式计量须分别保存 SDK 用量和本次请求原生末帧的输出计数。终止 choice 和后续空 choices 使用相同的完整三项计数时，标注 repeated_terminal_usage，禁止纳入已确认 Token 吞吐。保留截断、EOF 等独立限制。覆盖普通 SDK、LangChain、官方图、监控、性能报告和原始对象读回，不能改写消息或根预算，不能通过重发获取更好结果。
+
+§1227 正式图流式计量按一次请求内唯一的 AIMessage 判断。ToolStrategy 附带的本地 ToolMessage 不贡献首字、Token 或新的模型调用。四传输均验证原结构化结果、工具配对、原消息、账本与监控，Chat 额外覆盖重复 usage。没有 AIMessage 或存在多个候选时不生成单条流指标，不改变原生终态比较。

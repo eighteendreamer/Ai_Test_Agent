@@ -138,6 +138,20 @@ def test_repeated_chat_counters_require_a_matching_terminal_and_reset_per_attemp
     assert "repeated_terminal_usage" not in limitations()
 
 
+@pytest.mark.parametrize("count", [0, 2])
+def test_stream_measurement_requires_one_model_message_even_with_tool_receipts(count):
+    from types import SimpleNamespace
+    from langchain_core.messages import AIMessage, ToolMessage
+    from src.application.model_clients.http_observation import ProviderCallObservation
+    from src.application.models.framework_stream_observation import graph_stream_performance
+
+    observed = ProviderCallObservation("fixture", "openai_chat_completions", _attempt_sequence=1,
+        graph_stream_observed=True)
+    messages = [AIMessage(content="fixture") for _ in range(count)]
+    messages.append(ToolMessage(content="local receipt", tool_call_id="receipt"))
+    assert graph_stream_performance(observed, SimpleNamespace(transport=observed.transport), messages) is None
+
+
 def test_graph_fake_model_without_physical_request_does_not_get_performance_evidence():
     from types import SimpleNamespace
     from langchain_core.messages import AIMessage

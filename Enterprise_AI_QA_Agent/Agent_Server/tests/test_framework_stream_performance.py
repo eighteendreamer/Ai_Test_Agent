@@ -121,6 +121,58 @@ async def test_graph_protocol_keeps_stream_performance_with_original_evidence_on
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport,duplicate", [(name, False) for name in TRANSPORTS]
+    + [("openai_chat_completions", True)])
+async def test_structured_stream_keeps_one_measurement_with_its_local_tool_receipt(harness, transport, duplicate):
+    from tests.test_framework_structured_result import guidance, structured_tool_reply
+
+    # §1219: the second physical stream returned one AIMessage and the
+    # ToolStrategy receipt. Neither the receipt nor its content is model text.
+    labels = {"source": "native_graph", "transport": transport}
+    outcome = "unconfirmed" if duplicate else "measured"
+    before = stream_metric(OBSERVATIONS, **labels, outcome=outcome)
+    tokens = stream_metric(TOKENS, **labels)
+    def events(values):
+        return repeated_terminal_usage(values, reason="tool_calls") if duplicate else values
+
+    with _provider(transport, first_reply=structured_tool_reply(transport, guidance()),
+            stream_events=events) as (url, sends):
+        async with governed(harness, _config(transport, url, capabilities=ModelCapabilities(streaming=True))) as h:
+            if endpoint := os.getenv("QA_LIVE_RUSTFS_ENDPOINT"):
+                h.settings.storage.rustfs_endpoint = endpoint
+            objects = ArtifactStorageService(h.settings)
+            h.policy._evidence = evidence = FrameworkModelEvidence(objects=objects, writes=h.calls)
+            deltas = []
+            async def receive(value): deltas.append(value)
+            try:
+                result = await execute(h, replace(h.request, structured_output_version=1, on_model_chunk=receive))
+                assert result.metadata["structured_result"] == guidance() and not deltas
+                snapshot = await h.calls.snapshot(h.binding)
+                call, = snapshot.calls
+                assert call.usage.output_tokens == (338 if duplicate else 3)
+                selected, = [row for row in call.response_observations if row.observation_id == call.settled_response_id]
+                saved = await evidence.read_response(h.binding, call.intent, selected.response)
+                ai, receipt = saved["data"]["messages"]
+                assert (ai["type"], receipt["type"]) == ("ai", "tool")
+                assert receipt["data"]["tool_call_id"] == ai["data"]["tool_calls"][0]["id"]
+                assert "stream_performance_v1" not in json.dumps(saved["data"])
+                observed = saved["observations"]["stream_performance_v1"]
+                assert observed["request_attempt_count"] == 1 and observed["text_delta_count"] == 0
+                assert observed["ttft_ms"] is None and "text_unobserved" in observed["limitations"]
+                assert observed["output_tokens"] == (169 if duplicate else 3)
+                assert ("repeated_terminal_usage" in observed["limitations"]) == duplicate
+                assert (observed["output_tokens_per_second"] is None) == duplicate
+                assert await evidence.read_response(h.binding, call.intent, selected.response) == saved
+                assert await h.calls.snapshot(h.binding) == snapshot and len(sends) == 1
+                assert stream_metric(OBSERVATIONS, **labels, outcome=outcome) == before + 1
+                assert stream_metric(TOKENS, **labels) == tokens + (0 if duplicate else 3)
+            finally:
+                for upload in await h.calls.evidence_uploads(h.binding):
+                    await objects.delete_object_uri(upload.target.storage_uri)
+                await objects.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("streaming", [True, False])
 async def test_graph_summary_and_main_use_distinct_original_observations(harness, monkeypatch, tmp_path, transport, streaming):
