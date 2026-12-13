@@ -1772,6 +1772,43 @@ async def test_da_e3_runtime_maps_todos_to_existing_plan_event():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode,context,enabled", [
+    ("default", {}, False),
+    ("default", {"project_source": {"source_type": "ssh", "root_path": "/remote"}}, False),
+    ("default", {"project_source": {"source_type": "local", "root_path": "  "}}, False),
+    ("default", {"project_source": {"source_type": "local", "root_path": "explicit"}}, True),
+    ("code_review", {}, True),  # The adapter must still reject a missing review root.
+])
+async def test_project_capabilities_follow_the_current_default_turn_scope(mode, context, enabled):
+    captured = []
+
+    async def capture(asset):
+        captured.append(asset)
+
+    class Adapter:
+        async def execute(self, request):
+            assert request.read_only_filesystem_enabled is enabled
+            assert request.cognitive_subagents_enabled is enabled
+            assert callable(request.on_subagent_event) is enabled
+            return DeepAgentRuntimeResult(output_text="ok")
+
+    runtime = RuntimeService(graph=None, model_runtime_service=_ModelRuntimeStub(),
+        tool_runtime_service=object(), tool_registry=ToolRegistry(), runtime_control=RuntimeControlRegistry(),
+        deep_agent_runtime_adapter=Adapter(), deep_agent_enabled=True, deep_agent_pilot_mode_keys=[mode],
+        deep_agent_read_only_filesystem_enabled=True, deep_agent_cognitive_subagents_enabled=True)
+    session = _runtime_session("scope")
+    session.mode_key = mode
+    request = _runtime_request(session.id, "scope-turn").model_copy(update={"mode_key": mode, "context": context})
+    result = await runtime.execute_turn(session, request, on_graph_input=capture)
+    assert result.output_text == "ok"
+    started, = [event for event in result.events if event.type == "runtime.turn_started"]
+    assert started.payload["pilot_stage"] == ("DA-E3" if enabled else "DA-E1")
+    original, = captured
+    assert original["feature_flags"]["read_only_filesystem"] is enabled
+    assert original["feature_flags"]["cognitive_subagents"] is enabled
+
+
+@pytest.mark.asyncio
 async def test_deep_agent_runtime_emits_frozen_graph_input_asset_before_adapter_call():
     captured = []
 

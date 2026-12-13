@@ -42733,3 +42733,18 @@ Agent_Server 下各轮 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C §11、H04/H10/H11 | §1240–1242 | framework_message_stages、framework_tool_materials、framework_approval_continuation、Session/Runtime、暂停生命周期与质量门 | 3 红→3 绿，扩展 208 过 | 非审批工具原文、默认协作委派、各模式 E3、D 真实供应商、F 跨机与生产窗口 | 本节同提交，见 git log |
+
+## 1243. v4 E §12.2 默认协作受限委派、B §4、C §6.3／§11、H09（2026-12-13）
+
+§1242 提交 be045f3b8。§1239 和 §1240 没有开启委派。新用例以同一配置启动独立 main 和一次性 v2 Worker，使用固定本地源码、合成 Chat 与原四存储。red 的普通对话没有本地目录，虽有 project_id，全局只读设置仍被直接带入构图，Worker 报 DA-E2 read-only filesystem requires an explicit local project_root，模型请求 0，Session interrupted。本地项目对照正常读文件并完成四次调用，测试却在清理后读未导出的 postgres_agent_task_table 而 KeyError。改在退出前按 session_id 查询原 PG，核对恰好一任务及其终态。
+
+参考 runtime_adapter._project_root_from_context 与 _configure_harness 对本地目录、只读文件及具名 code-review-researcher 的既有要求。RuntimeService 将适配器已有上下文选择提为 _adapter_context，仅在新 default 回合按该上下文选定文件与委派能力，保留业务工具治理和独立规划设置。开始事件、原图输入、子代理回调与冻结配置使用同一选择。没有用当前设置覆盖旧绑定、修改代码审查缺目录行为、放宽文件路径约束或开启生产模式。
+
+Agent_Server，Agent Python，`& $py -X utf8 -m pytest tests/test_deep_agent_runtime_adapter.py::test_project_capabilities_follow_the_current_default_turn_scope -q -rs --tb=short --junitxml=.codex-logs/f1243-<标签>.xml`。unit-red **5 failed／7.90s**，测试错把 SessionRecord 当 Pydantic。更正后 scope-red **3 failed、2 passed／8.21s**，缺目录、远程、空路径均误开，显式本地与代码审查对照通过。scope-target **5 passed／6.56s**。同 §1242 环境，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> -v -rs --tb=short --basetemp=C:/qa-1243-<标签> --junitxml=.codex-logs/f1243-<标签>.xml`。各轮 0 skip、0 deselect。
+
+- red 选择 `tests/test_default_collaboration_cli.py::test_default_delegation_uses_only_the_current_project_scope`，**2 failed／175.90s**，JUnit SHA256 71eecb62caa26b286326974d9938bea4148317c717a3af597d4c4025ebaad3d6。原失败及夹具错误如上。
+- wide 选择 `tests/test_default_collaboration_cli.py::test_default_delegation_uses_only_the_current_project_scope tests/test_framework_harness_settings.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_cognitive_limits.py tests/test_agent_v2_worker_contract.py::test_bound_runtime_cannot_execute_without_a_captured_owner tests/test_default_collaboration_cli.py::test_default_mixed_approvals_keep_original_order_after_worker_restart`，**173 passed／456.60s**，JUnit SHA256 0b85a90a5fa0f22a9e8965093a21a4476ef6d7af58353b30b67b61588806c8cc。普通回合一次本机请求 10 合成 Token，仍见 session-history，不见文件和 task。明确本地项目时 root→具名子代理→读取 example.py→子代理返回→root 完成，四次请求 40 合成 Token，子代理两次同一 branch，仅四种只读工具。两场分别核验最终流式正文、单任务、无审批与 ToolJob，持久原生消息 2、4 条。双审批重启重投同组通过。三份 postgres-finally.json SHA256 依次为 69cd810ee162f4ceefbab88360c24011ceecf5d1e8c9e323fe6f487b86baafd6、1933e95fe19ac285a510398abd94e344004f2a8141440c4e45f19da7ab8bf743、989017142d28f3206b1c74f0209e616f66cfe7220eb9ff6f69e3820d983932dc。10 份进程 stderr 无 traceback，8 次连接重置中继日志保留。三场各清理 4 键，自有对象 4、16、9。两轮独立 PG19 已停机清理，DB10 空且无其他连接，DB12 原流摘要不变。未拉镜像、改共享 main、调用真实供应商。三文件 compileall 及限定 diff --check 通过，独立 Python lint/类型检查未执行。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.2、B/C、H09 | §1239–1243 | runtime_service、default_collaboration_cli、deep_agent_runtime_adapter 测试、质量门 | 真实入口两场、两类批准恢复设置、认知限制、双审批共 173 过 | 普通工具与审批混合、真实模型质量与独立评审、逐模式 E3、跨机部署与存量待验收 | 本节同提交，见 git log |

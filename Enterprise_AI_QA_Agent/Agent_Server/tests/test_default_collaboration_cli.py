@@ -81,6 +81,135 @@ async def test_default_mixed_approvals_keep_original_order_after_worker_restart(
     assert evidence["sessions"] == evidence["bindings"] == 1
 
 
+def configure_default_worker(settings, directory, release, url, *, delegation):
+    case = "delegation" if delegation else "approval"
+    store, reference = release
+    path = directory / f"{case}-release.json"
+    path.write_text(reference.model_dump_json(), encoding="utf-8")
+    config = settings.deep_agents
+    config.enabled = config.checkpoint_enabled = config.governed_tools_enabled = True
+    config.new_turns_enabled = True
+    config.read_only_filesystem_enabled = config.cognitive_subagents_enabled = delegation
+    config.pilot_mode_keys = ["default"]
+    config.release_store, config.release_reference = store, path
+    config.message_submission_policy = FrameworkMessageSubmissionPolicy(
+        checkpoint_namespace=f"default-{case}:v2", max_calls=4 if delegation else 2,
+        max_tokens=1_000_000, deadline_seconds=300)
+    models = MySQLModelConfigStore(settings)
+    models.initialize()
+    model = models.upsert(ModelConfigUpdateRequest(model_name="default-local", provider="openai",
+        transport="openai_chat_completions", base_url=url, api_key=uuid4().hex, is_active=True, use_provider_defaults=False,
+        capability_overrides=ModelCapabilitiesOverride(streaming=True), max_output_tokens=2048))
+    settings.orchestration.agent_task_v2_consumer_group = case + "-" + uuid4().hex[:16]
+    queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
+        group=settings.orchestration.agent_task_v2_consumer_group, socket_timeout_seconds=1)
+    return model, queue, store, path
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scoped", [False, True], ids=["conversation", "local-project"])
+async def test_default_delegation_uses_only_the_current_project_scope(tmp_path, current_source_release, scoped):
+    transport = "openai_chat_completions"
+    source = tmp_path / "project" / "example.py"
+    source.parent.mkdir()
+    source.write_text("VALUE = 71\n", encoding="utf-8")
+    researcher = "code-review-researcher"
+    child_result = "example.py contains VALUE = 71"
+    answer = "The fixed value is 71." if scoped else "Ordinary conversation."
+
+    def respond(body):
+        index = len(requests)
+        if scoped and index == 1:
+            reply = providers._tool_reply(transport, tool_calls=[("delegate", "task", {
+                "description": "Read /example.py and report VALUE.", "subagent_type": researcher})])
+        elif scoped and index == 2:
+            reply = providers._tool_reply(transport, tool_calls=[("read", "read_file", {"file_path": "/example.py"})])
+        else:
+            reply = providers._reply(transport)
+            reply["choices"][0]["message"]["content"] = child_result if index == 3 else answer
+        reply["id"] = f"chatcmpl_default_scope_{index}"
+        return reply
+
+    with providers._provider(transport, response_factory=respond) as (url, requests):
+        async with owned_stream_runtime(tmp_path) as (settings, processes, _, _, _):
+            model, queue, store, path = configure_default_worker(
+                settings, tmp_path, current_source_release, url, delegation=True)
+            await queue.connect()
+            try:
+                processes.env = child_environment(settings)
+                port = free_port()
+                api = processes.start("default-api", "-m", "uvicorn", "src.main:app",
+                    "--host", "127.0.0.1", "--port", str(port))
+                async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}/api/v1", timeout=60) as client:
+                    await wait_api(client, api)
+                    project = await client.post("/projects", json={"project_key": "delegate-" + uuid4().hex,
+                        "name": "Current scope fixture"})
+                    assert project.status_code == 201
+                    created = await client.post("/sessions", json={"mode_key": "default", "project_id": project.json()["id"]})
+                    assert created.status_code == 200
+                    base = "/sessions/" + created.json()["id"]
+                    context = {"requested_tool_keys": ["session-history"]}
+                    if scoped:
+                        context["project_source"] = {"source_type": "local", "root_path": str(source.parent)}
+                    response = await client.post(base + "/messages", json={"mode_key": "default",
+                        "agent_key": "coordinator", "model_key": model.key, "context": context,
+                        "content": "Delegate a check of example.py." if scoped else "Please greet me.",
+                        "metadata": {"client_message_id": "default-scope"}})
+                    assert response.status_code == 202
+                    task = response.json()["task"]
+                    binding = RuntimeBinding.model_validate(task["runtime_binding"])
+                    assert binding.runtime_kind == "deepagents"
+                    assert await PostgresTaskOutbox(settings).relay_once(queue, limit=10) == 1
+                    worker = processes.start("default-scope", "-m", "src.cli.run_agent_v2_worker", "--once",
+                        "--worker-id", "default-scope", "--release-store", str(store), "--release-reference", str(path))
+                    assert await processes.wait(worker, timeout=300) == 0
+                    assert not await queue.pending()
+                    detail = (await client.get(base)).json()
+                    events = (await client.get(base + "/events/history?limit=500")).json()
+                    assert detail["status"] == "completed", (detail["status"], len(requests), [e["type"] for e in events])
+                    assert [m["content"] for m in detail["messages"] if m["role"] == "assistant"] == [answer]
+                    assert (await client.get(base + "/tool-jobs")).json() == []
+                    ledger = await PostgresFrameworkModelCalls(settings).snapshot(binding)
+                    assert len(requests) == ledger.reserved_calls == (4 if scoped else 1)
+                    assert ledger.actual_tokens == 10 * len(requests)
+                    assert all(call.phase == "completed" for call in ledger.calls)
+                    children = [call.intent for call in ledger.calls if call.intent.purpose == "subagent"]
+                    lifecycle = [e for e in events if e["type"].startswith("graph.subagent_")]
+                    tools = [{t["function"]["name"] for t in req["body"].get("tools", [])} for req in requests]
+                    assert "session-history" in tools[0]
+                    readonly = {"read_file", "ls", "glob", "grep"}
+                    if scoped:
+                        assert readonly | {"task"} <= tools[0]
+                        assert tools[1] == tools[2] == readonly
+                        assert len(children) == 2 and len({c.branch_id for c in children}) == 1
+                        assert all(c.parent_branch_id == "root" for c in children)
+                        assert [e["type"] for e in lifecycle] == ["graph.subagent_started", "graph.subagent_completed"]
+                        assert all(e["payload"]["subagent_name"] == researcher and not e["payload"]["persistent_worker"]
+                            and e["payload"]["turn_id"] == task["turn_id"] for e in lifecycle)
+                        for req, call_id, result in ((requests[2], "read", "VALUE = 71"), (requests[3], "delegate", child_result)):
+                            tool, = [row for row in req["body"]["messages"] if row["role"] == "tool"]
+                            assert tool["tool_call_id"] == call_id and result in tool["content"]
+                    else:
+                        assert not tools[0] & (readonly | {"task"})
+                        assert not children and not lifecycle
+                    assert "".join(e["payload"]["delta"] for e in events if e["type"] == "assistant.stream.delta") == answer
+                    assert source.read_text(encoding="utf-8") == "VALUE = 71\n"
+                    with postgres_connect(settings) as connection, connection.cursor() as cur:
+                        cur.execute(f"SELECT id,status FROM {settings.database.postgres_agent_task_table} WHERE session_id=%s",
+                            (created.json()["id"],))
+                        assert cur.fetchall() == [{"id": task["id"], "status": "completed"}]
+            finally:
+                await queue.close()
+    saved = json.loads((tmp_path / "postgres-finally.json").read_bytes())
+    assert saved["postgres_tool_job_table"] == saved["postgres_approval_table"] == []
+    state, = [s["graph_state"] for s in saved["postgres_snapshot_table"] if s["stage"] == "completed"]
+    assert (state["mode_key"], state["selected_agent_key"]) == ("default", "coordinator")
+    frozen = state["context_bundle"]["framework_harness_settings"]
+    assert frozen["read_only_filesystem_enabled"] is frozen["cognitive_subagents_enabled"] is scoped
+    assert [m["type"] for m in state["framework_messages"]] == (
+        ["human", "ai", "tool", "ai"] if scoped else ["human", "ai"])
+
+
 async def exercise_default_approvals(directory, release):
     transport = "openai_chat_completions"
     calls = [(key, "cli-executor", {"shell": "powershell", "command": "Write-Output " + marker})
@@ -89,25 +218,8 @@ async def exercise_default_approvals(directory, release):
     reply["id"] = "chatcmpl_default_pair"
     with providers._provider(transport, first_reply=reply) as (url, requests):
         async with owned_stream_runtime(directory) as (settings, processes, _, _, _):
-            store, reference = release
-            path = directory / "approval-release.json"
-            path.write_text(reference.model_dump_json(), encoding="utf-8")
-            config = settings.deep_agents
-            config.enabled = config.checkpoint_enabled = config.governed_tools_enabled = True
-            config.new_turns_enabled = True
-            config.read_only_filesystem_enabled = config.cognitive_subagents_enabled = False
-            config.pilot_mode_keys = ["default"]
-            config.release_store, config.release_reference = store, path
-            config.message_submission_policy = FrameworkMessageSubmissionPolicy(
-                checkpoint_namespace="default-approval:v2", max_calls=2, max_tokens=1_000_000, deadline_seconds=300)
-            models = MySQLModelConfigStore(settings)
-            models.initialize()
-            model = models.upsert(ModelConfigUpdateRequest(model_name="default-local", provider="openai",
-                transport=transport, base_url=url, api_key=uuid4().hex, is_active=True, use_provider_defaults=False,
-                capability_overrides=ModelCapabilitiesOverride(streaming=True), max_output_tokens=2048))
-            settings.orchestration.agent_task_v2_consumer_group = "approval-" + uuid4().hex[:16]
-            queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
-                group=settings.orchestration.agent_task_v2_consumer_group, socket_timeout_seconds=1)
+            model, queue, store, path = configure_default_worker(
+                settings, directory, release, url, delegation=False)
             await queue.connect()
             try:
                 port = free_port()
@@ -166,7 +278,7 @@ async def exercise_default_approvals(directory, release):
                     initial = await budgets.snapshot(binding)
                     assert initial.reserved_calls == 1
                     await processes.stop(api)
-                    config.pilot_mode_keys = []
+                    settings.deep_agents.pilot_mode_keys = []
                     await start_api("default-rollback-api")
                     assert (await get())["pending_approvals"] == pending
                     decisions = {}

@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from src.application.models.model_runtime_service import ModelRuntimeService
 from src.application.models.framework_model_call_policy import FrameworkExecutionDeadlineExceeded
 from src.application.deep_agents import DeepAgentRuntimeAdapter, DeepAgentRuntimeRequest
-from src.application.deep_agents.runtime_adapter import _pilot_stage
+from src.application.deep_agents.runtime_adapter import _pilot_stage, _project_root_from_context
 from src.application.deep_agents.native_pause import FrameworkPauseRecoveryRequired
 from src.application.deep_agents.framework_transcript import append_turn_input, require_closed_transcript
 from src.application.context.framework_context_service import FrameworkContextService
@@ -358,7 +358,7 @@ class RuntimeService:
             or not self._should_use_deep_agent(request)):
             raise FrameworkPauseRecoveryRequired("Child pause projection cannot start or advance a graph")
         if self._should_use_deep_agent(request):
-            pilot_stage = self._deep_agent_pilot_stage()
+            project_tools_enabled = True
             if continue_from_checkpoint:
                 from src.runtime.execution_context import current_graph_event_sink
                 from src.runtime.session_event_sink import SessionEventSink
@@ -370,6 +370,7 @@ class RuntimeService:
                     or prepared.runtime_preparation.identity.binding != request.runtime_binding):
                     raise FrameworkPauseRecoveryRequired("Native continuation requires the original projection identity")
                 state = deepcopy(prepared.runtime_preparation.initial_state)
+                pilot_stage = self._deep_agent_pilot_stage()
                 logger.info("framework_native_continuation_preparation_restored", extra={
                     "binding_id": request.runtime_binding.binding_id, "turn_id": request.turn_id,
                     "asset_sha256": prepared.asset_sha256})
@@ -380,6 +381,15 @@ class RuntimeService:
                 state["event_log"] = deepcopy(framework_pending_event_log)
             else:
                 state = await self._prepare_new_deep_agent_state(session, request, projection_identity)
+                # A project ID alone does not provide a local filesystem.
+                # Only new collaboration Turns select this scope. Continuations
+                # retain the original frozen Harness, including its limits.
+                if request.mode_key == "default":
+                    project_tools_enabled = bool(_project_root_from_context(self._adapter_context(request, state)))
+                    logger.info("framework_collaboration_scope_selected", extra={
+                        "session_id": session.id, "turn_id": request.turn_id,
+                        "local_project": project_tools_enabled})
+                pilot_stage = self._deep_agent_pilot_stage(project_tools_enabled=project_tools_enabled)
                 await append_graph_event_durable(
                     state,
                     "runtime.turn_started",
@@ -398,6 +408,7 @@ class RuntimeService:
                     request,
                     state=state,
                     pilot_stage=pilot_stage,
+                    project_tools_enabled=project_tools_enabled,
                     on_model_chunk=on_model_chunk,
                     on_graph_input=on_graph_input,
                     projection_identity=projection_identity,
@@ -477,15 +488,20 @@ class RuntimeService:
             and str(request.mode_key or "default") in self._deep_agent_pilot_mode_keys
         )
 
-    def _deep_agent_pilot_stage(self) -> str:
+    @staticmethod
+    def _adapter_context(request, state):
+        return (state["context_bundle"] if request.runtime_binding is not None
+            and request.runtime_binding.runtime_version in IDENTITY_CONTEXT_RUNTIME_VERSIONS else request.context)
+
+    def _deep_agent_pilot_stage(self, *, project_tools_enabled=True) -> str:
         if self._deep_agent_governed_tools_enabled:
             return "DA-E4"
         if (
             self._deep_agent_cognitive_planning_enabled
-            or self._deep_agent_cognitive_subagents_enabled
+            or (project_tools_enabled and self._deep_agent_cognitive_subagents_enabled)
         ):
             return "DA-E3"
-        if self._deep_agent_read_only_filesystem_enabled:
+        if project_tools_enabled and self._deep_agent_read_only_filesystem_enabled:
             return "DA-E2"
         return "DA-E1"
 
@@ -496,6 +512,7 @@ class RuntimeService:
         *,
         state: dict[str, Any],
         pilot_stage: str,
+        project_tools_enabled: bool = True,
         on_model_chunk: Callable[[str], Awaitable[None]] | None,
         on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | PauseInputWriter | None = None,
         continuation_plan: FrameworkContinuationPlan | None = None,
@@ -647,8 +664,7 @@ class RuntimeService:
             or sorted(str(key) for key in interrupt_on) != framework_graph_input.interrupt_tool_keys
         ):
             raise FrameworkPauseRecoveryRequired("Framework pause resume tool topology differs from its frozen graph input")
-        adapter_context = dict(state["context_bundle"] if request.runtime_binding is not None
-            and request.runtime_binding.runtime_version in IDENTITY_CONTEXT_RUNTIME_VERSIONS else request.context)
+        adapter_context = dict(self._adapter_context(request, state))
         adapter_context.pop(FRAMEWORK_SUBAGENT_PAUSE_KEY, None)
         if request.runtime_binding is None:
             adapter_context.pop("runtime_binding", None)
@@ -666,6 +682,7 @@ class RuntimeService:
                     self._runtime_control.get_pause_reason(session.id))
 
             pause_probe = durable_pause_probe
+        subagents_enabled = project_tools_enabled and self._deep_agent_cognitive_subagents_enabled
         adapter_request = DeepAgentRuntimeRequest(
             session_id=session.id,
             turn_id=request.turn_id,
@@ -687,15 +704,15 @@ class RuntimeService:
             context={**adapter_context, "skill_keys": list(state["resolved_skill_keys"]
                 if request.runtime_binding is not None
                 and request.runtime_binding.runtime_version in TURN_CONTEXT_RUNTIME_VERSIONS else request.skill_keys)},
-            read_only_filesystem_enabled=self._deep_agent_read_only_filesystem_enabled,
+            read_only_filesystem_enabled=project_tools_enabled and self._deep_agent_read_only_filesystem_enabled,
             read_only_max_file_size_mb=self._deep_agent_read_only_max_file_size_mb,
             read_only_max_output_chars=self._deep_agent_read_only_max_output_chars,
             cognitive_planning_enabled=self._deep_agent_cognitive_planning_enabled,
-            cognitive_subagents_enabled=self._deep_agent_cognitive_subagents_enabled,
+            cognitive_subagents_enabled=subagents_enabled,
             max_subagent_calls_per_turn=self._deep_agent_max_subagent_calls_per_turn,
             subagent_model_call_limit=self._deep_agent_subagent_model_call_limit,
             subagent_tool_call_limit=self._deep_agent_subagent_tool_call_limit,
-            on_subagent_event=on_subagent_event if self._deep_agent_cognitive_subagents_enabled else None,
+            on_subagent_event=on_subagent_event if subagents_enabled else None,
             on_model_chunk=forward_model_chunk if on_model_chunk is not None else None,
             business_tools=business_tools,
             interrupt_on=interrupt_on,
