@@ -176,6 +176,12 @@ class Runtime:
         )
 
 
+def fixture_resources(settings, prefix, client=None):
+    """Keep lease compensation in the same disposable namespace as its owner."""
+    return RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=client,
+        cleanup_stream=f"{prefix}:tasks:cleanup")
+
+
 def build_services(settings, runtime, resources):
     store = PostgresSessionStore(settings)
     tasks = PostgresAgentTaskStore(settings, store)
@@ -207,7 +213,7 @@ async def harness():
     settings.orchestration.agent_task_v2_stream = f"{prefix}:tasks:agent:v2"
     settings.orchestration.agent_task_control_poll_seconds = .05
     redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-    resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+    resources = fixture_resources(settings, prefix, redis)
     await resources.connect()
     await resources.configure_quota(scope="resource_type", identifier="agent", limit=1)
     runtime = Runtime()
@@ -1050,7 +1056,7 @@ async def test_pause_request_is_rejected_when_session_already_has_queued_input(h
 
 def _run_agent_worker(settings, prefix, entered=None, release=None):
     async def run():
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix)
+        resources = fixture_resources(settings, prefix)
         await resources.connect()
         runtime = Runtime()
         if release is not None:

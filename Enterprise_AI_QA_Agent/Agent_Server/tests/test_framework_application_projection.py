@@ -47,15 +47,14 @@ def worker_waiting_after_application_commit(settings_data, config_data, prefix, 
     from src.runtime.control import RuntimeControlRegistry
     from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
     from src.runtime.redis_task_worker import RedisTaskWorker
-    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
     from src.infrastructure.redis_task_queue import RedisTaskQueue
-    from tests.test_agent_task_dispatch import build_services
+    from tests.test_agent_task_dispatch import build_services, fixture_resources
 
     async def work():
         settings = Settings.model_validate(settings_data)
         config = ModelConfigRecord.model_validate(config_data)
         redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        resources = fixture_resources(settings, prefix, redis)
         await resources.connect()
 
         class Registry:

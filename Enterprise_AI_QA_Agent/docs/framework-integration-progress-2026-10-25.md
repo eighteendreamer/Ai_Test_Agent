@@ -42333,3 +42333,15 @@ agent_web 同 §1208 Vitest 参数。先跑 src/stores/sessionReceiptDedup.test.
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、H10、§16 | §1209 | session、RuntimeStatusPanel、两份 Store 测试、ApprovalPanel.progress、test-quality-gates | 7红，定向84、全量656通过 | jsdom、HTTP 和 EventSource 替身，仍须真实浏览器、各模式 E3/E4 | 本节同提交，见 git log |
+
+## 1210. v4 A3、H07/H12、§13.4 第一组强杀复验与清理流隔离（2026-12-13）
+
+§1209 提交 `34b316a2e`。Agent_Server 后端基线 3a1c16bba，固定 Agent Python，§1208–1209 未修改被测后端源码。沿 §1208 隔离入口 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_terminal_gap.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_native_interrupts.py tests/test_framework_checkpoint_fencing.py -x -v -rs --tb=short --basetemp=C:/qa-1210-matrix1 --junitxml=.codex-logs/f1210-matrix1.xml`。229 项在第72项停止，**71 passed、1 failed、0 skipped、157 未执行／583.40s**。P0 Delta 七项、原生终态32、资产空窗32通过。失败为 failed-after_subagent_graph_return-openai_chat_completions，turn_projection.py:230 拒绝原回调格式。未删原生消息或放行，另步修复。JUnit SHA256 95620731d44b16529ff00f073e78ec3ba1ba32b1636f67a043e75c0fd32f4526。
+
+DB12 仍一个键，但 qa:tasks:cleanup 在该组从22条增至30条。新增8条均为 projection-killed、agent、lease_expired，与八个子代理成功场景的过期回收一致。原摘要 50835837… 改为 775f261afd635a130746526a50f1522d6f8bec308404851cfd12bcc2339c5b4f，未删除、重置或消费共享流。RedisResourceLeaseManager 的 key_prefix 不改变默认补偿流。沿 test_framework_task_control 已有显式 cleanup_stream 做法提取 fixture_resources，父进程与同组独立 Worker 共用，不改生产租约。真实租约新增强杀前断言。
+
+同入口指定 `tests/test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill[completed-after_subagent_graph_return-openai_chat_completions]`，f1210-stream-red **1 failed／22.70s**，实际 qa:tasks:cleanup 与期望 agent_test_…:tasks:cleanup 不同。修复后加 test_framework_delta_replay_order，f1210-stream-green **8 passed、0 skipped／46.34s**，强杀后补投影成功，DB12 原30条摘要不再变化。实服 PG19/Redis、官方框架、独立进程、本机模型 HTTP 与本地对象替身。归并导入后13个测试文件 compileall、pytest --collect-only -q 收集562项，收集不计通过。三次临时 PG 均停机清理，保留 relay reset。未执行其余全部 Worker 场景。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3、H07/H12、§13.4 | §1210 | test_agent_task_dispatch、11个框架 Worker 入口、test_framework_terminal_gap、test-quality-gates | 隔离1红→8绿 | 原回调反例待修、矩阵未完整通过、既有清理流30条保留 | 本节同提交，见 git log |

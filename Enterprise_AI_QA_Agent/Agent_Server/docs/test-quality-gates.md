@@ -156,6 +156,10 @@ is_resumable 从 true 变为 false。工作台持续展示未决项，暂停状�
 继续请求等待期间只发送一次，失败后允许人工再次提交。runtime.resume_queued、runtime.resumable_snapshot_saved
 与 turn.paused 均触发详情和工具数据刷新，事件本身不授予继续或审批权限。
 
+§1210 强杀测试的 Redis 租约和补偿流必须属于同一个随机测试前缀。由 test_agent_task_dispatch.fixture_resources
+构造父进程、原 Worker 和恢复 Worker 的租约管理器。终态空窗用例在强杀前读取真实租约核对 cleanup_stream，
+退出仍仅按本次前缀清理。默认流中的历史条目不由 fixture 消费或删除。
+
 新 pause v2 保留官方 fan-out task_path 的 str/int/bool 分量，不字符串化，也不伪造 pause interrupt。
 stage39 与冻结 eligibility 是旧 Worker 领取前的格式边界；旧模型节点 pause v1／stage37/38 继续可读。
 该组不覆盖新型审批检查点暂停在应用投影前/后强杀的全部恢复窗口，不能外推现有模型节点 pause 强杀矩阵结果。

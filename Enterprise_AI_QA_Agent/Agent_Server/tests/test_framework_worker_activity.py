@@ -423,15 +423,14 @@ def worker_paused_in_dispatch(settings_data, binding_data, prefix):
     from src.infrastructure.redis_task_queue import RedisTaskQueue
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from src.runtime.redis_task_worker import RedisTaskWorker
-    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
     from src.schemas.runtime_binding import RuntimeBinding
-    from tests.test_agent_task_dispatch import Runtime, build_services
+    from tests.test_agent_task_dispatch import Runtime, build_services, fixture_resources
 
     async def run():
         settings = Settings.model_validate(settings_data)
         binding = RuntimeBinding.model_validate(binding_data)
         redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        resources = fixture_resources(settings, prefix, redis)
         await resources.connect()
         runtime = Runtime()
         async def blocked_runtime(*args, **kwargs):

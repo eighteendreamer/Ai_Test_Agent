@@ -456,6 +456,8 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
 
                 observed = json.loads(await waiting.get(gate + ":adapter"))
                 active, before = await h.tasks.get(task.id), await stage(h, task)
+                owned = [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
+                assert [lease["cleanup_stream"] for lease in owned] == [f"{h.prefix}:tasks:cleanup"]
                 process.terminate()
                 await asyncio.to_thread(process.join, 10)
                 assert not process.is_alive() and process.exitcode != 0

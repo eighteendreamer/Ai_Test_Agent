@@ -52,13 +52,12 @@ def worker_complete_projection(settings_data, prefix, command, with_memory=False
     """Replacement process has no permission to run a graph/model/verification."""
     from redis.asyncio import Redis
     from src.core.config import Settings
-    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
-    from tests.test_agent_task_dispatch import build_services, Runtime
+    from tests.test_agent_task_dispatch import build_services, Runtime, fixture_resources
 
     async def work():
         settings = Settings.model_validate(settings_data)
         redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        resources = fixture_resources(settings, prefix, redis)
         await resources.connect()
         runtime = Runtime()
         store, tasks, sessions, dispatcher = build_services(settings, runtime, resources)

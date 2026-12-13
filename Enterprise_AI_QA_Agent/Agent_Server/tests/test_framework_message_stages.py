@@ -15,7 +15,6 @@ def worker_paused_in_message(settings_data, config_data, prefix, gate, window):
     from redis.asyncio import Redis
     from src.core.config import Settings
     from src.schemas.model_config import ModelConfigRecord
-    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
     from src.infrastructure.redis_task_queue import RedisTaskQueue
     from src.runtime.redis_task_worker import RedisTaskWorker
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
@@ -26,13 +25,13 @@ def worker_paused_in_message(settings_data, config_data, prefix, gate, window):
     from src.application.orchestration.input_orchestrator_service import InputOrchestratorService
     from src.application.intent.semantic_intent_service import SemanticIntentService
     from src.registry.modes import ModeRegistry
-    from tests.test_agent_task_dispatch import build_services, Runtime
+    from tests.test_agent_task_dispatch import build_services, Runtime, fixture_resources
 
     async def work():
         settings = Settings.model_validate(settings_data)
         config = ModelConfigRecord.model_validate(config_data)
         redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        resources = fixture_resources(settings, prefix, redis)
         await resources.connect()
         _, tasks, sessions, _ = build_services(settings, Runtime(), resources)
         calls = PostgresFrameworkModelCalls(settings)

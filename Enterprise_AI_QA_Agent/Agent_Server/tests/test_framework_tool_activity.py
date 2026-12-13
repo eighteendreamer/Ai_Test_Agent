@@ -46,15 +46,14 @@ def tool_job_paused_in_independent_worker(settings_data, binding_data, prefix, g
         from src.runtime.postgres_tool_job_store import PostgresToolJobStore
         from src.application.runtime.tool_job_service import ToolJobService
         from src.runtime.redis_task_worker import RedisTaskWorker
-        from src.runtime.resource_lease_manager import RedisResourceLeaseManager
         from src.schemas.agent import ToolDescriptor
         from src.schemas.runtime_binding import RuntimeBinding
-        from tests.test_agent_task_dispatch import Runtime, build_services
+        from tests.test_agent_task_dispatch import Runtime, build_services, fixture_resources
 
         settings = Settings.model_validate(settings_data)
         binding = RuntimeBinding.model_validate(binding_data)
         redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        resources = fixture_resources(settings, prefix, redis)
         await resources.connect()
 
         class ToolJobBlockingRuntime(Runtime):

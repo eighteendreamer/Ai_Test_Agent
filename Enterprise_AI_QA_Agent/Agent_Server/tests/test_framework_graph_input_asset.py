@@ -30,13 +30,12 @@ def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_g
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from src.runtime.postgres_tool_job_store import PostgresToolJobStore
     from src.runtime.redis_task_worker import RedisTaskWorker
-    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
-    from tests.test_agent_task_dispatch import Runtime, build_services
+    from tests.test_agent_task_dispatch import Runtime, build_services, fixture_resources
     from tests.test_framework_approval_runtime import build_runtime
 
     async def run():
         redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        resources = fixture_resources(settings, prefix, redis)
         await resources.connect()
         h = SimpleNamespace(settings=settings, effects=[], registry=ToolRegistry())
         h.store, tasks, sessions, dispatcher = build_services(settings, Runtime(), resources)

@@ -30,8 +30,7 @@ def _run_pause_control_api(settings, prefix, ready_key, stop_key):
     from redis.asyncio import Redis
 
     from src.api.routes.sessions import router
-    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
-    from tests.test_agent_task_dispatch import Runtime, build_services
+    from tests.test_agent_task_dispatch import Runtime, build_services, fixture_resources
 
     class ControlOnlyRuntime(Runtime):
         async def execute_turn(self, *args, **kwargs):
@@ -42,7 +41,7 @@ def _run_pause_control_api(settings, prefix, ready_key, stop_key):
 
     async def run():
         redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
-        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        resources = fixture_resources(settings, prefix, redis)
         await resources.connect()
         _store, _tasks, sessions, dispatcher = build_services(settings, ControlOnlyRuntime(), resources)
         app = FastAPI()
