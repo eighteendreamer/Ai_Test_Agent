@@ -42451,3 +42451,16 @@ Agent_Server 运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_c
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §6.3、E §12、F §14.1–14.2 | §1220 | test_agent_task_dispatch、test_controlled_case_graph、test_controlled_case_approval_wait_process、质量门 | 真实强杀1红、定位3红→93通过 | 夹具变更后另核 P0；独立安装与跨主机、生产灰度、实际旧队列处置不由本组替代 | 本节同提交，见 git log |
+
+## 1221. v4 P0、A1/A2/A3、C、D/E/F §15–17 夹具修正后依赖核验及交付状态（2026-12-13）
+
+§1220 提交 `ba6c317fb`。该步更改了多模块共用的测试表名，单独复验高风险消费者。Agent_Server 沿 §1214 隔离入口，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling tests/test_framework_application_projection.py::test_official_deep_agent_worker_killed_after_commit_recovers_without_second_http_request tests/test_framework_partial_projection_recovery.py::test_successor_second_owner_loss_preserves_lineage_and_ack_only_after_commit tests/test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill[failed-after_subagent_graph_return-openai_chat_completions] tests/test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill[failed-after_subagent_event_completion-openai_chat_completions] -x -v -rs --tb=short --basetemp=C:/qa-1221-final --junitxml=.codex-logs/f1221-final.xml`。**52 passed、0 skipped、0 deselected／422.99s**。Delta 7、严格终态 32、原审批独立强杀 6、应用提交和 Memory 3、部分投影再次失租 2、§1212 原 Chat 缺参两窗口 2。JUnit SHA256 225a1c1d188554d64976611ec582b9628ba1653940812611efde88e3ca25b467。保留中继关闭日志，临时 PG19 停机清理，DB12 唯一原流摘要与 §1214 一致。没有再次执行全部 402 项；本节 52 项与前组重叠，不累加覆盖率。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、A1/A2/A3、H02–H07、H12 | §1214、§1216、§1220–1221 | Delta、原生终态、审批和投影 | 两组 229、173，最终夹具上述 52 项 | 未全仓复验；真实外部派生服务、各模式的故障窗口按其独立证据验收 | 1315c661a、697a83d30、ba6c317fb、本节同提交 |
+| B/C、H08–H10 | §1208–1209、§1211、§1213、§1215、§1217 | 会话控制、SSE、上下文与预算 | 前端 660、真实浏览器两场，七模块 187 通过 2 内存参数跳过 | 未将浏览器和独立 Worker 结果合计为跨机部署 | be5ea522a、7b182fa7d、de15bd18d 等 |
+| D、§13.4/§17.3 | §1061、§1078、§1218–1219 | 冻结模型质量入口与原件导出 | 历史报量反例、四场真实本地存储与独立 CLI 均已核实 | 实际端点上限与重复累计未解决，原授权已用尽，无新付费请求。两例仍缺真实结构化结果和独立裁决 | 46f051b33、136ad281d |
+| E/F、§12、§14、§17.2 | §1062、§1064、§1196–1207、§1220 | 受控用例、历史源码 Worker、部署预检与路由 | 本轮 93 项原范围。§1196 双引擎、§1206–1207 独立安装及迟到投递是各自历史制品结果 | 仍需逐模式 E3、候选制品跨主机切换及回滚、旧队列与未决效果处置。未重读或改共享开发库，未启动生产路由 | ba6c317fb 等 |
+
+保留原记录及未归属改动，限定 diff --check 通过。无依赖升级、拉镜像、新容器或推送。上述结果不授权切换任何生产模式。
