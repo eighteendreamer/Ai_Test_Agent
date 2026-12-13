@@ -42821,3 +42821,17 @@ Agent_Server，2026-12-13 晚至 14 日，沿 §1246 隔离入口 `& $py -X utf8
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C、H05/H07/H11/H12 | §1071、§1244–1248 | framework_message_result_reader、message_recovery、approval_result_reader、tool_materials、三组资产前与未封存测试、质量门 | 2 红→2 过，行漂移红→5 过，兼容性红→137 过 | 旧行测试不代表实际存量。未核外部对象字节或无 Job 混合治理拒绝，制品、供应商质量及跨机演练分别核验 | 本节同提交，见 git log |
+
+## 1249. v4 F §14、§17.2/H12 最新运行时代码 f28c9e46d 的独立安装、交接及四存储恢复（2026-12-14）
+
+§1248 提交 f28c9e46d。沿用 §1247 明确列出的本地资源和离线安装条件，改用最新两个运行时提交，保持 HEAD 至测试结束。Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/qa-1249-installed --junitxml=.codex-logs/f1249-installed.xml`，**7 passed，0 skip、0 deselect／2093.65s**。JUnit SHA256 d25d97c6a8d7e59eaf14dd26f5c7f8957b90cc54b519300be665eaffb5da9d7f。复核两组各两次独立离线安装的 pip check 通过，锁一致、每份清单 117 项，ZIP CRC 和 SHA256 一致。旧版 80e406558 归档 3734772 字节，摘要与 §1247 的新版相同。新版 f28c9e46d 为 3735118 字节，SHA256 db1312f802fb13dc71fb58996e3c0a30dbfc11e0203706c2e0a3425bfe7f98a5。
+
+- 5 个负例及 11 进程交接，owned-worker-late-delivery-result.json SHA256 f64e8e6ac6b0660106cd892355aa8d0145a0a8f03cdf5c813e23d741d32af682。迟到任务延后 1，兼容 Worker 终态确认 1，待确认 0，执行及模型调用无新增。6 份数据库快照 SHA256 均为 7df8573e455bced2aecf9338266b313d14555e0cd88acf00e86c5d2919acd314。
+- 18 进程恢复，installed-application-inventory-result.json SHA256 321979a158be7d34c31d017217951b3f0e2f1c9e8a2c8c748b327aff84381d29，manifest-restore-evidence.json 78a79742edfce28e785bd49167c8c6e6ee5a8c53662d35d8857a6a6cdc3da12c。严格预检通过，保留 complete，原审批与绑定 ID 一致，pending→approved、delivered 且已应用，模型账本 1→5。PG、MySQL 恢复表一致且源未改，两目标确认无连接后释放。Redis 恢复 6 键，RustFS 恢复 4 对象。
+- 两场正式条目均通过，各 6 次本地合成模型请求、4 条原生消息，清理测试派生键各 5。进程 stderr 无 traceback，保留 15 条中继连接重置记录。临时 PG19 停机清理，DB10 空且无其它连接，DB12 原流摘要不变。无镜像拉取、新容器、共享 PG 操作、依赖升级、生产路由或付费请求。仅追加记录，限定 git diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、A2-2、C、H04/H05/H07/H10/H11 | §1244–1248 | 执行前材料、暂停、终态、封存与重复投递 | 最后运行时代码 137 项含原强杀与严格消息 | 真实生产旧记录、无 Job 的混合治理拒绝和外部对象仍须独立验证 | 2c09a33c4、01cd06f93、80e406558、f28c9e46d |
+| A1/A2-1/A2-3/A3、B、D/E、H01–H12 | §1221、§1228、§1235、§1239–1243、§1248 | 通用契约、默认协作、真实模型质量门与逐模式矩阵 | 只沿用各节所列历史证据，未声称全量重验 | §1078 真实端点报量超限、流式重复；双样本独立裁决、外部派生依赖与逐模式 E3 待验 | 各原章节对应提交 |
+| F §14、§17.2 | §1247、§1249 | worker_retirement、installed_application_inventory | 新旧制品本机实测 7 过 | 尚未证明自动兼容分配、生产存量排空、跨机灰度与回滚。未授权生产切换 | 受测 f28c9e46d，记录同提交，见 git log |
