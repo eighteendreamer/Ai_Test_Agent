@@ -121,10 +121,15 @@ def read_approval_originals(cur, tasks, binding, task_id, continuation, *, allow
         # budget in its result summary. This is NOT automatic admission;
         # nonempty ledgers still require original captured material.
         _require(not budget.calls, "Approval result original root model budget material is missing")
-    from src.runtime.framework_tool_materials import read_prepared_approval_materials
+    from src.runtime.framework_tool_materials import read_prepared_approval_materials, read_prepared_ordinary_materials
 
     materials = read_prepared_approval_materials(cur, binding, manifest["approval_graph_inputs"],
-        initial["tool_results"], continuation=continuation, pending_approval_id=preparation.approval_id)
+        [row for row in initial["tool_results"] if row.get("approval_id") is not None],
+        continuation=continuation, pending_approval_id=preparation.approval_id)
+    for item in read_prepared_ordinary_materials(cur, settings, source, preparation.graph_input_asset,
+            checkpoint_id=read.completion.native_terminal.checkpoint_id if read else None):
+        _require(item.record.call_id not in materials, "Ordinary and approved tool identities overlap")
+        materials[item.record.call_id] = item
     cur.execute(f"SELECT id,call_id FROM {settings.database.postgres_tool_job_table} WHERE session_id=%s AND turn_id=%s",
         (binding.session_id, binding.turn_id))
     jobs = {(row["id"], row["call_id"]) for row in cur.fetchall()}

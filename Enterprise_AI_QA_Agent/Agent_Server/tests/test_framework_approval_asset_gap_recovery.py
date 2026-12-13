@@ -72,7 +72,9 @@ async def test_new_result_time_is_the_original_durable_graph_boundary(frozen_app
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prepared_approval_runtime", ["api-tester", {"tool_key": "api-tester", "legacy_terminal": True}], indirect=True)
+@pytest.mark.parametrize("prepared_approval_runtime", ["api-tester", {"tool_key": "api-tester", "legacy_terminal": True},
+    pytest.param({"tool_key": "api-tester", "ordinary_before_approval": True, "transcript_lifecycle": True},
+        id="ordinary-first")], indirect=True)
 @pytest.mark.parametrize("approval_asset_gap", ["approved", "denied", {"decision": "approved", "capture_budget": True}], indirect=True)
 async def test_owned_reconciliation_seals_original_and_delivers_only_finalization(approval_asset_gap, monkeypatch):
     from src.application.deep_agents.framework_transcript import serialize_messages
@@ -93,6 +95,10 @@ async def test_owned_reconciliation_seals_original_and_delivers_only_finalizatio
     budget = await h.calls.snapshot(h.binding)
     receipts = [receipt(h, key) for key in ("A", "B")]
     jobs = [await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")]
+    if hasattr(h, "ordinary_jobs"):
+        ordinary_id, = h.ordinary_jobs
+        ordinary_job = await h.jobs.get_job(ordinary_id)
+        assert ordinary_job.status.value == "completed" and ordinary_job.artifact_count == 1
     finalizations = []
     finalize = h.sessions._finalize_runtime_result
 
@@ -147,6 +153,11 @@ async def test_owned_reconciliation_seals_original_and_delivers_only_finalizatio
     assert await h.calls.snapshot(h.binding) == budget
     assert [receipt(h, key) for key in ("A", "B")] == receipts
     assert [await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")] == jobs
+    if hasattr(h, "ordinary_jobs"):
+        assert h.ordinary_jobs == [ordinary_id] and await h.jobs.get_job(ordinary_id) == ordinary_job
+        session = await h.store.get_session(h.session_id)
+        original = h.oracle.tool_messages[0]
+        assert [message for message in session.messages if message.id == original.id] == [original]
     assert h.effects == effects and len(h.adapter_requests) == calls
 
 

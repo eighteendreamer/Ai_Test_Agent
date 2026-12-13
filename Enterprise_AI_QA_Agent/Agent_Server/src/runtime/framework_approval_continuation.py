@@ -71,7 +71,7 @@ class FrameworkApprovalContinuation:
         """
         from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, FrameworkApprovalGraphInput, parse_graph_input_asset
         from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
-        from src.runtime.framework_tool_materials import read_invocation_approval_materials
+        from src.runtime.framework_tool_materials import read_invocation_tool_materials
 
         asset = FrameworkPreparedGraphInputAsset.model_validate(raw)
 
@@ -107,7 +107,7 @@ class FrameworkApprovalContinuation:
                     raise FrameworkApprovalRecoveryRequired("Approval graph input cannot change a completed application source")
                 inputs = dict(manifest.get("approval_graph_inputs", {}))
                 payload = original.model_dump(mode="json")
-                materials = read_invocation_approval_materials(cur, owner.binding, manifest, asset, continuation=self)
+                materials = read_invocation_tool_materials(cur, self._settings, owner, manifest, asset, continuation=self)
                 if owner.task_id in inputs:
                     if inputs[owner.task_id] != payload:
                         raise FrameworkApprovalRecoveryRequired("Original approval graph input is immutable")

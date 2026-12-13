@@ -2142,3 +2142,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1242 人工继续和逐项审批共用 read_invocation_approval_materials。在当前 owner 冻结图输入的同一事务，按原图工具投影版本 2、3 核验 terminal 审批记录与原回执，提交后交回本次执行。waiting_approval 不产生决定。tests/test_framework_approval_pause_lifecycle.py 的两组 test_public_pause 验证已发布附件在继续等待、接收下一决定、模型前继续、二次暂停、资产前强杀并重投时保持原消息，冷进程不得增加已完成工具效果。
 
 §1243 默认协作受限委派运行 tests/test_default_collaboration_cli.py::test_default_delegation_uses_only_the_current_project_scope，环境沿 §1239。同一套开启只读与认知委派的测试设置下，有 project_id 但无本地目录的 default 新回合保留业务治理，不提供文件工具与 task。选定本地目录时按配置提供只读能力，子代理只见 read_file、ls、glob、grep，独立分支共享根调用账本，不产生业务 Worker 任务。已绑定的恢复仍按原 Harness 继续。代码审查仍要求显式可读目录。
+
+§1244 read_invocation_tool_materials 取代 §1242 的审批限定入口。普通工具先于双审批时，必须在原图调用来源、任务位置、ToolJob 输出、工件描述与内联正文、已发布消息及原序位相符时复用。运行 test_framework_approval_result_reconstruction.py 的两条 test_prior_ordinary 与 test_framework_approval_asset_gap_recovery.py 的 test_owned_reconciliation_seals_original_and_delivers_only_finalization。应覆盖批准、拒绝、预算封存、来源或工件漂移、原回执不变及收尾重投，不以展示链接一致替代原件核验。

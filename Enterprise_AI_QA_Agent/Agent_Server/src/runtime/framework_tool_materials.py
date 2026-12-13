@@ -139,8 +139,10 @@ def read_projected_job_outputs(cur, settings, jobs, *, include_artifact_digest=F
     return outputs
 
 
-def read_invocation_approval_materials(cur, binding, manifest, asset, *, continuation):
+def read_invocation_tool_materials(cur, settings, owner, manifest, asset, *, continuation):
     """Read settled slots before graph I/O. Pending slots confer no decision authority."""
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
     # JSONB preserves the record, not the order used to render its download
     # descriptors. Only the original Turn selects the material format.
     if manifest["graph_input_asset"]["feature_flags"].get("tool_projection_version") not in {2, 3}:
@@ -148,8 +150,46 @@ def read_invocation_approval_materials(cur, binding, manifest, asset, *, continu
     records = [row for row in asset.runtime_preparation.initial_state["tool_results"]
         if row.get("approval_id") is not None and row["status"] != "waiting_approval"]
     _require(not records or continuation is not None, "Settled approvals require the original projection reader")
-    return tuple(read_prepared_approval_materials(cur, binding, manifest.get("approval_graph_inputs", {}),
-        records, continuation=continuation).values())
+    applied = read_prepared_approval_materials(cur, owner.binding, manifest.get("approval_graph_inputs", {}),
+        records, continuation=continuation)
+    source = RuntimeCheckpointSource.model_validate(owner.model_dump(exclude={"owner_token"}))
+    ordinary = read_prepared_ordinary_materials(cur, settings, source, asset)
+    return (*applied.values(), *ordinary)
+
+
+def read_prepared_ordinary_materials(cur, settings, source, asset, *, checkpoint_id=None):
+    """Bind earlier non-approval slots to native messages and their original jobs."""
+    from src.application.runtime.framework_native_schema import native_source_graph
+    from src.runtime.postgres_tool_job_store import _job_from_row
+    from src.schemas.tool_runtime import ToolExecutionRecord
+
+    initial = asset.runtime_preparation.initial_state
+    records = initial["tool_results"]
+    slots = {index: ToolExecutionRecord.model_validate(row) for index, row in enumerate(records, start=1)
+        if row.get("approval_id") is None}
+    if not slots:
+        return ()
+    binding = source.binding
+    _require(asset.runtime_preparation.identity.binding == binding,
+        "Prepared ordinary tools differ from their original binding")
+    location = {"thread_id": binding.thread_id}
+    if checkpoint_id is not None:
+        location["checkpoint_id"] = checkpoint_id
+    with native_source_graph(cur, settings, source, asset) as (graph, _):
+        snapshot = graph.get_state({"configurable": location})
+    _require(snapshot.config is not None and (checkpoint_id is None
+        or snapshot.config["configurable"].get("checkpoint_id") == checkpoint_id),
+        "Prepared ordinary tool has no matching original checkpoint")
+    job_ids = [record.job_id for record in slots.values() if record.job_id is not None]
+    cur.execute(f"SELECT * FROM {settings.database.postgres_tool_job_table} "
+        "WHERE id=ANY(%s) AND session_id=%s AND turn_id=%s ORDER BY id FOR SHARE",
+        (job_ids, binding.session_id, binding.turn_id))
+    jobs = [_job_from_row(row) for row in cur.fetchall()]
+    _require(len(jobs) == len(job_ids), "Prepared ordinary tool has no matching original job")
+    # Download links alone do not authenticate the inline bytes behind them.
+    outputs, _, _ = read_projected_job_outputs(cur, settings, jobs, include_artifact_digest=True)
+    return read_unapproved_tool_materials(asset, binding, snapshot.values.get("messages", []), jobs,
+        event_log=initial["event_log"], projected_outputs=outputs, ordinary_slots=slots)
 
 
 def read_prepared_approval_materials(cur, binding, preparations, records, *, continuation, pending_approval_id=None):
@@ -191,8 +231,27 @@ def read_prepared_approval_materials(cur, binding, preparations, records, *, con
     return materials
 
 
+def _require_ordinary_source(binding, source, material, job):
+    from src.application.deep_agents.native_interrupts import _source_call
+    from src.schemas.framework_native_task import FrameworkNativeToolTask, NATIVE_TASK_KEY
+
+    identity = material.source
+    try:
+        _source_call([source], identity.tool_call_id, identity.tool_name, identity.arguments)
+        if job is not None:
+            position = FrameworkNativeToolTask.model_validate(job.metadata.get(NATIVE_TASK_KEY))
+            if position.thread_id != binding.thread_id or position.binding_fingerprint != binding.fingerprint:
+                raise ValueError("Ordinary tool belongs to another native thread or binding")
+            material.require_binding(binding, position)
+    except ValueError as exc:
+        logger.warning("framework_ordinary_tool_source_rejected", extra={
+            "binding_id": binding.binding_id, "tool_job_id": material.record.job_id,
+            "error_type": type(exc).__name__})
+        raise FrameworkMessageStageRecoveryRequired("Prepared ordinary tool differs from its original native call") from exc
+
+
 def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_log=None, projected_outputs=None,
-                                  applied_materials=()):
+                                  applied_materials=(), ordinary_slots=None):
     # Application ordinals are completion order, not native task-path order.
     by_job, materials = {job.id: job for job in jobs}, {}
     # The caller must authenticate these through the approval journal's
@@ -227,6 +286,14 @@ def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_l
         material = FrameworkToolProjection.from_tool_message(message, binding=binding, source=material.source)
         record = material.record
         job = by_job.get(record.job_id)
+        if ordinary_slots is not None:
+            # Approval results have a separate authoritative receipt reader.
+            if record.approval_id is not None:
+                continue
+            _require(source is not None and source.id == material.source.source_message_id
+                and ordinary_slots.get(material.message.metadata["ordinal"]) == record,
+                "Original ordinary tool differs from its prepared slot or source")
+            _require_ordinary_source(binding, source, material, job)
         _require(isinstance(material, FrameworkRuntimeToolProjection),
             "Message result has missing or unsupported original tool material")
         if job is None and event_log is not None:
@@ -259,8 +326,9 @@ def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_l
             "Message result has conflicting original tool materials")
         materials[record.call_id] = material
     ordered = sorted(materials.values(), key=lambda item: item.message.metadata["ordinal"])
+    ordinals = sorted(ordinary_slots) if ordinary_slots is not None else list(range(1, len(ordered) + 1))
     _require(all(materials.get(key) == value for key, value in applied.items())
         and {item.record.job_id for item in ordered if item.record.job_id is not None} == set(by_job)
-        and [item.message.metadata["ordinal"] for item in ordered] == list(range(1, len(ordered) + 1)),
+        and [item.message.metadata["ordinal"] for item in ordered] == ordinals,
         "Message result has an unprepared business tool or conflicting original ordinals")
     return ordered

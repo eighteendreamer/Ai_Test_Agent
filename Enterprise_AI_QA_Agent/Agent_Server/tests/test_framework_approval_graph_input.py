@@ -239,7 +239,10 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         ]}}, "id": key, "type": "tool_call"} for key in ("A", "B")]
         if api_runner_target else
         [{"name": tool_key, "args": {"value": key}, "id": key, "type": "tool_call"} for key in ("A", "B")])
-    build_runtime(h, responses=[AIMessage(id="prepared-source", content="", tool_calls=calls),
+    ordinary = isinstance(selected, dict) and selected.get("ordinary_before_approval")
+    prefix = [AIMessage(id="ordinary-source", content="", tool_calls=[
+        {"name": "inspect_readonly", "args": {"value": "first"}, "id": "ordinary", "type": "tool_call"}])] if ordinary else []
+    build_runtime(h, responses=[*prefix, AIMessage(id="prepared-source", content="", tool_calls=calls),
         (selected["output_message"] if isinstance(selected, dict) and "output_message" in selected
             else AIMessage(id="prepared-final", content=selected.get("output_text", "finished") if isinstance(selected, dict) else "finished"))],
         structured_output_enabled=selected.get("structured", False) if isinstance(selected, dict) else False)
@@ -276,6 +279,19 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
     h.stages = FrameworkMessageStages(h.tasks)
     runtime_context = {"requested_tool_keys": [tool_key],
         **(selected.get("runtime_context", {}) if isinstance(selected, dict) else {})}
+    if ordinary:
+        h.ordinary_jobs = []
+        descriptor = h.registry.get("inspect_value").model_copy(update={
+            "key": "inspect_readonly", "permission_level": "safe"})
+        h.registry.register_dynamic(descriptor, "inspect_readonly")
+        runtime_context["requested_tool_keys"].append("inspect_readonly")
+
+        async def read_once(arguments, context):
+            h.ordinary_jobs.append(context.tool_job_id)
+            return {"status": "completed", "summary": "prior ordinary tool", "value": arguments["value"],
+                "artifacts": [{"type": "cli_transcript", "label": "result.json", "content": "{}"}]}
+
+        h.runtime._tool_runtime_service._handlers["inspect_readonly"] = read_once
     if api_runner_target:
         from src.registry.modes import ModeRegistry
 

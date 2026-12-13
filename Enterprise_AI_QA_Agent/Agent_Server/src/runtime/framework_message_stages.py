@@ -1172,7 +1172,7 @@ class FrameworkMessageStages:
         """Freeze this invocation before graph I/O, under its original pause owner."""
         from src.schemas.framework_graph_input import FrameworkPauseResumeGraphInput, FrameworkPreparedGraphInputAsset
         from src.runtime.framework_runtime_results import lock_runtime_result_stage, RESULT_KEY, COMMIT_KEY
-        from src.runtime.framework_tool_materials import read_invocation_approval_materials
+        from src.runtime.framework_tool_materials import read_invocation_tool_materials
 
         asset = FrameworkPreparedGraphInputAsset.model_validate(raw)
 
@@ -1183,7 +1183,7 @@ class FrameworkMessageStages:
                 manifest = dict(stage.source_manifest or {})
                 if RESULT_KEY in manifest or COMMIT_KEY in manifest:
                     raise FrameworkMessageStageRecoveryRequired("Pause graph preparation cannot change a completed source")
-                materials = read_invocation_approval_materials(cur, owner.binding, manifest, asset,
+                materials = read_invocation_tool_materials(cur, self._settings, owner, manifest, asset,
                     continuation=continuation)
                 inputs = dict(manifest.get("pause_resume_graph_inputs") or {})
                 if owner.task_id in inputs:

@@ -113,7 +113,10 @@ async def read_original(h, monkeypatch, *, owner=None):
 @pytest.mark.parametrize("approval_asset_gap", ["approved", "denied",
     {"decision": "approved", "capture_budget": True}], indirect=True)
 async def test_assetless_approval_result_is_assembled_from_durable_originals(approval_asset_gap, monkeypatch):
-    h = approval_asset_gap
+    await assert_original_approval_unchanged(approval_asset_gap, monkeypatch)
+
+
+async def assert_original_approval_unchanged(h, monkeypatch):
     stage = h.stages.get(h.initial_task_id, h.session_id)
     events = await h.store.list_events(h.session_id)
     snapshot = await h.store.get_latest_snapshot(h.session_id)
@@ -138,6 +141,56 @@ async def test_assetless_approval_result_is_assembled_from_durable_originals(app
     if api_runner_paths is not None:
         assert api_runner_paths == ["/resources/B", "/resources/A"]
         assert h.api_runner_target.request_paths == api_runner_paths
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"ordinary_before_approval": True, "transcript_lifecycle": True},
+], indirect=True)
+@pytest.mark.parametrize("approval_asset_gap", ["approved", "denied"], indirect=True)
+async def test_prior_ordinary_attachment_survives_approval_and_asset_gap(approval_asset_gap, monkeypatch):
+    h = approval_asset_gap
+    job_id, = h.ordinary_jobs
+    before = await h.jobs.get_job(job_id)
+    assert before.status.value == "completed" and before.artifact_count == 1
+    messages = h.oracle.tool_messages
+    assert len(messages) == 3 and messages[0].metadata["ordinal"] == 1
+    assert "download_urls" in messages[0].content
+    published = await h.store.get_session(h.session_id)
+    assert [m for m in published.messages if m.id == messages[0].id] == [messages[0]]
+    await assert_original_approval_unchanged(h, monkeypatch)
+    assert h.ordinary_jobs == [job_id] and await h.jobs.get_job(job_id) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"ordinary_before_approval": True, "transcript_lifecycle": True},
+], indirect=True)
+@pytest.mark.parametrize("changed", ["source", "artifact", "content", "output"])
+async def test_prior_ordinary_tool_requires_its_original_job_and_artifact(approval_asset_gap, monkeypatch, changed):
+    h = approval_asset_gap
+    job_id, = h.ordinary_jobs
+    database = h.settings.database
+    with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+        if changed == "source":
+            cur.execute(f"UPDATE {database.postgres_tool_job_table} SET metadata=jsonb_set(metadata,"
+                "'{framework_native_task,source_message_id}', '\"foreign\"'::jsonb) WHERE id=%s "
+                "AND metadata->'framework_native_task'->>'source_message_id'='ordinary-source'", (job_id,))
+        elif changed == "artifact":
+            cur.execute(f"UPDATE {database.postgres_tool_artifact_table} SET label='changed.json' "
+                "WHERE tool_job_id=%s AND label='result.json'", (job_id,))
+        elif changed == "content":
+            cur.execute(f"UPDATE {database.postgres_tool_artifact_table} SET content_text='changed' "
+                "WHERE tool_job_id=%s AND storage_mode='inline_text' AND content_text='{}'", (job_id,))
+        else:
+            cur.execute(f"UPDATE {database.postgres_tool_job_table} SET output_payload='{{}}'::jsonb WHERE id=%s",
+                (job_id,))
+        assert cur.rowcount == 1
+    with pytest.raises(FrameworkMessageStageRecoveryRequired):
+        await read_original(h, monkeypatch)
+    assert h.ordinary_jobs == [job_id]
+    assert await h.tasks.get(h.a.id) == h.expired
+    assert "runtime_result_asset" not in h.stages.get(h.initial_task_id, h.session_id).source_manifest
 
 
 @pytest.mark.asyncio
