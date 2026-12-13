@@ -205,6 +205,8 @@ async def test_paused_result_reader_authenticates_originals_without_writes(pause
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
+    pytest.param({"harness_options": {"pause_requests_enabled": True}, "ordinary_before_approval": True,
+        "refuse_ordinary": True, "transcript_lifecycle": True}, id="jobless"),
 ], indirect=True)
 async def test_paused_result_original_reader_rejects_database_and_native_drift(paused_application_material):
     from src.infrastructure.postgres_runtime import postgres_connect
@@ -1843,13 +1845,41 @@ async def test_pause_keeps_prior_ordinary_original_through_resume(
     original = await h.jobs.get_job(job_id)
     published = _published_attachment(await h.store.get_session(h.session_id))
     assert published.metadata["ordinal"] == 1 and original.artifact_count == 1
+    await _resume_with_prior_tool(h, monkeypatch, caplog, boundary)
+    assert h.ordinary_jobs == [job_id] and await h.jobs.get_job(job_id) == original
+    assert _published_attachment(await h.store.get_session(h.session_id)) == published
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}, "ordinary_before_approval": True,
+        "refuse_ordinary": True, "transcript_lifecycle": True},
+], indirect=True)
+@pytest.mark.parametrize("boundary", ["waiting_approval", "before_model", "kill_before_asset"])
+async def test_pause_keeps_jobless_refusal_through_resume(prepared_approval_runtime, monkeypatch, caplog, boundary):
+    h = prepared_approval_runtime
+    session = await h.store.get_session(h.session_id)
+    published, = [item for item in session.messages if item.metadata.get("tool_key") == "inspect_readonly"]
+    assert published.metadata["ordinal"] == 1 and published.metadata["status"] == "denied"
+    call_id = published.metadata["tool_call_id"]
+    events = [item for item in await h.store.list_events(h.session_id) if item.payload.get("call_id") == call_id]
+    assert [item.type for item in events] == ["tool.execution_requested", "tool.execution_denied"]
+    assert events[-1].payload["tool_job_id"] is None and h.ordinary_jobs == []
+    await _resume_with_prior_tool(h, monkeypatch, caplog, boundary)
+    session = await h.store.get_session(h.session_id)
+    assert [item for item in session.messages if item.metadata.get("tool_key") == "inspect_readonly"] == [published]
+    assert [item for item in await h.store.list_events(h.session_id) if item.payload.get("call_id") == call_id] == events
+    assert h.ordinary_jobs == []
+    assert {job.id for job in await h.jobs.list_jobs(session_id=h.session_id)} == {
+        h.proposals[key].job.id for key in ("A", "B")}
+
+
+async def _resume_with_prior_tool(h, monkeypatch, caplog, boundary):
     if boundary == "waiting_approval":
         await _pause_with_sibling(h, monkeypatch, "denied", False, False)
     else:
         await _pause_before_model(h, "kill_before_asset" if boundary == "kill_before_asset" else False,
             False, monkeypatch, caplog)
-    assert h.ordinary_jobs == [job_id] and await h.jobs.get_job(job_id) == original
-    assert _published_attachment(await h.store.get_session(h.session_id)) == published
     assert await h.redis.get(f"{h.prefix}:ordinary-repeat") is None
 
 

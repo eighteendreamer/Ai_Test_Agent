@@ -424,8 +424,13 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
     native_by_id = {item.interrupt_id: item for item in pending_native}
     journal = FrameworkApprovalJournal(settings)
     rows = result.state.get("tool_results", [])
-    records = {item.get("job_id"): item for item in rows}
-    _require(len(rows) == len(records) == len(jobs) and set(records) == {job.id for job in jobs},
+    # A governance refusal has an application ordinal and ACKs but no Job.
+    # Every approval, including an undecided one, still needs its own Job.
+    records = {row["job_id"]: row for row in rows if row.get("job_id") is not None}
+    slots = {index: ToolExecutionRecord.model_validate(row) for index, row in enumerate(rows, start=1)
+        if row.get("approval_id") is None}
+    jobless = sum(record.job_id is None for record in slots.values())
+    _require(len(rows) == len(records) + jobless and set(records) == {job.id for job in jobs},
         "Paused result has missing or foreign original tool records")
     approvals = {item["id"]: item for item in result.approvals}
     matched_pending, settled_approvals, ordinary_jobs = set(), [], []
@@ -454,11 +459,8 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
     _require(matched_pending == set(native_by_id), "Paused native approval batch differs from original business waiting state")
     materials = list(read_prepared_approval_materials(cur, binding,
         stage.source_manifest.get("approval_graph_inputs", {}), settled_approvals, continuation=continuation).values())
-    if ordinary_jobs:
-        slots = {index: ToolExecutionRecord.model_validate(row) for index, row in enumerate(rows, start=1)
-            if row.get("approval_id") is None}
-        materials.extend(read_ordinary_slot_materials(cur, settings, preparation.graph_input_asset, binding,
-            deserialize_messages(result.state["framework_messages"]), ordinary_jobs, slots, result.state["event_log"]))
+    materials.extend(read_ordinary_slot_materials(cur, settings, preparation.graph_input_asset, binding,
+        deserialize_messages(result.state["framework_messages"]), ordinary_jobs, slots, result.state["event_log"]))
     original_messages = {item.message.id: item.message.model_dump(mode="json") for item in materials}
     _require(len(result.tool_messages) == len(original_messages) == len(materials)
         and {item.id: item.model_dump(mode="json") for item in result.tool_messages} == original_messages,
