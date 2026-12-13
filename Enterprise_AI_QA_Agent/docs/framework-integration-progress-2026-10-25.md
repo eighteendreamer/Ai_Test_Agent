@@ -42257,3 +42257,17 @@ Agent_Server 使用 Agent 固定 Python，单测命令 `& $py -m pytest <模块>
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3、E/F §12.1、§14.3/H12 | §1203 | framework_manifest_trial、正式 CLI 生命周期、独立安装清单、单测与质量门 | 真实残留5→0，异常边界2红后通过，独立安装组合19、清单83、正式组合30通过 | 绑定一致性、受限身份及全矩阵、跨机、存量和实际灰度回滚 | 本节同提交，见 git log |
+
+## 1204. v4 F §14.1–14.3/H11–H12 全库任务清单与运行时登记逐项核对（2026-12-13）
+
+§1203 提交 `292a33c01`。以 AgentTaskCommandV2.validate_binding_identity、postgres_runtime_owner._check_runtime_bindings 和 register_runtime_binding 为依据。清单原先只校验 owner 的 binding_id/session_id/thread_id，没读 owner.turn_id。任务只解析自己的 JSON 并抽取 binding_id，未与同一快照的 owner 或任务行核对。故排队任务即使引用不同制品也能生成原绑定的保留引用。新读取器按主键索引原有有序登记行，在缩减为保留引用前核对 Session、Turn 和完整 RuntimeBinding，包括制品。冲突记录 framework_inventory_binding_mismatch 并拒绝出具清单。普通观察和配对导出复用同一读取器，不新建登记、不读取执行令牌。未绑定的历史 checkpoint、仅 pending writes 的 scope 和旧无制品字段绑定仍可读取，未更改持久格式。同步 test-quality-gates.md。
+
+在 Agent_Server 沿用 §1201 bigdata-major 内专属 PG19、容器55440/宿主回环55439、Redis DB12、MySQL 和 RustFS，固定 Agent Python。命令为 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> -v -rs --tb=short --basetemp=<目录> --junitxml=.codex-logs/f1204-<标签>.xml`。red 选择 `tests/test_framework_database_backup_inventory.py::test_inventory_rejects_drift_of_another_queued_task_before_publishing`，在真实隔离 PG 事务逐项改动并读回，再回滚。owner Turn、任务 Session、任务 Turn、同 ID 不同制品、未登记 ID 全部报 `DID NOT RAISE BackupClosureError`，**5 failed／17.39s**。target 加同文件 test_database_inventory_captures_all_sessions_branches_and_namespaces_read_only，修复后 **6 passed／17.51s**。原件回滚后运行时登记和任务清单不变。
+
+full 选择 `tests/test_framework_database_backup_inventory.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_database_manifest.py tests/test_framework_database_manifest_live.py tests/test_framework_backup_restore_live.py tests/test_framework_delta_replay_order.py`，**121 passed、1 failed／157.63s**，JUnit SHA256 `E2D14FF42E94B4BED4D69986589ECC1A6975891D6015BF38A486B850C48EB5A0`。失败为旧 test_database_inventory_captures_memory_retention_journals 的 memory_activity_captured False。与 §429 的源表要求核对发现，旧夹具只建4个派生表，依赖外部预存主表。改在独立随机表名上先证实4条记录可读但缺源表时必须 False，再由 PostgresVectorMemoryStore.initialize 创建真实源表，证明派生记录不变且完整标记为 True。source 单场 **1 passed／10.13s**。现有容器 vector.control 的默认版本为0.8.7，未拉镜像、升级或改共享实例，不据此宣称0.8.6复验。
+
+原六文件选择 final **122 passed／157.22s**，JUnit SHA256 `80468bc58aac9e851eb3b3dba420440c9dc11c86ebc5153ffaf45d025ad313fc`。分项为库存54、配对7、清单52、四存储恢复2、P0 Delta 原顺序7。以上各轮均无 skip 或 deselect。red/target/source 使用 C:/qa-1204-<标签>，full/final 为同盘相对路径测试使用 .codex-logs/f1204-<标签>-tmp。5次专属 PG 停机清理后 DB12 仅原 stream，DUMP 摘要不变。两文件 compileall 和限定 diff --check 通过，当前 Python 无 ruff、mypy、pyright。未用新源码重跑独立安装或跨主机；未调用外部供应商，未验生产存量。另发现旧 Memory 夹具的两类 JSON 中没有 memory_id，但索引列有值，原测试未核每条引用的 memory_id。下步验证读取是否丢失源身份。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1–14.3/H11–H12，A3 §429 | §1204 | framework_database_backup_inventory、同名测试、质量门 | 漂移5红→6绿，扩大121过1失败，源表单场后原组合122过 | Memory 身份复核、新制品独立安装、实际旧队列与跨机回滚 | 本节同提交，见 git log |

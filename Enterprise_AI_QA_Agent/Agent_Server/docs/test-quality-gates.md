@@ -286,6 +286,12 @@ PG/MySQL目标仍为空、Redis声明key仍缺失、冲突原字节及源库不�
 独立CLI写新私有JSON并拒绝覆盖，只输出摘要/计数，不访问模型、RustFS或恢复目标。
 该组不证明这些URI远端字节存在/已归档、领域写入链、停写或新清单已接入manifest恢复。
 
+§1204 在同一快照核对每条运行时登记行的绑定 ID、Session、Turn 和 thread。对每条
+携带绑定的任务（含排队任务），先核对任务 Session、Turn 和已登记的完整绑定，再生成
+保留引用。缺少登记、制品引用不同或行身份冲突时，以 `framework_inventory_binding_mismatch`
+记录所属表和身份并拒绝生成清单。只读观察与配对备份共用该规则，不补写登记行。
+未绑定的历史 checkpoint 和只有 pending writes 的命名空间仍须保留在清单中。
+
 §365同模块新增真实RustFS往返：UUID对象实际覆盖两Session的模型request和ToolArtifact，
 新独立dump命令读取inventory，原独立restore命令恢复四个原URI并逐字节核对，再恢复为
 existing=4；原inventory文件和两binding预算/ledger不变。负例覆盖同URI多来源去重、

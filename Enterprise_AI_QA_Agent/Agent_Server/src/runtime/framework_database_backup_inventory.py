@@ -727,7 +727,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     for label, table in tables.items():
         cur.execute("SELECT to_regclass(%s) IS NOT NULL AS present", (table,))
         presence[label] = cur.fetchone()["present"]
-    sessions, bindings = (), []
+    sessions, bindings = (), {}
     task_references = []
     approval_references = []
     resource_cleanup_references = []
@@ -739,23 +739,31 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         sessions = tuple(str(row["id"]) for row in cur.fetchall())
     if presence["runtime_binding"]:
         # Never select owner tokens, epochs, leases or worker authority.
-        cur.execute(sql.SQL("SELECT binding_id,session_id,thread_id,runtime_binding FROM {} ORDER BY binding_id")
+        cur.execute(sql.SQL("SELECT binding_id,session_id,turn_id,thread_id,runtime_binding FROM {} ORDER BY binding_id")
             .format(sql.Identifier(tables["runtime_binding"])))
         for row in cur.fetchall():
             binding = RuntimeBinding.model_validate(row["runtime_binding"])
-            if (binding.binding_id, binding.session_id, binding.thread_id) != (
-                row["binding_id"], row["session_id"], row["thread_id"]):
+            if (binding.binding_id, binding.session_id, binding.turn_id, binding.thread_id) != (
+                row["binding_id"], row["session_id"], row["turn_id"], row["thread_id"]):
+                LOGGER.error("framework_inventory_binding_mismatch", extra={
+                    "binding_id": row["binding_id"], "schema_relation": tables["runtime_binding"]})
                 raise BackupClosureError("Database inventory runtime binding identity differs from its row")
-            bindings.append(binding)
+            bindings[binding.binding_id] = binding
     if presence["agent_task"]:
         cur.execute(sql.SQL(
-            "SELECT id,operation,status,result_status,session_id,runtime_binding,parent_task_id,reference_id,updated_at "
+            "SELECT id,operation,status,result_status,session_id,turn_id,runtime_binding,parent_task_id,reference_id,updated_at "
             "FROM {} WHERE runtime_binding IS NOT NULL ORDER BY id"
         ).format(sql.Identifier(tables["agent_task"])))
         for row in cur.fetchall():
-            raw_binding = row["runtime_binding"]
-            binding = RuntimeBinding.model_validate(raw_binding)
+            binding = RuntimeBinding.model_validate(row["runtime_binding"])
             binding_id = binding.binding_id
+            # Like command admission and owner verification, compare the complete
+            # frozen binding before reducing this task to its retention reference.
+            if (row["session_id"], row["turn_id"], bindings.get(binding_id)) != (
+                binding.session_id, binding.turn_id, binding):
+                LOGGER.error("framework_inventory_binding_mismatch", extra={
+                    "binding_id": binding_id, "task_id": row["id"], "schema_relation": tables["agent_task"]})
+                raise BackupClosureError("Database inventory task binding differs from its row or durable owner")
             task_references.append(FrameworkTaskRetentionReference(
                 task_id=str(row["id"]), operation=str(row["operation"]), status=str(row["status"]),
                 result_status=row["result_status"], session_id=str(row["session_id"]),
@@ -855,7 +863,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
             ))
     # Keep ledger references even if their registration is absent. The
     # inventory records facts, never silently drops unresolved sources.
-    model_binding_ids = {binding.binding_id for binding in bindings}
+    model_binding_ids = set(bindings)
     for label in ("model_call", "model_upload"):
         if presence[label]:
             cur.execute(sql.SQL("SELECT DISTINCT binding_id FROM {} ORDER BY binding_id")
@@ -1073,7 +1081,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         for row in cur.fetchall():
             scope(row)["writes"].append(FrameworkCheckpointWriteInventory(checkpoint_id=row["checkpoint_id"],
                 task_id=row["task_id"], index=row["idx"], channel=row["channel"], task_path=row["task_path"]))
-    by_thread = {binding.thread_id: binding for binding in bindings}
+    by_thread = {binding.thread_id: binding for binding in bindings.values()}
     inventory_scopes = []
     for (thread, namespace), values in sorted(scopes.items()):
         binding = by_thread.get(thread)
@@ -1083,7 +1091,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
             checkpoint_namespace=namespace, binding_id=binding.binding_id if associated else None, **values))
     inventory = FrameworkDatabaseBackupInventory(schema_version=5,source_database=point["database"], checkpoint_schema=schema,
         observed_at=point["observed_at"], database_snapshot=point["snapshot"], source_tables=tables,
-        table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
+        table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings.values()),
         artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
         model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts),
         task_activity_captured=_task_activity_captured(presence), task_references=tuple(task_references),

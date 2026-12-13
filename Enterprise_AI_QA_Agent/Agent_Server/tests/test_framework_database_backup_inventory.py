@@ -180,6 +180,50 @@ async def test_database_inventory_captures_framework_task_retention_facts_withou
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("drift", ["owner_turn", "task_session", "task_turn", "task_release", "unknown_binding"])
+async def test_inventory_rejects_drift_of_another_queued_task_before_publishing(inventory_harness, drift, caplog):
+    from src.runtime import framework_database_backup_inventory as inventory
+    from src.schemas.framework_release import FrameworkReleaseReference
+
+    sample = inventory_harness
+    settings, queued = sample.h.settings, sample.queued
+    table = settings.database.postgres_agent_task_table
+    changes = {
+        "task_release": {"release_reference": FrameworkReleaseReference(
+            archive_sha256="b" * 64, size_bytes=1234, source_revision="c" * 40)},
+        "unknown_binding": {"binding_id": "missing-" + uuid4().hex},
+    }
+    original = await inventory.capture_database_backup_inventory(settings)
+    task, = [row for row in original.task_references if row.binding_id == queued.binding_id]
+    assert task.status == "queued" and queued in original.runtime_bindings
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        try:
+            if drift == "owner_turn":
+                cur.execute(sql.SQL("UPDATE {} SET turn_id=%s WHERE binding_id=%s RETURNING turn_id")
+                    .format(sql.Identifier(inventory.runtime_owner_table(settings))), ("changed", queued.binding_id))
+                assert cur.fetchone()["turn_id"] == "changed"
+            elif drift in changes:
+                # A freshly serialized, internally valid binding can disagree with its owner.
+                changed = queued.model_copy(update=changes[drift])
+                cur.execute(sql.SQL("UPDATE {} SET runtime_binding=%s::jsonb WHERE id=%s RETURNING runtime_binding")
+                    .format(sql.Identifier(table)), (changed.model_dump_json(), task.task_id))
+                assert inventory.RuntimeBinding.model_validate(cur.fetchone()["runtime_binding"]) == changed != queued
+            else:
+                column = "session_id" if drift == "task_session" else "turn_id"
+                value = getattr(sample.second, column)
+                cur.execute(sql.SQL("UPDATE {} SET {}=%s WHERE id=%s RETURNING {}")
+                    .format(sql.Identifier(table), sql.Identifier(column), sql.Identifier(column)), (value, task.task_id))
+                assert cur.fetchone()[column] == value != getattr(queued, column)
+            with pytest.raises(inventory.BackupClosureError, match="binding"):
+                inventory._read_database_backup_inventory(settings, cur)
+            assert any(record.message == "framework_inventory_binding_mismatch" for record in caplog.records)
+        finally:
+            conn.rollback()
+    after = await inventory.capture_database_backup_inventory(settings)
+    assert after.runtime_bindings == original.runtime_bindings and after.task_references == original.task_references
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("phase", ["ready", "invoking", "unknown"])
 async def test_database_inventory_keeps_model_phase_and_composite_identity_read_only(inventory_harness, phase,caplog):
     import logging
@@ -276,10 +320,13 @@ async def test_database_inventory_captures_resource_and_runner_retention_facts(i
 @pytest.mark.asyncio
 async def test_database_inventory_captures_memory_retention_journals(inventory_harness):
     from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
+    from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 
     h = inventory_harness.h
-    relation = postgres_relation_sql((h.settings.database.postgres_memory_table,))
+    settings = h.settings.model_copy(deep=True)
+    settings.database.postgres_memory_table = "inventory_memory_" + uuid4().hex[:12]
+    relation = postgres_relation_sql((settings.database.postgres_memory_table,))
     tables = {
         "emb": derived_postgres_table(relation, "emb_ops"),
         "replica": derived_postgres_table(relation, "vec_replicas"),
@@ -303,7 +350,12 @@ async def test_database_inventory_captures_memory_retention_journals(inventory_h
             cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s::jsonb)").format(sql.Identifier(tables["repair"])),
                 ("repair-1", "replica-op", json.dumps({"status": "unknown", "requested_at": now.isoformat(),
                     "request": {"source_observation": {"memory_id": "memory-1"}}})))
-        result = await capture_database_backup_inventory(h.settings)
+        incomplete = await capture_database_backup_inventory(settings)
+        assert not incomplete.table_presence["memory"] and not incomplete.memory_activity_captured
+        assert len(incomplete.memory_references) == 4
+        await PostgresVectorMemoryStore(settings).initialize()
+        result = await capture_database_backup_inventory(settings)
+        assert result.table_presence["memory"] and result.memory_references == incomplete.memory_references
         assert result.memory_activity_captured is True
         assert {item.source_kind for item in result.memory_references} == {
             "embedding_operation", "vector_replica", "vector_query", "vector_repair"}
@@ -315,8 +367,8 @@ async def test_database_inventory_captures_memory_retention_journals(inventory_h
         assert '"record":' not in serialized and '"embedding":' not in serialized
     finally:
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
-            for table in tables.values():
-                cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(table)))
+            for table in (*tables.values(), settings.database.postgres_memory_table):
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(table)))
 
 
 @pytest.mark.asyncio
