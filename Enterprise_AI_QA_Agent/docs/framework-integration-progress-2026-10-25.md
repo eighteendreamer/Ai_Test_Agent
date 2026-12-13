@@ -42585,3 +42585,17 @@ Agent_Server 下 `& $py -X utf8 -m pytest tests/test_code_review_quality_gate.py
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §13.4、§17.2，P0/H12 | §53–54、§313–314、§1228、§1231 | code_review_quality_gate、capture_code_review_quality、评分测试、质量门 | 2 红 → 2 过，独立 CLI 三场，扩大 100 过 | 供应商真实结构化双例及独立评审、各模式 E3 与部署 E4 仍待验收 | 本节同提交，见 git log |
+
+## 1232. v4 E §12、§13.4、§17.2 与 A3 混合负载经正式审批到浏览器历史（2026-12-13）
+
+§1231 提交 `f8abecd17`。沿 §1230 样本和 test_ai_stream_production_cli 的原 main、正式 API、CLI、审批、SDK、ACK 及 product_browser，新增串行阶段可指定文字序列，用序列长度和原并发阶段请求数冻结总数。原 3 次负载和 5 次账本要求仍保留。窗口三场均在浏览器保存后按原 Job 复读唯一 PG 行及完整 metrics_json 和 verdict。参考 §1229 的数据库清单及 remove_trial_redis_state，结束本场进程后核实结算、只回收本次派生键。未改运行时或生产路由。
+
+沿 §1230 环境，另置 RUN_LIVE_AI_STREAM_PRODUCTION_CLI、RUN_LIVE_EXECUTION_CLI_TESTS、QA_RUN_LIVE_RUSTFS_TESTS 为 1，CLI 使用预检零键、零其他连接的本机 DB10。Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_ai_stream_windows_production_cli.py::test_mixed_text_sla_stays_blocked_after_cli_ack_and_browser_history -v -rs --tb=short --basetemp=C:/qa-1232-<组> --junitxml=.codex-logs/f1232-<组>.xml`。red 1 failed／34.42s，原夹具不支持 serial_texts，未进入负载。target 1 passed／326.63s，JUnit SHA256 bdf0b8cdfe15035216ed0b58f5407156e3819457146a9d37e3b3d9aec2ab3b8f。将读回及清理共用后，full 组改为 `tests/test_ai_stream_windows_production_cli.py tests/test_framework_manifest_trial.py`，**16 passed、0 skipped、0 deselected／929.98s**，JUnit SHA256 0d8dc32933eb5061d23eea8acf9018acd8270040c85f02b1f141fe45c582cff1。3 场主链路及 13 个清理与恢复契约测试。首次手工复读误把非 CLI 的四个临时目录计入三场，断言失败。改按 sdk-main-result.json 实物去重得到恰好三场。
+
+- 混合场使用 f8abecd17 的真实 Git 归档，SHA256 7f84401c2ca6daa1f06761118f2d57c1aeb6ca8822d2cd37edc65e9e95719858。结果 SHA256 c8d2b40de350e626fa39d7aed08d096c7e9eb7e82b78a5142d627e622b85127d，7 次本机请求含规划，6 条根账本、4 条原生消息。首字观测 1/2、输出各 6 Token。Job completed、SLA inconclusive、server_sla not_run、条目 blocked。首阶段及首窗口各一个 ttft_ms.count 缺口。
+- 原通过和样本不足两场为当前源码隔离快照 e07332fffb，归档 295645e51e4b2c38c173beba74096b6411c48793ca473a979b7ccc28f9c470dd，各 6 请求、5 条根账本、4 条原生消息，分别 passed、blocked。后者保留两窗口的 measured_complete_count。
+- 三场均经真实 PG、MySQL、Redis、RustFS、独立进程及 npm run build、Chromium 保存 HTTP 200，页面错误 0，原始终态重复 ACK 后无新请求。每场 3 个 Session、清理 5 键。DB10 复核为空，DB12 原流摘要未变。专属 PG 全部停机清理，保留中继关闭日志，三个进程组 stderr 均无 traceback。两文件 compileall 和限定 diff --check 通过。此处为受控本机 Chat，未实测外部容量或独立安装。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12、§13、§17.2，A3 | §1230、§1232 | ai_stream_production_cli、ai_stream_windows_production_cli、质量门 | 1 红 → 1 过，扩大 16 过 | 外部供应商、完整逐模式 E3 及 F 跨机/生产排空待验收 | 本节同提交，见 git log |

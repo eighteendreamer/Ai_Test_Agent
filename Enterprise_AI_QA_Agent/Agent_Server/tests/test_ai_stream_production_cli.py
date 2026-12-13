@@ -110,12 +110,15 @@ def native_tool_reply(transport,arguments):
     return response
 
 
-def production_replies(transport, decision, phases, *, sla_receipt_mode="literal"):
+def production_replies(transport, decision, phases, *, sla_receipt_mode="literal", serial_texts=()):
     def respond(body):
         systems,users,previous=native_request_parts(transport,body)
         response=_reply(transport)
         if systems == ["Return the reviewed workload fixture."]:
             phase="sdk_load"
+            index=phases.count(phase)
+            if index < len(serial_texts):
+                response=native_text_reply(transport,serial_texts[index])
         elif "Complete Frozen Case and Preparation Data" in "\n".join(systems):
             system="\n".join(systems)
             match=re.search(r'<untrusted_content[^>]*>\s*(\{.*?\})\s*</untrusted_content>',
@@ -184,10 +187,14 @@ def returned_owner_diagnostics(directory, task_ids, binding_id):
 @pytest.mark.parametrize("decision",["approved","denied"])
 async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport,
         frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal",stage_duration_seconds=None,metrics_probe=None,
-        runtime_factory=isolated_runtime,before_worker=None,approval_wait_probe=None,submission_deadline_seconds=300):
+        runtime_factory=isolated_runtime,before_worker=None,approval_wait_probe=None,submission_deadline_seconds=300,
+        serial_texts=()):
     release_store,_,reference=committed_sdk_release
     phases=[]
-    with _provider(transport,response_factory=production_replies(transport,decision,phases,sla_receipt_mode=sla_receipt_mode)) as (provider,sends):
+    replies=production_replies(transport,decision,phases,sla_receipt_mode=sla_receipt_mode,serial_texts=serial_texts)
+    serial_count=len(serial_texts) or 1
+    expected_samples=serial_count+2
+    with _provider(transport,response_factory=replies) as (provider,sends):
         async with runtime_factory(tmp_path) as (settings,processes,run_queue,objects,owned):
             configure_live_rustfs(settings)
             credential=uuid4().hex
@@ -215,7 +222,7 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
             workload=AIStreamLoadPlan.freeze(model_runtime=runtime,model_key=model.key,
                 request=ModelInvocationRequest(system_prompt="Return the reviewed workload fixture.",
                     messages=[{"role":"user","content":"reviewed input"}]),
-                stages=(AIStreamLoadStage(concurrency=1,requests=1),
+                stages=(AIStreamLoadStage(concurrency=1,requests=serial_count),
                     AIStreamLoadStage(concurrency=2,requests=2,duration_seconds=stage_duration_seconds)),sla=frozen_sla)
             processes.env=child_environment(settings)
             port=free_port()
@@ -238,7 +245,7 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     response=await client.put(f"/projects/{project['id']}/case-plans/policy",json={"action_binding_protocol":"case-action-binding-v1"})
                     assert response.status_code==200,response.text
                     content={"objective":"Run only this reviewed SDK workload","ai_stream_load_plan":workload.model_dump(mode="json"),
-                        "expected_completed_samples":3}
+                        "expected_completed_samples":expected_samples}
                     if frozen_sla is not None:
                         content["expected_ai_sla_passed"]=True
                     case=await post(f"/projects/{project['id']}/test-cases",{"case_key":"sdk-main-case","title":content["objective"],
@@ -303,7 +310,7 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     assert len(native_messages)==4
                     for state in (asset.runtime_result.state,asset.runtime_result.snapshot.graph_state):
                         assert messages_to_dict(deserialize_messages(state["framework_messages"]))==native_messages
-                    assert phases.count("sdk_load")== (3 if decision=="approved" else 0)
+                    assert phases.count("sdk_load")== (expected_samples if decision=="approved" else 0)
                     assert phases.count("graph_tool")==phases.count("graph_receipt")==1
                     if metrics_probe is not None:
                         await metrics_probe(client, "completed", sends, phases)
@@ -329,7 +336,7 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                         ledger=[FrameworkModelCallRecord.model_validate(r["record"]) for r in cur.fetchall()]
                     assert job["status"]==(("partial" if expected_formal_status=="blocked" and stage_duration_seconds is not None
                         else "completed") if decision=="approved" else "denied")
-                    assert len(ledger)==(5 if decision=="approved" else 2) and all(r.phase=="completed" for r in ledger)
+                    assert len(ledger)==(expected_samples+2 if decision=="approved" else 2) and all(r.phase=="completed" for r in ledger)
                     if decision=="approved":
                         assert max(r.intent.reserved_input_tokens for r in ledger)>100_000
                         if frozen_sla is not None:
