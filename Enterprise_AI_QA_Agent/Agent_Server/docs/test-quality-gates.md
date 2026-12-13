@@ -160,6 +160,10 @@ is_resumable 从 true 变为 false。工作台持续展示未决项，暂停状�
 构造父进程、原 Worker 和恢复 Worker 的租约管理器。终态空窗用例在强杀前读取真实租约核对 cleanup_stream，
 退出仍仅按本次前缀清理。默认流中的历史条目不由 fixture 消费或删除。
 
+§1220 受控用例的工具任务和制品表由 test_agent_task_dispatch.harness 在构建预算账本前指定，
+工具桥和独立 Worker 使用同一对表，父夹具负责回收。审批等待测试须同时验证账本表名、
+实际运行过程计时、持久等待期间不再计时和重投只确认原结果，不能依赖环境内预先存在的默认表。
+
 §1211 工作台实测入口为 test_framework_operator_browser.py::test_workbench_resumes_before_deciding_paused_sibling。
 沿用 RUN_LIVE_OPERATOR_BROWSER 与 QA_OPERATOR_UI_NODE。真实浏览器从已持久暂停的 Session 打开，继续 202 前后
 保留 B 且禁止裁决，回到待审批后才能显式拒绝。只允许两个指定 POST，原消息不变，B 有应用回执，只有 A 产生工具效果。

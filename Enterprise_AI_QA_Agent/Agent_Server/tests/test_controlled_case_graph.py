@@ -5,7 +5,6 @@ import asyncio
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from types import SimpleNamespace
-from uuid import uuid4
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_to_dict
@@ -74,12 +73,14 @@ async def business_bridge(h, effects, *, approval_required, table_names=None):
     from src.runtime.framework_approval_projection import FrameworkApprovalProjection
     from src.runtime.postgres_tool_job_store import PostgresToolJobStore
     from tests.test_framework_tool_bridge import state_for
-    from tests.test_live_postgres_concurrency import _drop_tables
 
-    suffix = uuid4().hex
-    job_table, artifact_table = table_names or (f"controlled_job_{suffix}", f"controlled_artifact_{suffix}")
-    h.settings.database.postgres_tool_job_table = job_table
-    h.settings.database.postgres_tool_artifact_table = artifact_table
+    # The parent harness owns creation names and teardown, including when a
+    # child is killed. Never redirect a ledger that already froze its source.
+    database = h.settings.database
+    if table_names is not None:
+        assert table_names == (database.postgres_tool_job_table, database.postgres_tool_artifact_table)
+    else:
+        assert h.calls.tool_jobs_table == database.postgres_tool_job_table
     job_store = PostgresToolJobStore(h.settings)
     await job_store.initialize()
     jobs = ToolJobService(job_store)
@@ -102,14 +103,7 @@ async def business_bridge(h, effects, *, approval_required, table_names=None):
     state = state_for(h)
     state.update(available_tool_keys=["inspect_source"], model_visible_tool_keys=["inspect_source"], event_log=[])
     state["context_bundle"]["framework_tool_projection_version"] = 1
-    try:
-        yield SimpleNamespace(runtime=runtime, projection=projection, jobs=jobs, state=state, records=[])
-    finally:
-        # Explicit names borrow the parent's tables in process-loss tests.
-        # Only their creator may clean them up, including on child failures.
-        if table_names is None:
-            _drop_tables(h.settings, [h.settings.database.postgres_tool_artifact_table,
-                h.settings.database.postgres_tool_job_table])
+    yield SimpleNamespace(runtime=runtime, projection=projection, jobs=jobs, state=state, records=[])
 
 
 @pytest.mark.asyncio

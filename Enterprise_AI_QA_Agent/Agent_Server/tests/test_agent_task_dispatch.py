@@ -201,7 +201,10 @@ async def harness():
         pytest.skip("requires real PostgreSQL and Redis")
     settings = get_settings().model_copy(deep=True)
     suffix = uuid4().hex[:12]
-    fields = ("session", "message", "event", "snapshot", "approval", "task_outbox", "agent_task", "agent_attempt")
+    # Freeze the tool relations before a model ledger captures its activity
+    # source. Controlled-case Workers borrow these same parent-owned tables.
+    fields = ("session", "message", "event", "snapshot", "approval", "task_outbox", "agent_task", "agent_attempt",
+        "tool_job", "tool_artifact")
     tables = [f"agent_test_{field}_{suffix}" for field in fields]
     for field, table in zip(fields, tables):
         setattr(settings.database, f"postgres_{field}_table", table)

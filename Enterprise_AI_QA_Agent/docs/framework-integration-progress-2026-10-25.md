@@ -42439,3 +42439,15 @@ Agent_Server 沿 §1214 隔离命令，红测选 test_configured_review_quality_
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/D §10–13、§17.2 | §1219 | test_code_review_quality_capture_cli、execution_contract、质量门 | 2红→30绿，四场独立 CLI 通过 | 真实端点协议仍失败，独立质量评分、逐模式 E3 与部署门未关闭 | 本节同提交，见 git log |
+
+## 1220. v4 E §12、C §6.3/H09、F §14.1–14.2 正式用例审批强杀与工具计时来源（2026-12-13）
+
+§1219 提交 `136ad281d`。在 §1214 的隔离入口运行 `tests/test_controlled_case_approval_wait_process.py tests/test_controlled_case_approval_recovery_process.py tests/test_framework_release_workers.py tests/test_framework_route_rollback.py tests/test_framework_deployment_preflight.py -x`，f1220-ef **4 passed、1 failed、52 未执行／180.24s**。after_commit_before_reply 在两次 receipt-only 后检查等待时长报 UndefinedTable: agent_tool_jobs。PostgresFrameworkModelCalls.__init__ 在 formal_case 组装时已冻结工具表，后建的 business_bridge 又改成 controlled_job_ 随机表。若环境碰巧有默认表，会查到错误数据来源。f1220-source 选择 `tests/test_controlled_case_approval_wait_process.py::test_borrowed_process_tables_survive_bridge_return_or_failure tests/test_controlled_case_approval_wait.py::test_formal_running_worker_is_charged_until_its_actual_return`，**3 failed／21.14s**，两个父进程断言直接捕获表名不相等，正常运行计时同样 UndefinedTable。
+
+沿 test_agent_task_dispatch.harness 现有独立关系名分配和父进程逆序回收机制，工具任务与制品和 Session 其余表一起预分配名称。工具桥按该配置初始化，不再重定向，借用者核对原表，父夹具统一回收。保留真实预算 SQL、独立进程、60 秒等待不计时、源消息及终态只 ACK 全部断言。生产代码、数据库 schema 和实际时限无改动。
+
+Agent_Server 运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_controlled_case_approval_wait.py::test_formal_running_worker_is_charged_until_its_actual_return tests/test_controlled_case_approval_wait_process.py tests/test_controlled_case_approval_recovery_process.py tests/test_framework_release_workers.py tests/test_framework_route_rollback.py tests/test_framework_deployment_preflight.py tests/test_controlled_case_graph.py::test_direct_graph_uses_original_governance_job_approval_and_projection tests/test_controlled_case_adapter.py::test_controlled_adapter_captures_original_terminal_budget_and_business_tool_material tests/test_controlled_case_native_reader.py::test_source_only_original_retains_real_business_tooljob_and_projection_material tests/test_agent_task_dispatch.py -x -v -rs --tb=short --basetemp=C:/qa-1220-green --junitxml=.codex-logs/f1220-green.xml`。**93 passed、0 skipped、0 deselected／1181.02s**。原运行计时 1、正式审批等待进程 6、正式审批恢复进程 16、旧归档 Worker 5、路由 24、部署预检 6、工具桥直接图 2、适配器 4、原生 reader 1、调度 28。JUnit SHA256 db730eac5807f61cc6794ca8cb95aca98c63e1907a078f8926efb20a41dcaaec。含真实 PG/Redis、独立 Worker、固定历史源码 b6646d89c 与 d3b6ad24e、官方图和本机受控服务。预检有夹具清单，旧源码共用当前依赖。三次专属 PG 已停机清理，DB12 仅原 stream，摘要不变。三文件 compileall 和限定 diff --check 通过；当前 Agent 中无 ruff/mypy/pyright。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.3、E §12、F §14.1–14.2 | §1220 | test_agent_task_dispatch、test_controlled_case_graph、test_controlled_case_approval_wait_process、质量门 | 真实强杀1红、定位3红→93通过 | 夹具变更后另核 P0；独立安装与跨主机、生产灰度、实际旧队列处置不由本组替代 | 本节同提交，见 git log |

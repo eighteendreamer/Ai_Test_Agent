@@ -25,6 +25,7 @@ async def test_borrowed_process_tables_survive_bridge_return_or_failure(pending_
     from tests.test_controlled_case_graph import business_bridge
 
     p = pending_formal
+    assert p.s.calls.tool_jobs_table == p.h.settings.database.postgres_tool_job_table
     before = counts(p.h), database_digest(p.s)
     class ChildFixtureFailure(RuntimeError):
         pass
