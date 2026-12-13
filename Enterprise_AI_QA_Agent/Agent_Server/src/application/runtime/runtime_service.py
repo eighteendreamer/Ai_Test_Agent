@@ -550,6 +550,14 @@ class RuntimeService:
                     + ", ".join(mismatch_fields))
             if (projection_identity is not None and projection_identity.binding != frozen_binding):
                 raise FrameworkPauseRecoveryRequired("Framework pause result identity differs from its original binding")
+        original_tool_materials = []
+        if continuation_plan is not None and projection_identity is not None:
+            async def freeze_approval_input(raw):
+                await self._framework_approval_continuation.record_graph_input(
+                    owner, continuation_plan.approval.id, continuation_plan.receipt.decision_id, raw,
+                    on_applied_materials=original_tool_materials.extend)
+
+            on_graph_input = freeze_approval_input
         if projection_identity is not None and (
             projection_identity.binding != request.runtime_binding
             or (on_graph_input is None and framework_graph_input is None)
@@ -573,7 +581,6 @@ class RuntimeService:
             streamed_output = True
 
         tool_records: list[dict[str, Any]] = list(state.get("tool_results") or [])
-        original_tool_materials = []
         if framework_pending_tool_materials:
             binding = request.runtime_binding
             if not continue_from_checkpoint or binding is None:
@@ -961,6 +968,7 @@ class RuntimeService:
         if native_pause is not None:
             return await self._build_deep_agent_paused_result(
                 session, state, result=result, pilot_stage=pilot_stage, native_pause=native_pause,
+                original_tool_materials=original_tool_materials,
                 projection_identity=projection_identity, acknowledged_pause_events=acknowledged_pause_events,
             )
         if approvals:
@@ -1037,7 +1045,7 @@ class RuntimeService:
 
     async def _build_deep_agent_paused_result(
         self, session: SessionRecord, state: dict[str, Any], *, result, pilot_stage: str,
-        native_pause: dict[str, Any], projection_identity: FrameworkProjectionIdentity | None,
+        native_pause: dict[str, Any], projection_identity: FrameworkProjectionIdentity | None, original_tool_materials,
         acknowledged_pause_events: int = 0,
     ) -> RuntimeTurnResult:
         try:
@@ -1103,7 +1111,8 @@ class RuntimeService:
         return RuntimeTurnResult(output_text="", events=self._events_from_log(session.id, state["event_log"]),
             snapshot=snapshot, approvals=state["pending_approvals"], state=state,
             tool_messages=self._to_chat_messages(state["turn_id"], state["tool_results"],
-                binding_id=binding.binding_id, previous_messages=session.messages, event_log=state["event_log"]),
+                binding_id=binding.binding_id, previous_messages=session.messages, event_log=state["event_log"],
+                original_materials=original_tool_materials),
             pending_turn=pending_turn)
 
     async def _build_deep_agent_interrupted_result(
@@ -1251,14 +1260,10 @@ class RuntimeService:
         state.update(pending_turn={}, termination_reason="", control_state="resuming")
         await append_graph_event_durable(state, "turn.resumed", "deepagents.hitl", "Owned native approval continuation started.",
             approval_id=approval_id, decision_id=decision_id, continue_from_checkpoint=plan.continue_from_checkpoint)
-        async def freeze_graph_input(raw):
-            await self._framework_approval_continuation.record_graph_input(owner, approval_id, decision_id, raw)
-
         result = await self._execute_observed(session, request, state,
             lambda: self._execute_deep_agent_turn(session, request, state=state,
                 pilot_stage=self._deep_agent_pilot_stage(), on_model_chunk=on_model_chunk, continuation_plan=plan,
-                returned_event_offset=persisted_events, projection_identity=projection_identity,
-                on_graph_input=freeze_graph_input if projection_identity is not None else None))
+                returned_event_offset=persisted_events, projection_identity=projection_identity))
         result.events = result.events[persisted_events:]
         if on_runtime_result is not None:
             await on_runtime_result(result)
@@ -2218,7 +2223,7 @@ class RuntimeService:
 
             message = next(message for message in self._to_chat_messages(state["turn_id"], tool_records,
                 binding_id=binding.binding_id, previous_messages=previous_messages, event_log=state["event_log"],
-                harness=tool_harness)
+                original_materials=original_materials if original_materials is not None else (), harness=tool_harness)
                 if message.metadata["tool_call_id"] == call_id)
             material = FrameworkToolProjection.capture(binding=binding, source=identity, record=result.record,
                 message=message, model_content=content,

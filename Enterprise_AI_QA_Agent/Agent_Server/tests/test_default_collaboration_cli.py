@@ -1,11 +1,27 @@
 """Default collaboration through main and separate workers, with a loopback model."""
 import json
+from datetime import datetime
+from uuid import uuid4
 
+import httpx
 import pytest
 
+from src.core.config import FrameworkMessageSubmissionPolicy
+from src.infrastructure.model_config_store import MySQLModelConfigStore
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.redis_task_queue import RedisTaskQueue
+from src.runtime.framework_approval_journal import FrameworkApprovalJournal
+from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+from src.runtime.postgres_task_outbox import PostgresTaskOutbox
+from src.schemas.model_config import ModelCapabilitiesOverride
+from src.schemas.runtime_binding import RuntimeBinding
+from src.schemas.settings import ModelConfigUpdateRequest
+from tests import test_framework_chat_models as providers
 from tests.test_code_review_stream_cli import (
-    pytestmark, test_code_review_provider_prefix_is_persisted_and_replayed_before_completion as run_stream,
+    owned_stream_runtime, pytestmark,
+    test_code_review_provider_prefix_is_persisted_and_replayed_before_completion as run_stream,
 )
+from tests.test_execution_worker_cli import child_environment, free_port, wait_api
 from tests.test_framework_release_binding import current_source_release
 
 
@@ -34,3 +50,208 @@ async def test_default_collaboration_uses_current_history_and_preserves_turn_bou
     assert followup["model_calls"] == 4 and followup["current_input_count"] == 1
     assert followup["original_phases"] == ["completed", "completed" if control == "queued_followup" else "unknown"]
     assert observation["removed_objects"] == (16 if control == "queued_followup" else 13)
+
+
+@pytest.mark.asyncio
+async def test_default_mixed_approvals_keep_original_order_after_worker_restart(tmp_path, current_source_release):
+    await exercise_default_approvals(tmp_path, current_source_release)
+    saved = json.loads((tmp_path / "postgres-finally.json").read_bytes())
+    approvals = saved["postgres_approval_table"]
+    assert len(approvals) == 2
+    by_call = {item["metadata"]["call_id"]: item for item in approvals}
+    assert {key: row["status"] for key, row in by_call.items()} == {"A": "denied", "B": "approved"}
+    jobs = saved["postgres_tool_job_table"]
+    assert len(jobs) == 2
+    for key, item in by_call.items():
+        job, = [row for row in jobs if row["id"] == item["metadata"]["tool_job_id"]]
+        assert job["tool_key"] == "cli-executor"
+        if key == "B":
+            assert job["status"] == "completed" and job["attempt"] == 1
+            assert job["output_payload"]["stdout"].strip() == "DEFAULT_APPROVED_B"
+            assert job["output_payload"]["exit_code"] == 0
+        else:
+            assert job["status"] == "denied" and job["started_at"] is None
+    final, = [s["graph_state"] for s in saved["postgres_snapshot_table"] if s["stage"] == "completed"]
+    assert (final["mode_key"], final["selected_agent_key"]) == ("default", "coordinator")
+    messages = final["framework_messages"]
+    assert [m["type"] for m in messages] == ["human", "ai", "tool", "tool", "ai"]
+    assert [m["data"]["tool_call_id"] for m in messages[2:4]] == ["A", "B"]
+    assert messages[-1]["data"]["content"] == "fixture answer"
+    evidence = json.loads((tmp_path / "stream-cleanup.json").read_bytes())
+    assert evidence["sessions"] == evidence["bindings"] == 1
+
+
+async def exercise_default_approvals(directory, release):
+    transport = "openai_chat_completions"
+    calls = [(key, "cli-executor", {"shell": "powershell", "command": "Write-Output " + marker})
+        for key, marker in (("A", "DEFAULT_DENIED_A"), ("B", "DEFAULT_APPROVED_B"))]
+    reply = providers._tool_reply(transport, tool_calls=calls)
+    reply["id"] = "chatcmpl_default_pair"
+    with providers._provider(transport, first_reply=reply) as (url, requests):
+        async with owned_stream_runtime(directory) as (settings, processes, _, _, _):
+            store, reference = release
+            path = directory / "approval-release.json"
+            path.write_text(reference.model_dump_json(), encoding="utf-8")
+            config = settings.deep_agents
+            config.enabled = config.checkpoint_enabled = config.governed_tools_enabled = True
+            config.new_turns_enabled = True
+            config.read_only_filesystem_enabled = config.cognitive_subagents_enabled = False
+            config.pilot_mode_keys = ["default"]
+            config.release_store, config.release_reference = store, path
+            config.message_submission_policy = FrameworkMessageSubmissionPolicy(
+                checkpoint_namespace="default-approval:v2", max_calls=2, max_tokens=1_000_000, deadline_seconds=300)
+            models = MySQLModelConfigStore(settings)
+            models.initialize()
+            model = models.upsert(ModelConfigUpdateRequest(model_name="default-local", provider="openai",
+                transport=transport, base_url=url, api_key=uuid4().hex, is_active=True, use_provider_defaults=False,
+                capability_overrides=ModelCapabilitiesOverride(streaming=True), max_output_tokens=2048))
+            settings.orchestration.agent_task_v2_consumer_group = "approval-" + uuid4().hex[:16]
+            queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
+                group=settings.orchestration.agent_task_v2_consumer_group, socket_timeout_seconds=1)
+            await queue.connect()
+            try:
+                port = free_port()
+                async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}/api/v1", timeout=60) as client:
+                    async def start_api(name):
+                        processes.env = child_environment(settings)
+                        child = processes.start(name, "-m", "uvicorn", "src.main:app",
+                            "--host", "127.0.0.1", "--port", str(port))
+                        await wait_api(client, child)
+                        return child
+
+                    async def post(route, body, status=202):
+                        response = await client.post(route, json=body)
+                        assert response.status_code == status, (route, response.status_code, response.text)
+                        return response.json()
+
+                    async def get(suffix=""):
+                        response = await client.get(base + suffix)
+                        response.raise_for_status()
+                        return response.json()
+
+                    async def worker(name):
+                        await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
+                        child = processes.start(name, "-m", "src.cli.run_agent_v2_worker", "--once",
+                            "--worker-id", name, "--release-store", str(store), "--release-reference", str(path))
+                        assert await processes.wait(child, timeout=300) == 0
+                        assert not await queue.pending()
+
+                    api = await start_api("default-api")
+                    project = await post("/projects", {"project_key": "default-" + uuid4().hex,
+                        "name": "Default approval fixture"}, 201)
+                    session = await post("/sessions", {"mode_key": "default", "project_id": project["id"]}, 200)
+                    base = "/sessions/" + session["id"]
+                    message = await post(base + "/messages", {"mode_key": "default", "agent_key": "coordinator",
+                        "model_key": model.key, "content": "Print the two fixed local markers only after approval.",
+                        "context": {"requested_tool_keys": ["cli-executor"]},
+                        "metadata": {"client_message_id": "default-pair"}})
+                    task = message["task"]
+                    binding = RuntimeBinding.model_validate(task["runtime_binding"])
+                    assert binding.runtime_kind == "deepagents"
+                    await worker("default-message")
+                    waiting = await get()
+                    assert waiting["status"] == "waiting_approval" and len(requests) == 1
+                    assert "cli-executor" in {t["function"]["name"] for t in requests[0]["body"]["tools"]}
+                    pending = waiting["pending_approvals"]
+                    assert len(pending) == 2
+                    by_call = {a["metadata"]["call_id"]: a for a in pending}
+                    assert len({a["metadata"]["deep_agent_interrupt_id"] for a in pending}) == 2
+                    for key, name, arguments in calls:
+                        approval = by_call[key]
+                        assert approval["tool_key"] == name and approval["metadata"]["arguments"] == arguments
+                        assert approval["metadata"]["framework_binding_id"] == binding.binding_id
+                    jobs = await get("/tool-jobs")
+                    assert len(jobs) == 2 and all(j["status"] == "waiting_approval" and j["started_at"] is None for j in jobs)
+                    budgets = PostgresFrameworkModelCalls(settings)
+                    initial = await budgets.snapshot(binding)
+                    assert initial.reserved_calls == 1
+                    await processes.stop(api)
+                    config.pilot_mode_keys = []
+                    await start_api("default-rollback-api")
+                    assert (await get())["pending_approvals"] == pending
+                    decisions = {}
+                    for key, choice in (("B", "approved"), ("A", "denied")):
+                        route = base + "/approvals/" + by_call[key]["id"]
+                        body = {"decision": choice, "client_request_id": uuid4().hex}
+                        continuation = (await post(route, body))["task"]
+                        assert continuation["runtime_binding"] == task["runtime_binding"]
+                        assert continuation["turn_id"] == task["turn_id"] and continuation["operation"] == "approval_resume"
+                        decisions[key] = continuation["id"]
+                        retry = await post(route, dict(body, client_request_id=uuid4().hex))
+                        assert retry["task"]["id"] == continuation["id"]
+                        await post(route, {"decision": "approved" if choice == "denied" else "denied"}, 409)
+                        await worker("default-resume-" + key)
+                        if key == "B":
+                            partial = await get()
+                            assert partial["status"] == "waiting_approval"
+                            assert [a["id"] for a in partial["pending_approvals"]] == [by_call["A"]["id"]]
+                            assert len(requests) == 1 and await budgets.snapshot(binding) == initial
+                            partial_jobs = {j["id"]: j for j in await get("/tool-jobs")}
+                            assert partial_jobs[by_call["A"]["metadata"]["tool_job_id"]]["started_at"] is None
+                            approved = partial_jobs[by_call["B"]["metadata"]["tool_job_id"]]
+                            assert approved["status"] == "completed" and approved["attempt"] == 1
+                    complete = await get()
+                    assert complete["status"] == "completed" and not complete["pending_approvals"]
+                    final = await budgets.snapshot(binding)
+                    assert final.reserved_calls == len(requests) == 2 and final.actual_tokens == 20
+                    tools = [row for row in requests[1]["body"]["messages"] if row["role"] == "tool"]
+                    assert [row["tool_call_id"] for row in tools] == ["A", "B"]
+                    assert "exit code 0" in tools[1]["content"]
+                    history = "/events/history?limit=500"
+                    events = await get(history)
+                    for event in ("approval.resolved", "approval.continuation_queued"):
+                        assert [e["payload"]["approval_id"] for e in events if e["type"] == event] == [
+                            by_call[key]["id"] for key in ("B", "A")]
+                    # SessionService emits one persistence event per invocation,
+                    # including the two nonterminal waits in this same Turn.
+                    outcomes = [e["payload"] for e in events if e["type"] == "turn.completed"]
+                    assert [(e["turn_id"], e["session_status"], e["approval_count"]) for e in outcomes] == [
+                        (task["turn_id"], "waiting_approval", 2), (task["turn_id"], "waiting_approval", 1),
+                        (task["turn_id"], "completed", 0)]
+                    settled_jobs = await get("/tool-jobs")
+                    assert approved in settled_jobs
+
+                    def originals():
+                        journal = FrameworkApprovalJournal(settings)
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            receipts = [journal.get_receipt_in_transaction(cur, by_call[key]["id"]) for key in ("B", "A")]
+                            assert all(r.state == "delivered" and r.applied_at is not None for r in receipts)
+                            cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} "
+                                "WHERE session_id=%s ORDER BY id", (session["id"],))
+                            tasks = cur.fetchall()
+                            assert {t["id"] for t in tasks} == {task["id"], *decisions.values()}
+                            cur.execute(f"SELECT payload FROM {settings.database.postgres_task_outbox_table} "
+                                "WHERE stream=%s ORDER BY id", (queue.stream,))
+                            deliveries = [row["payload"] for row in cur.fetchall()]
+                            assert [d["task_id"] for d in deliveries] == [task["id"], decisions["B"], decisions["A"]]
+                            return receipts, tasks, deliveries
+
+                    before = originals()
+                    repeated = await post(base + "/approvals/" + by_call["A"]["id"], {"decision": "denied"})
+                    assert repeated["task"]["id"] == decisions["A"]
+                    await queue.enqueue(before[2][-1])
+                    await worker("default-terminal-replay")
+                    assert originals() == before and await budgets.snapshot(binding) == final
+                    replayed = await get()
+                    # list_turn stamps one statement_timestamp() per GET. All
+                    # persisted fields, including decision times, must be exact.
+                    progress = complete["framework_approval_progress"]
+                    assert len(progress) == 2 and all(row["phase"] == "applied" for row in progress)
+                    assert {row["approval_id"]: row["outcome"] for row in progress} == {
+                        by_call["B"]["id"]: "tool_result", by_call["A"]["id"]: "rejected"}
+                    prior_time, = {row["observed_at"] for row in progress}
+                    read_time, = {row["observed_at"] for row in replayed["framework_approval_progress"]}
+                    assert datetime.fromisoformat(read_time) > datetime.fromisoformat(prior_time)
+                    assert replayed == {**complete, "framework_approval_progress": [
+                        {**row, "observed_at": read_time} for row in progress]}
+                    assert await get(history) == events
+                    assert await get("/tool-jobs") == settled_jobs and len(requests) == 2
+                    (directory / "default-approval.json").write_text(json.dumps({
+                        "binding": binding.binding_id, "turn": task["turn_id"], "decisions": decisions,
+                        "wire_order": [row["tool_call_id"] for row in tools], "model_calls": len(requests),
+                        "outcomes": [[e["session_status"], e["approval_count"]] for e in outcomes],
+                        "actual_tokens": final.actual_tokens, "events": len(events),
+                        "receipts": [r.model_dump(mode="json") for r in before[0]],
+                    }, indent=2), encoding="utf-8")
+            finally:
+                await queue.close()

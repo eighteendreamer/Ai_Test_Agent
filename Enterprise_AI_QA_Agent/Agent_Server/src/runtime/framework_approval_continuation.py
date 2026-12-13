@@ -61,7 +61,7 @@ class FrameworkApprovalContinuation:
             "receipt_state": plan.receipt.state, "continue_from_checkpoint": plan.continue_from_checkpoint})
         return plan
 
-    async def record_graph_input(self, owner, approval_id, decision_id, raw):
+    async def record_graph_input(self, owner, approval_id, decision_id, raw, *, on_applied_materials=None):
         """Freeze per-task application inputs before invoking Command/None.
 
         No upstream counterpart (checked: prepared graph input, approval
@@ -71,6 +71,7 @@ class FrameworkApprovalContinuation:
         """
         from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, FrameworkApprovalGraphInput, parse_graph_input_asset
         from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
+        from src.runtime.framework_tool_materials import read_prepared_approval_materials
 
         asset = FrameworkPreparedGraphInputAsset.model_validate(raw)
 
@@ -106,10 +107,19 @@ class FrameworkApprovalContinuation:
                     raise FrameworkApprovalRecoveryRequired("Approval graph input cannot change a completed application source")
                 inputs = dict(manifest.get("approval_graph_inputs", {}))
                 payload = original.model_dump(mode="json")
+                # JSONB preserves the record, not the order used to render its
+                # download descriptors. Authenticate earlier terminal slots
+                # exactly as in the result reader, before invoking this graph.
+                materials = ()
+                if initial.feature_flags.get("tool_projection_version") in {2, 3}:
+                    records = [row for row in asset.runtime_preparation.initial_state["tool_results"]
+                        if row.get("approval_id") is not None and row["status"] != "waiting_approval"]
+                    materials = tuple(read_prepared_approval_materials(cur, owner.binding, inputs, records,
+                        continuation=self).values())
                 if owner.task_id in inputs:
                     if inputs[owner.task_id] != payload:
                         raise FrameworkApprovalRecoveryRequired("Original approval graph input is immutable")
-                    return original
+                    return original, materials
                 inputs[owner.task_id] = payload
                 manifest["approval_graph_inputs"] = inputs
                 cur.execute("SELECT clock_timestamp() AS now")
@@ -120,17 +130,19 @@ class FrameworkApprovalContinuation:
                 assert_runtime_owner(cur, self._settings, owner)
                 cur.execute(f"UPDATE {table} SET record=%s::jsonb WHERE binding_id=%s",
                     (saved.model_dump_json(), owner.binding.binding_id))
-                return original
+                return original, materials
 
         try:
-            saved = await asyncio.to_thread(save)
+            saved, materials = await asyncio.to_thread(save)
+            if on_applied_materials is not None:
+                on_applied_materials(materials)
         except Exception as exc:
             logger.warning("framework_approval_graph_input_rejected", extra={"task_id": owner.task_id,
                 "binding_id": owner.binding.binding_id, "error_type": type(exc).__name__})
             raise
         logger.info("framework_approval_graph_input_frozen", extra={"task_id": owner.task_id,
             "binding_id": owner.binding.binding_id, "owner_epoch": owner.owner_epoch,
-            "asset_sha256": saved.graph_input_asset.asset_sha256})
+            "asset_sha256": saved.graph_input_asset.asset_sha256, "applied_tool_count": len(materials)})
         return saved
 
     async def settle(self, owner, approval_id, decision_id, *, rejection_projector=None):

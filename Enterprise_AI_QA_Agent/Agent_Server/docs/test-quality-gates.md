@@ -2132,3 +2132,7 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1237 试点模式选择同时约束新消息提交和未绑定 Turn 的运行时入口。配置未提供时沿用 code_review 默认。显式空数组或配置解析后为空时不接收任何新试点模式，记录 deep_agent_pilot_modes_empty。请求上下文不能重开模式。已有有效绑定仍按原运行时与制品能力执行。该选择不能替代紧急停止或全局能力开关。
 
 §1239 默认协作与代码审查共用独立 main、v2 Worker 和流式回放验收。显式 RUN_LIVE_EXECUTION_CLI_TESTS=1，分配空闲 QA_ISOLATED_RUNTIME_REDIS_URL、独立测试 PG、可用的测试 MySQL/RustFS，运行 tests/test_default_collaboration_cli.py 与 tests/test_code_review_stream_cli.py。前者用 default/coordinator，当前会话计数必须经 session-history，无文件工具，排队与主动中断各两回合。断言真实请求、首帧持久化、未结调用保守计量、终态重投不重执、两次 ToolJob 的 Turn 身份与当前会话范围。后者保留只读样本四场。自有桶与流在退出时清理，外部注入资源由外层夹具持有。模型是回环合成服务，不能证明供应商质量或授权生产切换。
+
+§1240 同一绑定下依次批准 B、拒绝 A 时，默认协作必须在试点名单清空和 API 重启后继续处理旧审批。测试入口 test_default_mixed_approvals_keep_original_order_after_worker_restart 使用本机固定 Write-Output 和合成模型。两次等待及最终提交的 turn.completed 载荷须按顺序为 waiting_approval/2、waiting_approval/1、completed/0。只有最后一条是完成终态。GET 审批进度 observed_at 是本次查询时间，决定、送达、应用时间须不变。
+
+原工具投影版本 2、3 的已结审批，在下一次审批冻结图输入时经同事务的 read_prepared_approval_materials 核验。回调、暂停与终态共用已认证原文。JSONB 中对象的键序不能用于重建已发布文本。原件、序位或已发布消息冲突仍须拒绝。回归同时运行 test_framework_approval_graph_input.py 的 test_sibling_approval_preserves_published_download_descriptors 两分支和 test_framework_approval_material_slots.py。

@@ -369,6 +369,42 @@ async def test_only_completed_approval_turn_replaces_cross_turn_transcript(prepa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["denied", "approved"])
+async def test_sibling_approval_preserves_published_download_descriptors(prepared_approval_runtime, decision):
+    """The CLI transcript's download_urls object changes key order in JSONB."""
+    h = prepared_approval_runtime
+    handlers = h.runtime._tool_runtime_service._handlers
+    original = handlers["inspect_value"]
+
+    async def with_transcript(arguments, context):
+        return {**await original(arguments, context),
+            "artifacts": [{"type": "cli_transcript", "label": "result.json", "content": "{}"}]}
+
+    handlers["inspect_value"] = with_transcript
+    monitor = asyncio.create_task(asyncio.Event().wait())
+    try:
+        first = await claim_decision(h)
+        partial = await h.sessions.execute_claimed_approval(first, ownership_monitor=monitor)
+        published, = [m for m in partial.session.messages if m.metadata.get("tool_call_id")]
+        descriptor, = json.loads(published.content.split("\n\n", 1)[1])["download_urls"]
+        stored = await h.store.get_session(h.session_id)
+        records = stored.metadata["pending_turn"]["graph_state"]["tool_results"]
+        completed, = [r for r in records if r["status"] == "completed"]
+        restored, = completed["output"]["download_urls"]
+        assert descriptor == restored and list(descriptor) != list(restored)
+        await h.tasks.finish(first, status="completed", result_status="waiting_approval")
+        second = await claim_decision(h, key="A", decision=decision)
+        final = await h.sessions.execute_claimed_approval(second, ownership_monitor=monitor)
+        assert final.session.status.value == "completed"
+        assert [m for m in final.session.messages if m.id == published.id] == [published]
+        assert [key for key, _ in h.effects] == (["B", "A"] if decision == "approved" else ["B"])
+        await h.tasks.finish(second, status="completed", result_status="completed")
+    finally:
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_original_prepared_graph_input_is_read_by_its_immutable_runtime_binding(prepared_approval_runtime):
     h = prepared_approval_runtime
     stage = h.stages.get(h.initial_task_id, h.session_id)
