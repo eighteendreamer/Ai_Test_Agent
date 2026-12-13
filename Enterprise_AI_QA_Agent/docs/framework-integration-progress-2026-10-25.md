@@ -42407,3 +42407,13 @@ Agent_Server，沿 §1210 现有 bigdata-major 内本轮专属 PG19 和 Redis DB
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0、A1/A2/A3、§13.4 | §1216 | model_policy、approval_recovery、application_projection、partial_projection_recovery | 173 通过 | H08–H10/H12 消费方复验，D 供应商质量、逐模式 E3、F 部署及存量 | 本节同提交，见 git log |
+
+## 1217. v4 B/C §4–6、§11、H08/H09/H10/H12 上下文、预算及持久事件消费（2026-12-13）
+
+§1216 提交 `697a83d30`。复用本机 C:/qa-saver-conformance-20261208，git rev-parse 与 JUnit official_saver_revision 均为 fde3068970679184b68d3d068a92c83c966a4888，按原 fixture 核对 17 份文件，不下载。Agent_Server 按 §1214 配置，另设 FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT 指向该目录，运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_saver_conformance.py tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_model_calls.py tests/test_framework_model_budget_projection.py tests/test_framework_assistant_stream.py tests/test_session_event_delivery.py -v -rs --tb=short --basetemp=C:/qa-1217-contracts --junitxml=.codex-logs/f1217-contracts.xml`。
+
+**187 passed、2 skipped、0 deselected／88.95s**。Saver 2、Turn 上下文 24、transcript 55、模型账本 30、预算投影 28、流式 14、事件投递 34 通过。test_session_event_delivery 内事务排序和独立进程发布的内存参数按原逻辑跳过，两项 PostgreSQL 参数均通过。官方内部报告 FULL，六类支持能力共 66 项，delete_for_runs、copy_thread、prune 未实现扩展各跳过 1 次，独立移除 Delta 读者负对照仍按项目要求拒绝。官方内部计数不并入 pytest。真实 HTTP 断线后台继续、跨进程事件、1005 项分页、本机受控 SDK 及替身分层验证。JUnit SHA256 3b96f77bdea91a203edb66d0316ef2ba32244efbedc32424b334262adbd8a123，临时 PG 停机清理，DB12 原流摘要不变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/C、H08/H09/H10/H12 | §1217 | 上述七模块既有实现 | 187 通过、2 内存参数跳过，PG 对应项通过 | D 实际提供方质量、E 各模式与 F 部署验收不能由公共回归替代 | 本节同提交，见 git log |
