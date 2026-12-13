@@ -13,7 +13,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from test_case_plan_run_creation import planned
+from test_case_plan_run_creation import assert_public_result, planned, recorded_failure
 from test_case_planning import finish, item, active_case
 from test_case_planning_tasks import SubmissionModel, delivery, expire
 from test_run_item_dependencies import finish as complete
@@ -84,7 +84,9 @@ async def regression_environment(tmp_path):
         left = (await store.claim_items(run_id=parent.run.id, worker_id="parent", limit=20, lease_seconds=60, now=now))[0]
         await complete(store, left, now, {"preparations": {"seed": {"status": "passed", "output": {"id": "old-seed"}}}})
         right = (await store.claim_items(run_id=parent.run.id, worker_id="parent", limit=20, lease_seconds=60, now=now))[0]
-        failure = await complete(store, right, now, {"case_output": {"verified": False}}, status="failed")
+        await store.start_item(right[0].id, right[1].lease_token, now)
+        failure = await store.complete_item(right[0].id, right[1].lease_token,
+            recorded_failure(case_output={"verified": False}), now)
         original = await store.get_run(parent.run.id)
         document_file = tmp_path / "regression-requirements.md"
         document_file.write_text("# 新版本准备依据\nPOST /fixtures 创建本次数据，响应 body.new_id。\n查询后检查末尾验证点，不复用父运行数据。\n", encoding="utf-8")
@@ -147,6 +149,7 @@ async def test_regression_submission_returns_queryable_task_without_model_or_run
         assert frozen.source_results_by_case == {env.failure.case_id: env.failure.id}
         assert frozen.parent_run_id == env.parent.run.id
         assert frozen.context["failures"][0]["result_id"] == env.failure.id
+        assert_public_result(frozen.context["failures"][0])
         assert claim.checkpoint.plan.regression == frozen
         changed = claim.checkpoint.model_copy(deep=True)
         changed.plan.regression.mode_key = "ui_automation"
@@ -211,6 +214,8 @@ async def test_regression_response_resume_keeps_scope_document_and_original_fail
         completed = await restored.get(task.project_id, task.id)
         assert completed.status == "completed" and completed.attempt_no == 2
         assert completed.round_count == 3 and len(env.service._models.requests) == 3
+        for request in env.service._models.requests:
+            assert_public_result(json.loads(request.messages[0]["content"])["constraints"]["regression"]["failures"][0])
         with pytest.raises(ContinuationLeaseLostError):
             await save(*interrupted[0], message="expired attempt cannot replace recovered plan")
         plan = await env.service.get(task.project_id, completed.plan_id)
@@ -298,6 +303,8 @@ async def test_fixed_version_regression_task_does_not_invoke_model_and_replay_ig
         assert completed.status == "completed" and completed.round_count == 0
         plan = await env.service.get(task.project_id, completed.plan_id)
         assert plan.regression.required_case_versions == {env.failure.case_id: env.failure.case_version_id}
+        assert_public_result(plan.rounds[0]["failures"][0])
+        assert_public_result(plan.regression.context["failures"][0])
         assert {node.key for node in plan.decision.items} == {"create", "seed", "right", "cleanup"}
         assert env.service._models.requests == []
         assert await env.run_store.get_run(env.parent.run.id) == env.original

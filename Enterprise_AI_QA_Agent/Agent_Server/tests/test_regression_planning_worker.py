@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 
 from test_regression_planning_tasks import regression_environment, live
+from test_case_plan_run_creation import assert_public_result
 from test_case_planning_tasks import delivery, expire
 from test_case_planning import finish
 from src.application.models.model_runtime_service import ModelRuntimeService
@@ -33,13 +34,14 @@ from src.schemas.settings import ModelConfigUpdateRequest
 @live
 async def test_production_regression_planning_cli_restart_retains_required_versions_and_failure(tmp_path):
     async with regression_environment(tmp_path) as env:
-        calls, blocked, release = [], threading.Event(), threading.Event()
+        calls, failures, blocked, release = [], [], threading.Event(), threading.Event()
         class Provider(BaseHTTPRequestHandler):
             def log_message(self, *args): pass
             def do_POST(self):
                 request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 context = json.loads(request["messages"][-1]["content"])
                 constraints = context["constraints"]
+                failures.append(constraints["regression"]["failures"])
                 calls.append({"round": context["round"], "path": self.path,
                     "required_case_versions": constraints["required_case_versions"],
                     "result_ids": constraints["regression"]["selected_result_ids"],
@@ -135,6 +137,8 @@ async def test_production_regression_planning_cli_restart_retains_required_versi
             assert plan.regression.source_results_by_case == {env.failure.case_id: env.failure.id}
             assert plan.rounds[1]["status"] == "outcome_unknown"
             assert len(calls) == 3 and [call["round"] for call in calls] == [1, 2, 3]
+            for (failure,) in failures:
+                assert_public_result(failure)
             assert all(call["required_case_versions"] == {env.failure.case_id: env.version.id}
                 and call["result_ids"] == [env.failure.id] and call["path"] == "/v1/chat/completions" for call in calls)
             assert calls[-1]["document_read"]

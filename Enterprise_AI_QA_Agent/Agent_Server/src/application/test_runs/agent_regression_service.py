@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from src.application.test_runs.regression_context import planning_result_fields
 from src.schemas.case_planning import CasePlanRunRequest, CasePlanningRequest, RegressionPlanSource, RegressionPlanningInput
 from src.application.test_cases.planning_required_sources import validate_required_sources
 
@@ -84,9 +85,7 @@ class AgentRegressionService:
             selected[key] = candidate.result_id
             versions[node.case_id] = payload.version_overrides.get(node.case_id, node.case_version_id)
             failures.append({"result_id": result.id, "case_id": result.case_id,
-                "case_version_id": result.case_version_id, "status": result.status,
-                "summary": result.summary, "error_message": result.error_message,
-                "verification_results": result.actual.get("verification_results", [])})
+                "case_version_id": result.case_version_id, **planning_result_fields(result)})
 
         if source_parent is None or snapshot is None:
             raise ValueError("Agent 回归没有可读取的固定来源计划")

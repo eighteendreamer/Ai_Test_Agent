@@ -686,7 +686,7 @@ async def test_regression_context_system_api_exposes_only_public_evidence_links(
         RunItemCompleteRequest(
             lease_token=claim.lease_token,
             status="failed",
-            summary="status assertion failed",
+            summary="status assertion failed secret=fixture-only",
             actual={
                 "response_path": "C:/private/results/response.json",
                 "verification_results": [
@@ -704,7 +704,10 @@ async def test_regression_context_system_api_exposes_only_public_evidence_links(
                         "evidence": [],
                         "metadata": {"internal_path": "C:/private/verification.json"},
                         "created_at": datetime.now(timezone.utc).isoformat(),
-                    }
+                    },
+                    {"id": "ambiguous", "verifier": "body", "status": "passed"},
+                    {"id": "ambiguous", "verifier": "body", "status": "failed"},
+                    {"id": "unlinked", "status": "passed"},
                 ],
             },
             evidence_refs=[
@@ -717,12 +720,13 @@ async def test_regression_context_system_api_exposes_only_public_evidence_links(
                 }
             ],
             artifact_ids=["artifact-1"],
-            verification_ids=["verification-1"],
+            verification_ids=["verification-1", "ambiguous"],
             metrics={
                 "duration_ms": 125,
+                "nested": [{"secret": "fixture-only"}],
                 "storage_uri": "rustfs://private-bucket/internal-metrics.json",
             },
-            error_message="HTTP 500",
+            error_message="HTTP 500 file:///internal/results",
         ),
     )
     app = FastAPI()
@@ -738,8 +742,15 @@ async def test_regression_context_system_api_exposes_only_public_evidence_links(
     assert response.status_code == 200
     payload = response.json()
     assert payload["source_result_id"] == result.id
-    assert payload["summary"] == "status assertion failed"
-    assert payload["metrics"] == {"duration_ms": 125}
+    assert payload["summary"] == "status assertion failed secret=[REDACTED]"
+    assert payload["error_message"] == "Internal location redacted"
+    assert payload["metrics"] == {"duration_ms": 125, "nested": [{"secret": "[REDACTED]"}]}
+    page = await service.list_regression_failures(parent.run.project_id, failure_status=None,
+        mode_key=None, cursor=None, limit=10)
+    assert page.items[0].summary == payload["summary"]
+    assert page.items[0].error_message == payload["error_message"]
+    assert len(payload["verifications"]) == 1
+    assert "fixture-only" not in response.text
     assert payload["evidence"] == [
         {
             "evidence_type": "artifact",

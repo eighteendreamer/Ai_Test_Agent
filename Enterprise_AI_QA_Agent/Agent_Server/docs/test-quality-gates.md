@@ -2102,3 +2102,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1073将原terminal同连接source-only作用域提取复用；pending同步/异步共用完整物化规则，原上层读取现于同一PG事务重读最新头/tasks/pending writes。实际backend相同，外层未提交的write/metadata/new-head变化均拒绝；迟到write真实红收敛，新5及消费者157绿195.19s。直接消费方命令62绿/1失租红405.69s；随后补未执行的冻结输入60绿、原件/事务16绿、准入12绿，全组去重307通过/1失败/5独立Worker未运行。unsealed69节点为63绿/1红/5未运行，不能称该模块或P0矩阵全绿。失租为原3秒参数距上次续租0.063秒PTTL=-2，保留原失败、不调TTL、不重跑取绿。readonly原件不授予继续权，原message_recover准入/claim/原图执行与统一投影尚待接入；详细argv/范围/原件见实施记录§1073。
 
 §1074补齐非审批pending checkpoint前缀之后的原工具事件尾部。两个`tool.execution_requested`必须由原native task/ToolJob身份精确对应，已返回兄弟的`tool.execution_completed`必须由原native ToolMessage投影对应；normal producer与恢复读者共用`execution_logging`事件形状。仅接受原序列、逐步、逐调用一致的原行，并保存原row/intent摘要引用；缺失、重复、改摘要/调用身份、未投影兄弟或其它事件均拒绝，reader仍不获得执行权。真实PG/Redis正例+6负例7 passed，pending/event/终态恢复消费者89 passed；这只修复材料读取，尚未接入`message_recover`准入或原图续跑。不得把待办工具运行器或替身当本地服务/供应商验收。实际命令、初始red和最终JUnit见实施记录§1074。
+
+§1222 正式失败回流时，回归中心、固定切片、重规划及运行修订共用公开摘要。用原失败 ID 和版本核对新计划，校验关联验证 ID、计数、冲突排除及内容脱敏。不得把实际输出、证据原文或元数据透传至模型。独立 Worker 强杀前后逐次检查本机模型收到的请求，并比对原运行、失败内容及终态重投次数。新提交的保护不自动覆盖升级前的冻结任务。

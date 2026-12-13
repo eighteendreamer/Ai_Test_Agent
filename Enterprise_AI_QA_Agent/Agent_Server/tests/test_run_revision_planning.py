@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from test_case_plan_run_creation import planned
+from test_case_plan_run_creation import assert_public_result, planned, recorded_failure
 from test_case_planning import active_case, finish, item
 from test_case_planning_tasks import SubmissionModel, delivery, expire
 from src.api.routes.run_management import router as run_router
@@ -137,6 +137,21 @@ def replies(env):
 def handler(env, **kwargs):
     return PlanningTaskHandler(env.service, env.jobs, worker_id="revision-worker",
         revision_finalizer=env.revisions, **kwargs)
+
+
+@pytest.mark.asyncio
+@live
+async def test_revision_freezes_public_results_without_rewriting_the_attempt(tmp_path):
+    async with revision_environment(tmp_path) as env:
+        create = next(entry for entry in env.original.items if entry.plan_item_key == "create")
+        failure = await env.run_store.complete_item(create.id, create.lease_token,
+            recorded_failure(), env.original.run.updated_at)
+        original = await env.run_store.get_run(env.original.run.id)
+        task, _ = await submit(env)
+        claim = await env.jobs.claim(task.project_id, task.id, worker_id="inspect-results")
+        results = claim.seed.run_revision.context["results"]
+        assert_public_result(next(row for row in results if row["id"] == failure.id))
+        assert await env.run_store.get_run(env.original.run.id) == original
 
 
 @pytest.mark.asyncio

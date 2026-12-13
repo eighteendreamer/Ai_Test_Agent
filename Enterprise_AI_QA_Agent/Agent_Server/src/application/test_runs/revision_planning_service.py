@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 
+from src.application.test_runs.regression_context import planning_result_fields
 from src.schemas.case_planning import CasePlanningRequest
 from src.schemas.run_management import RunPlanRevisionRequest
 from src.schemas.run_revision_planning import (
@@ -49,8 +50,7 @@ class RunRevisionPlanningService:
                 "attempt_no": item.attempt_no, "result_id": item.result_id,
                 "fixed_execution": item.status != "queued" or item.attempt_no > 0} for item in detail.items],
             "results": [{"id": result.id, "run_item_id": result.run_item_id,
-                "status": result.status, "summary": result.summary, "error_message": result.error_message,
-                "verification_results": result.actual.get("verification_results", [])} for result in detail.results],
+                **planning_result_fields(result)} for result in detail.results],
             "instructions": "保留原目标及其固定版本；已领取项的步骤、前置和数据来源不可更改。"
                 "根据新缺口查询项目依据，仅修订未领取部分，沿用可保留项的 key；不能用准备成功替代目标验证。"}
         if execution_trigger is not None:

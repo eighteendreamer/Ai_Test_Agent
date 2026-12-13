@@ -6,7 +6,6 @@ import binascii
 import hashlib
 import json
 import logging
-import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
@@ -16,6 +15,9 @@ from uuid import uuid4
 from src.application.projects.project_service import ProjectService
 from src.application.runtime.tool_job_service import ToolJobService
 from src.application.test_cases.case_service import TestCaseService
+from src.application.test_runs.regression_context import (
+    public_metrics, public_result_text, public_text, public_verifications,
+)
 from src.application.test_runs.run_store import TestRunStore, is_controlled_case_attempt
 from src.core.request_context import get_request_context, new_id
 from src.application.test_suites.suite_service import TestSuiteService
@@ -31,7 +33,6 @@ from src.schemas.run_management import (
     RegressionFailureStatus,
     RegressionFailureSummary,
     RegressionRunCreateRequest,
-    RegressionVerificationSummary,
     RunClaimRequest,
     RunClaimResponse,
     RunItemClaim,
@@ -62,17 +63,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 REGRESSION_EVENT_SOURCE_ID_LIMIT = 100
 RECONCILIATION_BATCH_SIZE = 64
-_WINDOWS_PATH_PATTERN = re.compile(r"(?i)(?:^|[\s;,(])(?:[a-z]:[\\/])")
-_INTERNAL_LOCATION_KEYS = {
-    "path",
-    "uri",
-    "local_path",
-    "storage_uri",
-    "object_uri",
-    "rustfs_uri",
-}
-_REDACTED = object()
-
 
 class TestRunService:
     def __init__(
@@ -620,7 +610,8 @@ class TestRunService:
         cases = await self._cases.get_cases([record.case_id for record in records])
         items = [
             RegressionFailureSummary(
-                **record.model_dump(mode="python"),
+                **record.model_dump(mode="python", exclude={"summary", "error_message"}),
+                **public_result_text(record.summary, record.error_message),
                 case_key=cases[record.case_id].case_key,
                 case_title=cases[record.case_id].title,
             )
@@ -648,35 +639,6 @@ class TestRunService:
                 f"{result_id}"
             )
         run = await self._get_run_record(result.run_id)
-        verification_ids = set(result.verification_ids)
-        verification_values = result.actual.get("verification_results", [])
-        verifications = []
-        if isinstance(verification_values, list):
-            for value in verification_values:
-                if not isinstance(value, dict):
-                    continue
-                verification_id = str(value.get("id") or "").strip()
-                status = str(value.get("status") or "").strip()
-                if not verification_id or verification_id not in verification_ids or not status:
-                    continue
-                verifications.append(
-                    RegressionVerificationSummary(
-                        id=verification_id,
-                        verifier=_public_text(
-                            value.get("verifier"),
-                            fallback="verification",
-                        ),
-                        status=status,
-                        summary=_public_text(
-                            value.get("summary"),
-                            fallback="Verification details redacted",
-                        ),
-                        assertion_count=_non_negative_int(value.get("assertion_count")),
-                        passed_count=_non_negative_int(value.get("passed_count")),
-                        failed_count=_non_negative_int(value.get("failed_count")),
-                        created_at=_optional_datetime(value.get("created_at")),
-                    )
-                )
         content_prefix = None
         if run.session_id:
             content_prefix = (
@@ -689,21 +651,13 @@ class TestRunService:
             case_version_id=result.case_version_id,
             mode_key=run.mode_key,
             failure_status=result.status,
-            summary=_public_text(result.summary, fallback="Failure details redacted"),
-            error_message=(
-                _public_text(
-                    result.error_message,
-                    fallback="Internal location redacted",
-                )
-                if result.error_message
-                else None
-            ),
-            metrics=_public_metrics(result.metrics),
+            **public_result_text(result.summary, result.error_message),
+            metrics=public_metrics(result.metrics),
             evidence=[
                 RegressionEvidenceSummary(
                     evidence_type=evidence.evidence_type,
                     evidence_id=evidence.evidence_id,
-                    label=_public_text(
+                    label=public_text(
                         evidence.label,
                         fallback=evidence.evidence_type,
                     ),
@@ -721,7 +675,7 @@ class TestRunService:
                 )
                 for artifact_id in result.artifact_ids
             ],
-            verifications=verifications,
+            verifications=public_verifications(result),
             failed_at=result.created_at,
         )
 
@@ -1435,69 +1389,6 @@ def _utc_now() -> datetime:
 
 def _enum_value(value: object) -> str:
     return str(getattr(value, "value", value) or "")
-
-
-def _non_negative_int(value: object) -> int:
-    try:
-        return max(0, int(value or 0))
-    except (TypeError, ValueError):
-        return 0
-
-
-def _optional_datetime(value: object) -> datetime | None:
-    if isinstance(value, datetime):
-        return value
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None
-
-
-def _contains_internal_location(value: str) -> bool:
-    normalized = value.strip().lower()
-    return (
-        "rustfs://" in normalized
-        or "file://" in normalized
-        or bool(_WINDOWS_PATH_PATTERN.search(value))
-    )
-
-
-def _public_text(value: object, *, fallback: str) -> str:
-    text = str(value or "").strip()
-    if not text or _contains_internal_location(text):
-        return fallback
-    return text
-
-
-def _public_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
-    value = _public_metric_value(metrics)
-    return value if isinstance(value, dict) else {}
-
-
-def _public_metric_value(value: Any) -> Any:
-    if isinstance(value, dict):
-        public = {}
-        for raw_key, child in value.items():
-            key = str(raw_key)
-            normalized_key = key.strip().lower()
-            if (
-                normalized_key in _INTERNAL_LOCATION_KEYS
-                or normalized_key.endswith("_path")
-                or normalized_key.endswith("_uri")
-            ):
-                continue
-            public_child = _public_metric_value(child)
-            if public_child is not _REDACTED:
-                public[key] = public_child
-        return public
-    if isinstance(value, list):
-        public_items = [_public_metric_value(item) for item in value]
-        return [item for item in public_items if item is not _REDACTED]
-    if isinstance(value, str) and _contains_internal_location(value):
-        return _REDACTED
-    return value
 
 
 def _encode_regression_cursor(created_at: datetime, result_id: str) -> str:

@@ -32,7 +32,7 @@ from src.schemas.case_planning import CasePlanningRequest, CasePlanRunRequest, c
 from src.schemas.case_management import TestCaseVersionCreateRequest as VersionRequest
 from src.application.test_runs.run_service import TestRunService as RunService
 from src.schemas.run_management import (RegressionRunCreateRequest, RunPlanRevisionRequest,
-    RunItemCompleteRequest, RunItemLeaseRequest)
+    RunItemCompleteRequest, RunItemCompletion, RunItemLeaseRequest)
 from src.application.test_runs.agent_regression_service import AgentRegressionService
 from src.application.test_runs.agent_case_context import build_agent_case_context
 from src.api.routes.case_plans import router as plan_router
@@ -43,6 +43,26 @@ from tests.live_postgres_config import LivePostgresTestConfig
 
 LIVE = pytest.param(True, marks=pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1",
     reason="requires isolated real PostgreSQL/MySQL/RustFS"))
+
+
+def recorded_failure(**actual):
+    # Reuse the public regression-context sample, with synthetic audit markers.
+    check = {"id": "verification-1", "verifier": "http_status", "status": "failed",
+        "summary": "expected 200, got 500; dump C:/private/verify.json",
+        "assertion_count": 1, "failed_count": 1, "metadata": {"internal_path": "C:/private/verification.json"},
+        "evidence": [{"label": "raw-only"}]}
+    return RunItemCompletion(status="failed", summary="HTTP 500 secret=fixture-only",
+        error_message="rustfs://private-bucket/internal-key", verification_ids=[check["id"]],
+        actual={**actual, "verification_results": [check, dict(check), {**check, "id": "unlinked"}]},
+        payload_hash="a" * 64)
+
+
+def assert_public_result(value):
+    assert value["summary"] == "HTTP 500 secret=[REDACTED]"
+    assert value["error_message"] == "Internal location redacted"
+    assert value["verification_results"] == [{"id": "verification-1", "verifier": "http_status",
+        "status": "failed", "summary": "Verification details redacted", "assertion_count": 1,
+        "passed_count": 0, "failed_count": 1, "created_at": None}]
 
 
 @pytest.mark.asyncio
@@ -116,7 +136,9 @@ async def test_agent_regression_keeps_strategy_and_rebuilds_only_needed_executio
         left = (await store.claim_items(run_id=parent.run.id, worker_id="parent", limit=20, lease_seconds=60, now=now))[0]
         await complete(store, left, now, {"preparations": {"seed": {"status": "passed", "output": {"id": "old-shared-id"}}}})
         right = (await store.claim_items(run_id=parent.run.id, worker_id="parent", limit=20, lease_seconds=60, now=now))[0]
-        failed = await complete(store, right, now, {"case_output": {"verified": False}}, status="failed")
+        await store.start_item(right[0].id, right[1].lease_token, now)
+        failed = await store.complete_item(right[0].id, right[1].lease_token,
+            recorded_failure(case_output={"verified": False}), now)
         original = await store.get_run(parent.run.id)
         changed_projection = original.run.model_copy(deep=True)
         changed_projection.plan_snapshot.plan.request.runtime_context["revision_probe"] = "new projection"
@@ -133,6 +155,11 @@ async def test_agent_regression_keeps_strategy_and_rebuilds_only_needed_executio
         by_key = {entry.plan_item_key: entry for entry in regression.items}
         assert set(by_key) == {"create", "right"}
         snapshot = regression.run.plan_snapshot
+        assert_public_result(snapshot.plan.rounds[0]["failures"][0])
+        public = await runs.get_regression_context(failed.id)
+        assert_public_result({**public.model_dump(mode="json"),
+            "verification_results": [value.model_dump(mode="json") for value in public.verifications]})
+        assert (await store.get_result(failed.id)).actual == recorded_failure(case_output={"verified": False}).actual
         assert snapshot.owners["seed"] == snapshot.owners["cleanup"] == "right"
         assert {entry.key for entry in snapshot.plan.decision.items} == {"create", "seed", "right", "cleanup"}
         assert by_key["right"].regression_source_result_id == failed.id
@@ -172,8 +199,9 @@ async def test_agent_regression_new_version_replans_and_keeps_other_selected_old
         failures = []
         for _ in range(2):
             claim = (await store.claim_items(run_id=parent.run.id, worker_id="parent", limit=20, lease_seconds=60, now=now))[0]
-            failures.append(await complete(store, claim, now,
-                {"preparations": {"seed": {"status": "passed", "output": {"id": "old-seed-id"}}}}, status="failed"))
+            await store.start_item(claim[0].id, claim[1].lease_token, now)
+            failures.append(await store.complete_item(claim[0].id, claim[1].lease_token,
+                recorded_failure(preparations={"seed": {"status": "passed", "output": {"id": "old-seed-id"}}}), now))
         selected = {entry.key: entry for entry in plan.decision.items if entry.key in {"left", "right"}}
         new_versions = {}
         for key, node in selected.items():
@@ -205,6 +233,11 @@ async def test_agent_regression_new_version_replans_and_keeps_other_selected_old
         detail = await runs.create_regression(parent.run.id, RegressionRunCreateRequest(
             result_ids=[entry.id for entry in failures], version_overrides={selected["right"].case_id: new_versions["right"].id}))
         assert len(model.requests) == 2
+        for request in model.requests:
+            scope = json.loads(request.messages[0]["content"])["constraints"]["regression"]
+            assert {row["result_id"] for row in scope["failures"]} == {entry.id for entry in failures}
+            for row in scope["failures"]:
+                assert_public_result(row)
         by_key = {entry.plan_item_key: entry for entry in detail.items}
         assert by_key["left"].case_version_id == selected["left"].case_version_id != new_versions["left"].id
         assert by_key["revised"].case_version_id == new_versions["right"].id
