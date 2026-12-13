@@ -42637,3 +42637,13 @@ Agent_Server 下 `& $py -X utf8 -m pytest <选择> -v -rs --tb=short --basetemp=
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §13.4、§17.2 | §313、§1231、§1235 | code_review_quality_gate、同名测试、质量门 | 首红后 1 过，追加归档红后 11 过，扩大 196 过，独立三场 | 真实供应商结构化结果、独立评审、正式阈值和更多业务样本待验收 | 本节同提交，见 git log |
+
+## 1236. v4 F §14.1–14.3、H12 新审批清单读取器独立安装和四存储恢复（2026-12-13）
+
+§1235 提交 `8f91d247f`，本节对该 HEAD 实际归档运行 §1233 修改后的维护 CLI。沿 §1229 开关、原本机离线 wheelhouse、§1201 bigdata-major 容器内部专属 PG19 55440 和宿主回环 55439，QA_ISOLATED_RUNTIME_REDIS_URL 指向本机 DB12。原锁 SHA256 c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243，115 个 wheel 逐个匹配，原两套隔离环境 --no-index --require-hashes 安装后 pip check 均 No broken requirements found。Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/qa-1236-installed --junitxml=.codex-logs/f1236-installed.xml`，**1 passed、0 skipped、0 deselected／1007.15s**，JUnit SHA256 d31af24aa365b4a4e15e6b79c4344bb58760319457abf8396ff1add88d18c3ad。
+
+独立复读 installed-application-inventory-result.json SHA256 6d1544c7a0a2ec4c8dab058221acc97339d06ca916902b977fd408ed599fc2e6，18 进程均指向受测制品，原件与备份 ZIP 的 SHA256 均为 616f2a5f76e16ffb16ecc8a46eaef78fb59f6a3c4fcf72c4948e44fb2b22451b 且 CRC 无异常。严格预检通过，保留审计 complete、保留 1 审批。恢复 PG/MySQL、6 键和 4 对象，原审批和绑定身份不变，从 pending 到 approved/delivered 且有应用时间。正式条目 passed、原生 4 条、账本 5 条、本机受控模型请求 6 次。消费后源未变，3 Session 清理 5 键，两目标均在无连接后移除。保留中继连接重置日志，测试子进程 stderr 未见 traceback。专属 PG 停机清理，DB12 原流摘要未变。不包含下一节的空试点配置修复，不等于真实生产切换。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、H12 | §1229、§1233、§1236 | 既有 installed_application_inventory、维护/恢复 CLI | 真实本机离线制品及四存储审批恢复 1 过 | 空试点列表、兼容交接、跨机与实际存量处置 | 受测 8f91d247f，本记录同提交，见 git log |
