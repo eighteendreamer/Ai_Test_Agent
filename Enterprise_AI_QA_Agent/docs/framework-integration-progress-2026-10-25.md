@@ -42793,3 +42793,17 @@ Agent_Server，沿 §1245 隔离入口，`& $py -X utf8 .codex-logs/f1201_isolat
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C §7、H04/H05/H11 | §1244–1246 | framework_tool_materials、framework_approval_result_reader、graph_input／result_reconstruction／asset_gap_recovery 测试及质量门 | 4 红、5 绿、129 过 | 人工继续后新调用、无 Job 治理拒绝的混合场景、D/E 各模式真实质量与 F 跨机演练 | 本节同提交，见 git log |
+
+## 1247. v4 F §14.1–14.3、H12、§17.2 混合工具恢复修复后的双制品交接及四存储恢复（2026-12-13）
+
+§1246 提交 80e406558。§1238 的验收制品早于 §1240–1246，不能作为本次修复后的运行证据。保持 HEAD 80e406558 至验收结束，沿用既有独立安装、真实 API／Worker 和备份恢复测试，无新行为或依赖。Agent_Server，Agent Python。复用 bigdata-major，独立临时 PG19 内部 55440／宿主 55439，Redis 选择入口前空闲的 DB10，MySQL、RustFS 限测试自有对象。开启 RUN_OFFLINE_RELEASE_INSTALL、RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_BACKUP_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_RUSTFS_TESTS、QA_RUN_LIVE_RUSTFS_TESTS。QA_RELEASE_WHEELHOUSE 为原 115 个固定缓存。两组均以 --no-index --require-hashes 离线安装。
+
+`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/qa-1247-installed --junitxml=.codex-logs/f1247-installed.xml`，**7 passed、0 skip、0 deselect／1751.21s**。JUnit SHA256 994e6e8ed67d016250fdf6a16b2f95346342a86da8d155456d45cbc82472386f。两组独立 producer、consumer 的四次 pip check 均 No broken requirements found，四份安装清单各 117 项，根锁摘要一致。两组同版本制品的 ZIP SHA256 与 CRC 逐个复核通过。旧 01cd06f93 大小 3733976，296111351ec1ffc7f5d3dba5f9df3ad78343a5fd0fb0f27803c9cca7822ef45f。新 80e406558 大小 3734772，51160eb99fe74b5670e342b7a13b08351388ff8ab9de63c71304c3662c38a08c。
+
+- 5 个迟到投递日志负例及 11 进程交接通过。owned-worker-late-delivery-result.json SHA256 87c50bb22ac4218d1222023361d53d5d8764984953afb432987fbd7ad7cbb751。新制品对旧绑定延后一次，兼容制品一次终态 ACK，PEL 0，不新增执行或模型请求。完成、待命、迟到投递的 6 份数据库快照 SHA256 同为 8832fdb629c930d20be62f0100cad509816be35ec2f7d52460e7235eb24182cd。
+- 18 进程恢复通过。installed-application-inventory-result.json SHA256 9ae0bee80f125ed086b676aceb7eaffff9aaa7d12e4f16a285fc230285ce6f1e，manifest-restore-evidence.json 3a52c4d1bc6fc44255bf41fbb7aff67c28fe7e025f8ad19275cad85661080dfd。严格预检通过，保留 complete。首轮复读直接索引 pending 中未序列化的 journal_applied_at 报 KeyError，按原件复查确认 pending 不含该键，完成时 approved、delivered 且已应用，审批 ID 与绑定 ID 均不变，模型账本 1 至 5 条。PG、MySQL 恢复表相等，源表未变，两目标均在无连接后释放。Redis 创建 6 键、RustFS 创建 4 个对象。
+- 两组正式运行条目均 passed，各 6 次受控本机请求、4 条原生消息、自有派生键清理 5 个。子进程 stderr 无 traceback，保留 12 条中继重置记录。临时 PG19 停机清理，DB10 空且无其他连接，DB12 原流摘要不变。未改共享 PG、拉镜像、请求付费模型或启用生产。核对 §1078 私有清单 SHA256 1111ce6a7b0e11ef519aee4b541635975ddad4a694f5c2050afdc9e8a626716c，原 4 次协议诊断已用尽。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、H12 | §1238、§1244–1247 | 既有 worker_retirement、installed_application_inventory | 本机 7 过，制品交接、四存储审批恢复 | 非自动兼容分配、跨机或生产存量排空证据。D/E 供应商质量、独立评分及逐模式 E3 仍开放 | 受测 80e406558，记录见本节 git log |
