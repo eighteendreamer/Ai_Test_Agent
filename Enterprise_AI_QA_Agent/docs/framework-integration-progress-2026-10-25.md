@@ -42285,3 +42285,15 @@ full 实际执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_fra
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/F §14.3/H11–H12 | §1205 | framework_database_backup_inventory、同名测试、质量门 | 5红→5绿，原写入器1绿，组合135通过 | 新制品与原审批恢复，旧绑定排空、供应商、逐模式及跨机验收 | 本节同提交，见 git log |
+
+## 1206. v4 P0 §8.3/H04、F §14.1–14.3/H12 新读取器的独立制品与原审批强杀复验（2026-12-13）
+
+§1205 提交 `053da5e5b`。核对 §52–54 和 §1194，原5条消息中第2、3条反序，根因仍是并行写入的任务路径序与旧 Delta 读取的任务 ID 序不同。未重写既有修复、比较器、审批、预算或租约。§1205 的7项顺序测试与本次6项独立 Worker 强杀分开计。批准在 after_native、拒绝在 after_applied 强杀，各走无二次强杀、对账提交前强杀及提交后强杀，原任务、回执、工具效果次数、兄弟审批和 pending_turn 清空按原断言核对。强杀后沿既有 fixture 主动过期，不能据此声称自然失租。
+
+在 Agent_Server 沿用 §1202 的离线 wheelhouse、四介质、执行 CLI、PG19 隔离参数，另设 `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'`。运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/qa-1206-installed --junitxml=.codex-logs/f1206-installed.xml`，**7 passed、0 skipped、0 deselected／1142.89s**，JUnit SHA256 `72406a9c4da60a31e8f19393c17ba030b1d59f09f68c72022f54d82163690e2c`。其中6项为原强杀矩阵，1项为真实四存储独立安装。两份制品 d61c2dc44 与 053da5e5b，离线环境各117个发行包，两个 pip check 均通过。18份进程报告均使用 053da5e5b，归档 SHA256 `99d319341784f5057503f3bf3dd64fa5dfaf48cdaff9a913f1ef82272710332d`。
+
+复读 installed-application-inventory-result.json SHA256 `3c1eb21b304b1ebb4d2f0374189f189d6226828075279cbea2ba6137a127d7a5`。严格保留审计 complete，原 approval_id 由 pending 到 delivered 且应用时间非空，正式条目 passed、原生消息4条、调用账本5项、本机受控请求6次。恢复6个 Redis 键、4个对象，Session 并集3个，回收5键，原件复核缺项0、残留0。DB12 仅原 stream 且摘要未变，专属 PG 已停机清理。保留强杀时的 relay reset，独立安装子进程 stderr 无 traceback。单独的递归进度查看进程未及时返回，仅终止了该只读观察进程，改用直接目录查看，未重启或中断 pytest。本节没有新代码，不复计完整前后端、真实供应商、其余协议或跨机部署。未改共享配置、拉镜像或开启生产路由。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3、F §14.1–14.3 | §1206 | 复用原 approval_recovery 与 installed_application_inventory | 独立强杀6与18进程安装恢复1通过 | 迟到投递与退役、逐模式 E3、跨机和实际灰度回滚、旧绑定与未知效果处置 | 本节同提交，见 git log |
