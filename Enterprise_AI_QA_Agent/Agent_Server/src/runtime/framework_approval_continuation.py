@@ -71,7 +71,7 @@ class FrameworkApprovalContinuation:
         """
         from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, FrameworkApprovalGraphInput, parse_graph_input_asset
         from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
-        from src.runtime.framework_tool_materials import read_prepared_approval_materials
+        from src.runtime.framework_tool_materials import read_invocation_approval_materials
 
         asset = FrameworkPreparedGraphInputAsset.model_validate(raw)
 
@@ -107,15 +107,7 @@ class FrameworkApprovalContinuation:
                     raise FrameworkApprovalRecoveryRequired("Approval graph input cannot change a completed application source")
                 inputs = dict(manifest.get("approval_graph_inputs", {}))
                 payload = original.model_dump(mode="json")
-                # JSONB preserves the record, not the order used to render its
-                # download descriptors. Authenticate earlier terminal slots
-                # exactly as in the result reader, before invoking this graph.
-                materials = ()
-                if initial.feature_flags.get("tool_projection_version") in {2, 3}:
-                    records = [row for row in asset.runtime_preparation.initial_state["tool_results"]
-                        if row.get("approval_id") is not None and row["status"] != "waiting_approval"]
-                    materials = tuple(read_prepared_approval_materials(cur, owner.binding, inputs, records,
-                        continuation=self).values())
+                materials = read_invocation_approval_materials(cur, owner.binding, manifest, asset, continuation=self)
                 if owner.task_id in inputs:
                     if inputs[owner.task_id] != payload:
                         raise FrameworkApprovalRecoveryRequired("Original approval graph input is immutable")

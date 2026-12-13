@@ -1165,9 +1165,14 @@ class FrameworkMessageStages:
         return saved
 
     async def record_pause_resume_graph_input(self, owner, raw):
+        frozen, _ = await self.freeze_pause_resume_graph_input(owner, raw)
+        return frozen
+
+    async def freeze_pause_resume_graph_input(self, owner, raw, *, continuation=None):
         """Freeze this invocation before graph I/O, under its original pause owner."""
         from src.schemas.framework_graph_input import FrameworkPauseResumeGraphInput, FrameworkPreparedGraphInputAsset
         from src.runtime.framework_runtime_results import lock_runtime_result_stage, RESULT_KEY, COMMIT_KEY
+        from src.runtime.framework_tool_materials import read_invocation_approval_materials
 
         asset = FrameworkPreparedGraphInputAsset.model_validate(raw)
 
@@ -1178,13 +1183,15 @@ class FrameworkMessageStages:
                 manifest = dict(stage.source_manifest or {})
                 if RESULT_KEY in manifest or COMMIT_KEY in manifest:
                     raise FrameworkMessageStageRecoveryRequired("Pause graph preparation cannot change a completed source")
+                materials = read_invocation_approval_materials(cur, owner.binding, manifest, asset,
+                    continuation=continuation)
                 inputs = dict(manifest.get("pause_resume_graph_inputs") or {})
                 if owner.task_id in inputs:
                     original = FrameworkPauseResumeGraphInput.model_validate(inputs[owner.task_id])
                     if ((original.task_id, original.attempt_id, original.owner_epoch)
                         != (owner.task_id, owner.attempt_id, owner.owner_epoch) or original.graph_input_asset != asset):
                         raise FrameworkMessageStageRecoveryRequired("Original pause graph preparation is immutable")
-                    return original
+                    return original, materials
                 predecessor_id = stage.pause_resumes[0].predecessor_task_id
                 predecessor_id = pause_resume_origin_task_id(stage, predecessor_id)
                 source_task_id = (predecessor_id
@@ -1202,18 +1209,18 @@ class FrameworkMessageStages:
                 assert_runtime_owner(cur, self._settings, owner)
                 cur.execute(f"UPDATE {self._table} SET record=%s::jsonb WHERE binding_id=%s",
                     (updated.model_dump_json(), owner.binding.binding_id))
-                return original
+                return original, materials
 
         try:
-            frozen = await asyncio.to_thread(save)
+            frozen, materials = await asyncio.to_thread(save)
         except Exception as exc:
             logger.warning("framework_pause_resume_graph_input_rejected", extra={"task_id": owner.task_id,
                 "binding_id": owner.binding.binding_id, "error_type": type(exc).__name__})
             raise
         logger.info("framework_pause_resume_graph_input_frozen", extra={"task_id": owner.task_id,
             "binding_id": owner.binding.binding_id, "owner_epoch": owner.owner_epoch,
-            "asset_sha256": frozen.graph_input_asset.asset_sha256})
-        return frozen
+            "asset_sha256": frozen.graph_input_asset.asset_sha256, "applied_tool_count": len(materials)})
+        return frozen, materials
 
     async def record_graph_input(self, owner, asset, *, submission_source=None):
         from src.schemas.framework_graph_input import parse_graph_input_asset

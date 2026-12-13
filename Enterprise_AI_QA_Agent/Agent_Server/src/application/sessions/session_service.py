@@ -1257,12 +1257,16 @@ class SessionService:
             if projection_owner is not None:
                 from src.runtime.framework_message_stages import FrameworkMessageStages
 
+                async def freeze_pause_input(raw):
+                    _, materials = await FrameworkMessageStages(self._agent_task_store).freeze_pause_resume_graph_input(
+                        projection_owner, raw, continuation=self._runtime_service._framework_approval_continuation)
+                    return materials
+
                 runtime_options.update(
                     framework_graph_input=framework_graph_input,
                     projection_identity=projection_identity,
                     on_runtime_result=on_runtime_result,
-                    on_graph_input=lambda raw: FrameworkMessageStages(self._agent_task_store).record_pause_resume_graph_input(
-                        projection_owner, raw),
+                    on_graph_input=freeze_pause_input,
                 )
             runtime_result = await self._await_owned_execution(
                 session_id,

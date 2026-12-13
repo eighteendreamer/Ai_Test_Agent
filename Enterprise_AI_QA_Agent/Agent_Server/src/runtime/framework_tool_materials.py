@@ -139,6 +139,19 @@ def read_projected_job_outputs(cur, settings, jobs, *, include_artifact_digest=F
     return outputs
 
 
+def read_invocation_approval_materials(cur, binding, manifest, asset, *, continuation):
+    """Read settled slots before graph I/O. Pending slots confer no decision authority."""
+    # JSONB preserves the record, not the order used to render its download
+    # descriptors. Only the original Turn selects the material format.
+    if manifest["graph_input_asset"]["feature_flags"].get("tool_projection_version") not in {2, 3}:
+        return ()
+    records = [row for row in asset.runtime_preparation.initial_state["tool_results"]
+        if row.get("approval_id") is not None and row["status"] != "waiting_approval"]
+    _require(not records or continuation is not None, "Settled approvals require the original projection reader")
+    return tuple(read_prepared_approval_materials(cur, binding, manifest.get("approval_graph_inputs", {}),
+        records, continuation=continuation).values())
+
+
 def read_prepared_approval_materials(cur, binding, preparations, records, *, continuation, pending_approval_id=None):
     """Authenticate frozen application slots through the original applied receipts."""
     from src.schemas.tool_runtime import ToolExecutionRecord

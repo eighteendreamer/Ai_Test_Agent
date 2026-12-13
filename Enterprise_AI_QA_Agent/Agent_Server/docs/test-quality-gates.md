@@ -2138,3 +2138,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 原工具投影版本 2、3 的已结审批，在下一次审批冻结图输入时经同事务的 read_prepared_approval_materials 核验。回调、暂停与终态共用已认证原文。JSONB 中对象的键序不能用于重建已发布文本。原件、序位或已发布消息冲突仍须拒绝。回归同时运行 test_framework_approval_graph_input.py 的 test_sibling_approval_preserves_published_download_descriptors 两分支和 test_framework_approval_material_slots.py。
 
 §1241 前端消费 §1240 的三次 turn.completed 时，每次刷新持久状态，只有 session_status=completed 触发完成通知与流程完成。旧事件未携带 session_status 时保留兼容。轨迹在流式输出后进入 waiting_approval 时重新展开，同状态刷新尊重用户开合，turn.resumed 恢复处理中。回归运行 agent_web 下 npm.cmd run test -- src --maxWorkers=3 及 npm.cmd run typecheck。
+
+§1242 人工继续和逐项审批共用 read_invocation_approval_materials。在当前 owner 冻结图输入的同一事务，按原图工具投影版本 2、3 核验 terminal 审批记录与原回执，提交后交回本次执行。waiting_approval 不产生决定。tests/test_framework_approval_pause_lifecycle.py 的两组 test_public_pause 验证已发布附件在继续等待、接收下一决定、模型前继续、二次暂停、资产前强杀并重投时保持原消息，冷进程不得增加已完成工具效果。

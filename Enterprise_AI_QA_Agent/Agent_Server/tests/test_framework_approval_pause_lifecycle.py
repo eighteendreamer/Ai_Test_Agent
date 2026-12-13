@@ -1810,14 +1810,37 @@ async def test_approval_checkpoint_pause_survives_original_worker_kill(prepared_
         await queue.close()
 
 
+async def _pause_tool_output(handle, arguments, context, with_attachment):
+    output = await handle(arguments, context)
+    if with_attachment:
+        return {**output, "artifacts": [{"type": "cli_transcript", "label": "result.json", "content": "{}"}]}
+    return output
+
+
+def _published_attachment(session):
+    attached = []
+    for item in session.messages:
+        if item.metadata.get("tool_call_id"):
+            urls = json.loads(item.content.split("\n\n", 1)[1]).get("download_urls")
+            if urls:
+                attached.append((item, urls))
+    (message, [descriptor]), = attached
+    assert descriptor["label"] == "result.json"
+    return message
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("decision", ["approved", "denied"])
-@pytest.mark.parametrize("cold_worker", [False, True])
+@pytest.mark.parametrize("cold_worker,with_attachment", [
+    pytest.param(False, False, id="False"), pytest.param(True, False, id="True"),
+    pytest.param(False, True, id="attachment"),
+    pytest.param(True, True, id="attachment-cold"),
+])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
 async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
-    prepared_approval_runtime, monkeypatch, decision, cold_worker,
+    prepared_approval_runtime, monkeypatch, decision, cold_worker, with_attachment,
 ):
     h = prepared_approval_runtime
     h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
@@ -1837,7 +1860,7 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
             assert arguments["value"] == "A"
             entered.set()
             await release.wait()
-            return await handle(arguments, context)
+            return await _pause_tool_output(handle, arguments, context, with_attachment)
 
         monkeypatch.setitem(h.runtime._tool_runtime_service._handlers, "inspect_value", gated_handle)
         a = await claim_decision(h, key="A")
@@ -1857,6 +1880,8 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
             release.set()
             paused = await execution
             assert paused.session.status.value == "paused"
+            if with_attachment:
+                published = _published_attachment(paused.session)
             assert [value for value, _ in h.effects] == ["A"]
             assert receipt(h, "A").applied_at is not None
             assert receipt(h, "B") is None
@@ -1942,6 +1967,8 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
             assert [item["id"] for item in detail.json()["pending_approvals"]] == [h.proposals["B"].approval.id]
             after = await h.store.get_latest_snapshot(h.session_id)
             assert after.graph_state["framework_messages"] == snapshot.graph_state["framework_messages"]
+            if with_attachment:
+                assert _published_attachment(await h.store.get_session(h.session_id)) == published
             assert "native_pause" not in after.graph_state["model_response_summary"]
             assert [value for value, _ in h.effects] == ["A"] and receipt(h, "B") is None
             assert await h.jobs.get_job(sibling.id) == sibling
@@ -1949,6 +1976,8 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
             b = await claim_decision(h, key="B", decision=decision)
             final = await h.sessions.execute_claimed_approval(b, ownership_monitor=monitor)
             assert final.session.status.value == "completed"
+            if with_attachment:
+                assert _published_attachment(final.session) == published
             await h.tasks.finish(b, status="completed", result_status="completed")
             assert [value for value, _ in h.effects] == (["A", "B"] if decision == "approved" else ["A"])
             assert receipt(h, "B").applied_at is not None
@@ -1973,12 +2002,18 @@ async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("cold_worker", [False, True, "kill", "kill_after_asset", "kill_before_asset", "repeat_pause"])
+@pytest.mark.parametrize("cold_worker,with_attachment", [
+    *(pytest.param(mode, False, id=str(mode))
+      for mode in (False, True, "kill", "kill_after_asset", "kill_before_asset", "repeat_pause")),
+    pytest.param(False, True, id="attachment"),
+    pytest.param("kill_before_asset", True, id="attachment-gap"),
+    pytest.param("repeat_pause", True, id="attachment-repeat"),
+])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
 async def test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph(
-    prepared_approval_runtime, cold_worker, monkeypatch, caplog,
+    prepared_approval_runtime, cold_worker, with_attachment, monkeypatch, caplog,
 ):
     h = prepared_approval_runtime
     caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
@@ -2003,7 +2038,7 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             assert arguments["value"] == "A"
             entered.set()
             await release.wait()
-            return await handle(arguments, context)
+            return await _pause_tool_output(handle, arguments, context, with_attachment)
 
         monkeypatch.setitem(h.runtime._tool_runtime_service._handlers, "inspect_value", gated_handle)
         a = await claim_decision(h, key="A")
@@ -2025,6 +2060,8 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             release.set()
             paused = await execution
             assert paused.session.status.value == "paused"
+            if with_attachment:
+                published = _published_attachment(paused.session)
             assert [value for value, _ in h.effects] == ["B", "A"]
             assert receipt(h, "A").applied_at is not None
             await h.tasks.finish(a, status="paused", result_status="paused")
@@ -2354,6 +2391,8 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 await h.tasks.finish(successor, status="completed", result_status="completed")
                 assert final.session.status.value == "completed"
             assert [value for value, _ in h.effects] == ["B", "A"]
+            if with_attachment:
+                assert _published_attachment(await h.store.get_session(h.session_id)) == published
             if cold_worker == "kill":
                 assert not [item for item in await h.store.list_events(h.session_id)
                     if item.type == "turn.completed" and item.payload.get("turn_id") == h.binding.turn_id

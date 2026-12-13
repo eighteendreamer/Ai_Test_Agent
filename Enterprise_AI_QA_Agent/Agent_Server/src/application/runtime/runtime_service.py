@@ -102,6 +102,7 @@ from src.runtime.framework_approval_continuation import TERMINAL_JOBS, Framework
 
 
 logger = logging.getLogger(__name__)
+PauseInputWriter = Callable[[dict[str, Any]], Awaitable[tuple[FrameworkToolProjection, ...]]]
 
 
 class RuntimeService:
@@ -496,7 +497,7 @@ class RuntimeService:
         state: dict[str, Any],
         pilot_stage: str,
         on_model_chunk: Callable[[str], Awaitable[None]] | None,
-        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | PauseInputWriter | None = None,
         continuation_plan: FrameworkContinuationPlan | None = None,
         framework_graph_input=None,
         continue_from_checkpoint: bool = False,
@@ -815,7 +816,9 @@ class RuntimeService:
                         runtime_preparation=runtime_preparation)
                     runtime_preparation = frozen_input.runtime_preparation
                     if on_graph_input is not None:
-                        await on_graph_input(frozen_input.model_dump(mode="json"))
+                        applied = await on_graph_input(frozen_input.model_dump(mode="json"))
+                        if applied:
+                            original_tool_materials.extend(applied)
             else:
                 frozen_input = graph_input_asset(
                     session_id=adapter_request.session_id,
@@ -1722,7 +1725,7 @@ class RuntimeService:
         event_queue: asyncio.Queue | None = None,
         framework_graph_input=None,
         projection_identity: FrameworkProjectionIdentity | None = None,
-        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_graph_input: PauseInputWriter | None = None,
         on_runtime_result: Callable[[RuntimeTurnResult], Awaitable[None]] | None = None,
     ) -> RuntimeTurnResult:
         with self._runtime_control.execution_scope(session.id), graph_event_scope(event_queue):
@@ -1749,7 +1752,7 @@ class RuntimeService:
         event_queue: asyncio.Queue | None = None,
         framework_graph_input=None,
         projection_identity: FrameworkProjectionIdentity | None = None,
-        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_graph_input: PauseInputWriter | None = None,
         on_runtime_result: Callable[[RuntimeTurnResult], Awaitable[None]] | None = None,
     ) -> RuntimeTurnResult:
         state = self._state_from_snapshot(session, snapshot)
@@ -1794,7 +1797,7 @@ class RuntimeService:
         *,
         framework_graph_input,
         projection_identity: FrameworkProjectionIdentity,
-        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None,
+        on_graph_input: PauseInputWriter | None,
         on_model_chunk: Callable[[str], Awaitable[None]] | None,
         on_runtime_result: Callable[[RuntimeTurnResult], Awaitable[None]] | None,
     ) -> RuntimeTurnResult:
