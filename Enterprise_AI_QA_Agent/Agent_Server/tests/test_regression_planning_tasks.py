@@ -22,6 +22,7 @@ from src.api.routes.case_plans import router as plan_router
 from src.api.routes.run_management import router as run_router
 from src.application.test_cases.planning_task_service import CasePlanningTaskService
 from src.application.test_runs.agent_regression_service import AgentRegressionService
+from src.application.test_runs.revision_planning_service import RunRevisionPlanningService
 from src.application.test_runs.plan_mapping import json_digest
 from src.application.test_runs.run_service import TestRunService as RunService
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -30,9 +31,12 @@ from src.runtime.postgres_planning_task_store import PostgresPlanningTaskStore
 from src.runtime.planning_task_handler import PlanningTaskHandler
 from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.case_management import TestCaseVersionCreateRequest as VersionRequest
-from src.schemas.case_planning import CasePlanRunRequest, CasePlanningPolicy, PlanningDecision, CasePlanningRequest
+from src.schemas.case_planning import (
+    CasePlanRunRequest, CasePlanningPolicy, PlanningDecision, CasePlanningRequest, RegressionPlanningInput,
+)
 from src.schemas.run_management import RegressionPlanningTaskRequest
 from src.schemas.case_planning_task import CasePlanningTaskRecord
+from src.schemas.run_revision_planning import RunRevisionPlanningInput
 
 
 live = pytest.mark.skipif(os.getenv("RUN_LIVE_REGRESSION_PLANNING") != "1",
@@ -130,6 +134,68 @@ async def regression_environment(tmp_path):
 
 @pytest.mark.asyncio
 @live
+@pytest.mark.parametrize("kind", ["regression", "run_revision"])
+async def test_pre_projection_seed_recovery_never_forwards_unlinked_verifications(tmp_path, kind):
+    async with regression_environment(tmp_path) as env:
+        failure = env.failure
+        project = env.parent.run.project_id
+        parent = env.parent.run.id
+        original_plan = env.parent.run.plan_snapshot.plan
+        versions = {failure.case_id: failure.case_version_id}
+        request = CasePlanningRequest(objective=original_plan.request.objective,
+            model_key=original_plan.model_key, candidate_case_ids=[failure.case_id])
+        seed = await env.service.prepare_task(project, request)
+        # Exact pre-§1222 result keys. No linked verification IDs were frozen.
+        raw = {"status": failure.status, "summary": failure.summary, "error_message": failure.error_message,
+            "verification_results": failure.actual["verification_results"]}
+        context = {"source_plan_id": original_plan.id,
+            "previous_plan": original_plan.decision.model_dump(mode="json")}
+        if kind == "regression":
+            row = {"result_id": failure.id, "case_id": failure.case_id,
+                "case_version_id": failure.case_version_id, **raw}
+            context.update(parent_run_id=parent, selected_result_ids=[failure.id], failures=[row])
+            submission = {"result_ids": [failure.id]}
+            seed.plan.regression = RegressionPlanningInput(parent_run_id=parent, source_plan_id=original_plan.id,
+                source_results_by_case={failure.case_id: failure.id}, required_case_versions=versions,
+                mode_key=env.parent.run.mode_key, submission=submission, context=context)
+            digest = env.jobs.regression_request_hash(parent, submission)
+        else:
+            row = {"id": failure.id, "run_item_id": failure.run_item_id, **raw}
+            context.update(kind=kind, run_id=parent, results=[row])
+            seed.run_revision = RunRevisionPlanningInput(run_id=parent, source_plan_id=original_plan.id,
+                expected_revision=0, reason="固定历史输入", required_case_versions=versions,
+                read_case_versions=versions, context=context)
+            digest = env.jobs.run_revision_request_hash(parent, seed.run_revision.submission())
+        task = await env.jobs.submit(project_id=project, creation_key="pre-projection-" + kind,
+            seed=seed, request_hash=digest, stream="isolated:case_planning")
+        claim = await env.jobs.claim(project, task.id, worker_id="old-format")
+        assert claim.seed == seed
+        expire(env, task)
+        restored = PostgresPlanningTaskStore(env.settings, lease_seconds=2)
+        env.service._models.replies = [lambda c: finish(item(c, "item-2"))]
+        revisions = RunRevisionPlanningService(tasks=restored, planner=env.service, runs=env.run_store,
+            projects=env.projects, revision_service=env.creator, dispatch_stream="isolated:case_planning")
+        await PlanningTaskHandler(env.service, restored, worker_id="successor",
+            revision_finalizer=revisions)(delivery(task))
+        completed = await restored.get(project, task.id)
+        assert completed.attempt_no == 2 and completed.status == "completed"
+        if kind == "run_revision":
+            assert completed.run_revision.status == "rejected"  # The parent is already terminal.
+        [invocation] = env.service._models.requests
+        constraints = json.loads(invocation.messages[0]["content"])["constraints"]
+        assert constraints["required_case_versions"] == versions
+        [sent] = constraints[kind]["failures" if kind == "regression" else "results"]
+        assert sent == {**row, "summary": "HTTP 500 secret=[REDACTED]",
+            "error_message": "Internal location redacted", "verification_results": []}
+        assert "fixture-only" not in invocation.messages[0]["content"]
+        with postgres_connect(env.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT seed FROM {env.jobs._table} WHERE id=%s", (task.id,))
+            assert cur.fetchone()["seed"] == seed.model_dump(mode="json")
+        assert await env.run_store.get_run(parent) == env.original
+
+
+@pytest.mark.asyncio
+@live
 async def test_regression_submission_returns_queryable_task_without_model_or_run(tmp_path):
     async with regression_environment(tmp_path) as env:
         path = f"/runs/{env.parent.run.id}/regression-planning-tasks"
@@ -149,6 +215,7 @@ async def test_regression_submission_returns_queryable_task_without_model_or_run
         assert frozen.source_results_by_case == {env.failure.case_id: env.failure.id}
         assert frozen.parent_run_id == env.parent.run.id
         assert frozen.context["failures"][0]["result_id"] == env.failure.id
+        assert frozen.context["failures"][0]["verification_ids"] == ["verification-1"]
         assert_public_result(frozen.context["failures"][0])
         assert claim.checkpoint.plan.regression == frozen
         changed = claim.checkpoint.model_copy(deep=True)
@@ -215,7 +282,9 @@ async def test_regression_response_resume_keeps_scope_document_and_original_fail
         assert completed.status == "completed" and completed.attempt_no == 2
         assert completed.round_count == 3 and len(env.service._models.requests) == 3
         for request in env.service._models.requests:
-            assert_public_result(json.loads(request.messages[0]["content"])["constraints"]["regression"]["failures"][0])
+            [sent] = json.loads(request.messages[0]["content"])["constraints"]["regression"]["failures"]
+            assert "verification_ids" not in sent
+            assert_public_result(sent)
         with pytest.raises(ContinuationLeaseLostError):
             await save(*interrupted[0], message="expired attempt cannot replace recovered plan")
         plan = await env.service.get(task.project_id, completed.plan_id)

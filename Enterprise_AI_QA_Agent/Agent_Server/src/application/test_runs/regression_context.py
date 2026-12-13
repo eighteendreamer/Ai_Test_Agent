@@ -97,10 +97,13 @@ def public_result_text(summary: str, error_message: str | None) -> dict[str, str
 
 
 def public_verifications(result: TestCaseResultRecord) -> list[RegressionVerificationSummary]:
-    values = result.actual.get("verification_results")
-    if not isinstance(values, list):
+    return _linked_verifications(result.id, result.verification_ids, result.actual.get("verification_results"))
+
+
+def _linked_verifications(result_id: str, ids: object, values: object) -> list[RegressionVerificationSummary]:
+    if not isinstance(values, list) or not isinstance(ids, list):
         return []
-    linked = set(result.verification_ids)
+    linked = {key for key in ids if isinstance(key, str)}
     unique: dict[str, RegressionVerificationSummary | None] = {}
     for value in values:
         if not isinstance(value, dict):
@@ -125,14 +128,40 @@ def public_verifications(result: TestCaseResultRecord) -> list[RegressionVerific
     conflicts = sum(entry is None for entry in unique.values())
     if conflicts:
         logger.warning("regression_verification_conflict", extra={
-            "result_id": result.id, "conflict_count": conflicts,
+            "result_id": result_id, "conflict_count": conflicts,
         })
     return [entry for entry in unique.values() if entry is not None]
 
 
 def planning_result_fields(result: TestCaseResultRecord) -> dict[str, Any]:
+    verifications = public_verifications(result)
     return {
         "status": result.status,
         **public_result_text(result.summary, result.error_message),
-        "verification_results": [entry.model_dump(mode="json") for entry in public_verifications(result)],
+        "verification_ids": [entry.id for entry in verifications],
+        "verification_results": [entry.model_dump(mode="json") for entry in verifications],
     }
+
+
+def model_planning_context(context: dict[str, Any], *, revision: bool) -> dict[str, Any]:
+    """Project a copy. Pre-projection seeds persisted raw rows without their owning ID list."""
+    group = "results" if revision else "failures"
+    if group not in context:
+        return context
+    identity = ("id", "run_item_id") if revision else ("result_id", "case_id", "case_version_id")
+    projected = []
+    for row in context[group]:
+        result_id = row[identity[0]]
+        ids, values = row.get("verification_ids"), row.get("verification_results")
+        if values and not isinstance(ids, list):
+            logger.warning("planning_verifications_missing_links", extra={
+                "result_id": result_id, "result_group": group,
+            })
+        checks = _linked_verifications(result_id, ids, values)
+        projected.append({
+            **{key: row[key] for key in identity},
+            "status": row["status"],
+            **public_result_text(row["summary"], row.get("error_message")),
+            "verification_results": [entry.model_dump(mode="json") for entry in checks],
+        })
+    return {**context, group: projected}

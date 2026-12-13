@@ -10,6 +10,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from src.application.test_cases.planning_sources import json_text
+from src.application.test_runs.regression_context import model_planning_context
 from src.application.test_cases.planning_stages import (
     merge_evidence_decision, previous_relation_logic_prompt_version, seal_logical_decision,
     stage_prompt_version, validate_relation_logic_finish,
@@ -105,6 +106,8 @@ class CasePlanningWorkflow:
                 raise ValueError(f"{label}必须完整保留指定用例及版本，其他正式项只能作为必要依赖")
 
         try:
+            if fixed_case_versions and planning_context and checkpoint.phase != "finished":
+                planning_context = model_planning_context(planning_context, revision=seed.run_revision is not None)
             if checkpoint.phase == "finished" and record.decision is not None:
                 validate_required_sources(record, record.decision)
             elif bool(seed.required_source_prompt) != bool(request.required_sources):

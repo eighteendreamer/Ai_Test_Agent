@@ -150,7 +150,9 @@ async def test_revision_freezes_public_results_without_rewriting_the_attempt(tmp
         task, _ = await submit(env)
         claim = await env.jobs.claim(task.project_id, task.id, worker_id="inspect-results")
         results = claim.seed.run_revision.context["results"]
-        assert_public_result(next(row for row in results if row["id"] == failure.id))
+        frozen = next(row for row in results if row["id"] == failure.id)
+        assert frozen["verification_ids"] == ["verification-1"]
+        assert_public_result(frozen)
         assert await env.run_store.get_run(env.original.run.id) == original
 
 
