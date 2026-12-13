@@ -115,6 +115,39 @@ describe("session SSE transport", () => {
     expect(manager.rememberReceiptEvent(event("session-2", "shared-id"))).toBe(true);
   });
 
+  it.each(["reconnect", "switch", "disconnect"] as const)(
+    "ignores late frames from the previous source after %s", (action) => {
+      const manager = new SSEStreamManager();
+      const onEvent = vi.fn();
+      manager.bind({ onEvent, onConnect: vi.fn(), onError: vi.fn() });
+      manager.connect("session-1");
+      const original = FakeEventSource.instances[0];
+      const emit = (source: FakeEventSource, session_id: string, id: string) => source.emit(JSON.stringify({
+        id, session_id, type: "turn.paused", timestamp: "2026-09-29T00:00:00Z", payload: {},
+      }), id);
+      emit(original, "session-1", "before");
+      const currentId = action === "switch" ? "session-2" : "session-1";
+      if (action === "disconnect") manager.disconnect();
+      else {
+        manager.connect(currentId, true);
+        emit(FakeEventSource.instances[1], currentId, "current");
+      }
+      const cursors = { ...manager.cursorBySession };
+      const received = manager.receivedIds;
+      onEvent.mockClear();
+      emit(original, "session-1", "late");
+      expect(manager.cursorBySession).toEqual(cursors);
+      expect(manager.receivedIds).toEqual(received);
+      expect(onEvent).not.toHaveBeenCalled();
+      manager.connect(currentId, true);
+      const current = FakeEventSource.instances[FakeEventSource.instances.length - 1];
+      expect(current.url).toContain("last_event_id=" + cursors[currentId]);
+      emit(current, currentId, "late");
+      expect(onEvent).toHaveBeenCalledOnce();
+      manager.disconnect();
+    },
+  );
+
   it("backs off repeated connection failures and stops after the configured limit", () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);

@@ -92,6 +92,19 @@ describe("session SSE refresh after durable state changes", () => {
     expect(refreshTooling).toHaveBeenCalledWith(includeTooling);
   });
 
+  it("does not merge the previous Session's queued resume into the active Session", () => {
+    const store = useSessionStore();
+    store.session = { id: "session-1", pending_approvals: [], messages: [], metadata: {} } as unknown as SessionDetail;
+    store.connectEvents();
+    const previous = FakeEventSource.instances[0];
+    store.applySession({ ...store.session, id: "session-2" });
+    store.connectEvents();
+    const refresh = vi.spyOn(store, "scheduleRefresh").mockImplementation(() => {});
+    previous.emit("runtime.resume_queued");
+    expect(store.activity).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("stops periodic refresh after repeated missing-session failures", async () => {
     const store = useSessionStore();
     store.session = {

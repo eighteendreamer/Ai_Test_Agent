@@ -42367,3 +42367,13 @@ Agent_Server，`& $py -X utf8 -m pytest tests/test_framework_turn_projection.py:
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0 §8.3、A2-2 §9.2、H05/H11 | §1212 | turn_projection、test_framework_turn_projection、test_framework_terminal_gap、test-quality-gates | 真实1红、配对2红→12绿、两窗口加投影85绿 | §13.4 原组重跑、跨协议、逐模式 E3、E4 | 本节同提交，见 git log |
+
+## 1213. v4 C §11、H10、§16 重连与会话切换时拒收旧连接迟到帧（2026-12-13）
+
+§1212 提交 `c7b3e1a85`。工作台 SSEStreamManager 的打开、失败及坏帧回调已有来源核对，正常消息只按创建连接时的 session_id 解析。关闭前排队的合法帧仍可改变游标和去重集合，甚至把上一会话 runtime.resume_queued 放入当前活动列表。沿用同一来源核对，在 rememberIncomingEvent 之前结束旧连接回调。sessions.api 的协议和 HTTP 回执去重语义不变，另一个消费者 useFlowSession 已按 loadRevision 与会话核对。
+
+agent_web，`npm.cmd run test -- src/composables/useSSEStream.test.ts src/stores/sessionEventRefresh.test.ts --maxWorkers=1`，f1213-red **4 failed、21 passed／3.50s**。强制重连、切换、断开及 Store 四例。加入 sessionReceiptDedup、ApprovalPanel.progress、sessionFrameworkApproval、sessionApprovalLifecycle、sessionOpen、sessions.api、sessionAssistantStreamReplay 同跑，f1213-green **98 passed／14.15s**。`npm.cmd run build -- --outDir <本轮证据目录>/f1213-dist` 含 typecheck，构建通过；`npm.cmd run test -- --maxWorkers=1` 加 default 和 junit reporter，f1213-full **85 文件、660 passed、0 skipped／175.04s**，XML SHA256 1d8a6968b9f4e3ca2ec01d34ea51885913f113704aae559e5bd5362d1a3f4e1e。限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、H10、§16 | §1213 | useSSEStream、同名测试、sessionEventRefresh.test、test-quality-gates | 4红→98绿、前端全量660绿、构建通过 | FakeEventSource 证明迟到顺序，实际浏览器断线续读另验；后端 §13.4 第一组重跑中 | 本节同提交，见 git log |

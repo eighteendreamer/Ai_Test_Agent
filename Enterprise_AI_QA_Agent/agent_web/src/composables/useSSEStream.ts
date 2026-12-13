@@ -92,6 +92,8 @@ export class SSEStreamManager {
 
     const lastEventId = this._cursorBySession[sessionId] || "";
     const source = api.connectEvents(sessionId, (event) => {
+      // A queued frame from a retired source must remain replayable on the active stream.
+      if (this._source !== source) return;
       if (!this.rememberIncomingEvent(event)) return;
       this._callbacks?.onEvent(event);
     }, lastEventId, (error) => {

@@ -169,6 +169,10 @@ is_resumable 从 true 变为 false。工作台持续展示未决项，暂停状�
 同一次 started 与 failed 身份逐项相同并闭合，包含开始事件位于本次返回后缀之前的场景。completed、paused、
 缺少终结、位置缺失或身份漂移均拒绝。原回调摘要、原始错误 ToolMessage 及全部原生消息保持严格比较。
 
+§1213 工作台重连、切换会话或断开后，旧 EventSource 的排队消息不得更新任何会话游标、去重集合、
+活动列表或刷新计划。当前连接重放同一事件仍须正常消费。HTTP 回执可去重，只有当前流能推进重连游标。
+useSSEStream 与 sessionEventRefresh 以可控事件源覆盖迟到顺序，真实断线和服务端分页另验。
+
 新 pause v2 保留官方 fan-out task_path 的 str/int/bool 分量，不字符串化，也不伪造 pause interrupt。
 stage39 与冻结 eligibility 是旧 Worker 领取前的格式边界；旧模型节点 pause v1／stage37/38 继续可读。
 该组不覆盖新型审批检查点暂停在应用投影前/后强杀的全部恢复窗口，不能外推现有模型节点 pause 强杀矩阵结果。
