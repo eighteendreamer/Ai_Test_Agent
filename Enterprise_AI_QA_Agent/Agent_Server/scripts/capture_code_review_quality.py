@@ -75,9 +75,8 @@ def _read_committed(settings, *, dataset, case_id, task_id, session_id):
             or graph.context.get("project_id") != task["project_id"]):
             raise ValueError("Capture requires the prepared code-review input")
         marker = graph.context.get("review_quality")
-        expected_files = {key: item.sha256 for key, item in case.files.items()}
         if (not isinstance(marker, dict) or marker.get("dataset_sha256") != digest(dataset)
-            or marker.get("case_id") != case_id or marker.get("files") != expected_files):
+            or marker.get("case_id") != case_id or marker.get("files") != case.source_manifest):
             raise ValueError("Capture differs from its pre-run benchmark declaration")
         snapshot = ledger._snapshot(cur, binding)
         # No as_of upper bound: only closed execution intervals can become a
@@ -142,7 +141,7 @@ async def export_committed_review(settings, *, dataset, case_id, task_id, sessio
             "application_commit_sha256": digest(proof.model_dump(mode="json")),
             "model_calls_sha256": asset.model_calls_sha256,
             "tool_trace_sha256": digest(state.get("framework_messages")),
-            "source_manifest_sha256": digest({key: item.sha256 for key, item in case.files.items()}),
+            "source_manifest_sha256": digest(case.source_manifest),
             "elapsed_scope": "persisted_execution_envelope", "environment_source": "benchmark_pre_run_declaration"}}
     Capture.model_validate(capture)
     logger.info("code_review_quality_capture_exported", extra={"task_id": task_id,

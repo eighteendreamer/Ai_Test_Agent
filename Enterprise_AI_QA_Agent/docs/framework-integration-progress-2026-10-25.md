@@ -42573,3 +42573,15 @@ Agent_Server 下 `& $py -X utf8 -m pytest tests/test_ai_stream_sla.py::test_perc
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12、§13.4、§17.2 | §507–508、§1228、§1230 | report_builder、sla、sla_assessment、windows、windows_live 及两份契约 | 两组红 → 9 过，扩大 165 过 | 真实供应商、各模式 E3 与跨主机 E4 仍待验收 | 本节同提交，见 git log |
+
+## 1231. v4 D §12.2、§13.4、§17.2 评分前核对冻结源码及 P0/H12 复验（2026-12-13）
+
+§1230 提交 `74c3affa4`。按本地《评测工程化与CICD》§5.2、6.4 及 §313–314 的版本契约，复读 §1228 两份本机受控 capture，规范摘要分别为 f4a206e27b59467676eaaf0f3cd3f75df4f5437d70ed84b3eb5c51d5ad2dc9a7、42a3caacc4c1e8632e253db3993bc23791966c3eee94cedc30332ff0181378b5，与原 observation 一致。只在内存中将修复后版本的 origin 放到修复前副本，旧评分接受为 pending_adjudication。根因是评分已读 Git 文件并检查数据集和 case，但仅透传 origin。现在 ReviewCase.source_manifest 提供统一的路径到文件摘要映射，提交导出、报告和评分复用。有 origin 时在判分前比较规范清单摘要，没有 origin 的旧输入不提升证据层级。未更改捕获或裁决格式。
+
+Agent_Server 下 `& $py -X utf8 -m pytest tests/test_code_review_quality_gate.py::test_capture_origin_must_match_the_selected_revision_even_after_adjudication -q -rs --tb=short` 两个 DID NOT RAISE → 2 passed／0.57s，含测试裁决按错配副本重新绑定。复放真实本机导出拒绝错配。独立 `& $py -X utf8 -m scripts.code_review_quality_gate --dataset tests/fixtures/code_review_quality_v1.json --captures C:/qa-1231-score/<组>.json --output-root C:/qa-1231-score/runs`，original、swapped、replay 分别 partial/2、failed/1、partial/2，三个独立目录，第一份未变、均 release_ready=false。原件无独立裁决，不填质量分数。
+
+沿 §1230 环境，FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=C:/qa-saver-conformance-20261208，执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_framework_saver_conformance.py tests/test_code_review_quality_gate.py tests/test_code_review_quality_capture.py tests/test_configured_review_quality_contract.py tests/test_code_review_quality_execution_contract.py -v -rs --tb=short --basetemp=C:/qa-1231-full --junitxml=.codex-logs/f1231-full.xml` **100 passed、0 skipped、0 deselected／145.38s**，JUnit SHA256 12ef823407d8da0675ec4047ebad90c53d046599b44d39a32415cbd47d13a4e9。Delta 7、严格原生终态 32、§53 原拒绝审批强杀 1、官方 Saver 及对照 2（JUnit revision fde3068970679184b68d3d068a92c83c966a4888），质量相关 58。真实 PG、Redis 和独立恢复 Worker，审查捕获模块用本机模型和对象替身，此次不重跑供应商或 RustFS CLI。保留强杀中继重置日志。专属 PG 停机清理，DB12 原流摘要不变。三文件 compileall、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §13.4、§17.2，P0/H12 | §53–54、§313–314、§1228、§1231 | code_review_quality_gate、capture_code_review_quality、评分测试、质量门 | 2 红 → 2 过，独立 CLI 三场，扩大 100 过 | 供应商真实结构化双例及独立评审、各模式 E3 与部署 E4 仍待验收 | 本节同提交，见 git log |

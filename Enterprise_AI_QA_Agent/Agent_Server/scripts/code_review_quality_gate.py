@@ -58,6 +58,10 @@ class ReviewCase(InputModel):
     files: dict[str, SourceFile] = Field(min_length=1)
     issues: list[KnownIssue]
 
+    @property
+    def source_manifest(self) -> dict[str, str]:
+        return {key: source.sha256 for key, source in self.files.items()}
+
 
 class Dataset(InputModel):
     schema_version: Literal[1]
@@ -210,7 +214,7 @@ def evaluate(dataset: dict, captures: list[dict], adjudications: list[dict], pro
             raise ValueError("Known issue evidence does not match its frozen source")
         counts = dict.fromkeys(COUNTS, 0)
         report = {"case_id": case.case_id, "source_revision": case.source_revision,
-            "source_sha256": {key: value.sha256 for key, value in case.files.items()},
+            "source_sha256": case.source_manifest,
             "expected_issues": len(issues), "counts": counts, "precision": None, "recall": None}
         if case.case_id not in captured:
             reports.append({**report, "status": "not_run"})
@@ -219,6 +223,8 @@ def evaluate(dataset: dict, captures: list[dict], adjudications: list[dict], pro
         measurements = capture.measurements.model_dump()
         report.update(capture_sha256=capture_hash, configuration=capture.configuration.model_dump(), measurements=measurements)
         if capture.origin is not None:
+            if capture.origin.source_manifest_sha256 != digest(case.source_manifest):
+                raise ValueError("Capture source manifest differs from the frozen case")
             report["origin"] = capture.origin.model_dump()
         references = set(capture.result.evidence_refs)
         invalid = {ref for ref in references if location(ref, sources) is None}

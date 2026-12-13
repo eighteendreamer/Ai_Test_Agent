@@ -212,6 +212,26 @@ def test_source_drift_and_duplicate_captures_are_rejected():
         gate().evaluate(dataset, captures, judgements, ROOT)
 
 
+@pytest.mark.parametrize("adjudicated", [False, True])
+def test_capture_origin_must_match_the_selected_revision_even_after_adjudication(adjudicated):
+    dataset, captures, judgements = inputs()
+    # Reproduce §1228's two distinct file manifests without storing session data.
+    for case, capture, judgement in zip(dataset["cases"], captures, judgements):
+        origin = {name: "1" * 64 for name in gate().CaptureOrigin.model_fields if name.endswith("_sha256")}
+        origin.update({name: case["case_id"] for name in gate().CaptureOrigin.model_fields if name.endswith("_id")})
+        origin.update(schema_version=1, scope="committed_review_observation",
+            elapsed_scope="persisted_execution_envelope", environment_source="benchmark_pre_run_declaration",
+            source_manifest_sha256=gate().digest({key: item["sha256"] for key, item in case["files"].items()}))
+        capture["origin"] = origin
+        judgement["capture_sha256"] = gate().digest(capture)
+    decisions = judgements if adjudicated else []
+    assert gate().evaluate(dataset, captures, decisions, ROOT)["status"] == ("passed" if adjudicated else "partial")
+    captures[0]["origin"] = deepcopy(captures[1]["origin"])
+    judgements[0]["capture_sha256"] = gate().digest(captures[0])
+    with pytest.raises(ValueError, match="source manifest"):
+        gate().evaluate(dataset, captures, decisions, ROOT)
+
+
 def test_cli_creates_new_reports_and_never_overwrites_prior_results(tmp_path):
     dataset, captures, judgements = inputs()
     capture_path, judgement_path = tmp_path / "captures.json", tmp_path / "adjudications.json"

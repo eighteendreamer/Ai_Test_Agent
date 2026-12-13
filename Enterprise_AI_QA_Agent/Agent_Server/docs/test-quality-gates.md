@@ -2116,3 +2116,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1228 配置审查质量入口在独立评分前复核每次结算响应。按 settled_response_id 唯一选择，使用 FrameworkModelEvidence 按大小、摘要和请求身份读取。observation.json 的 repeated_terminal_usage_by_call 与 output_tokens_by_call 使用相同的账本顺序。未观察到流时保留 null，当前流按原件是否含重复限制给出布尔值。重复报量即使低于上限也拒绝进入评分，原始捕获、限额与实际 SDK 计数保持不变。回归须包括两种配置流、两份非流式冻结源码、缺结构化结果、请求和响应对象损坏、评分前拒绝和自有资源结清。
 
 §1230 AI 流式阶段和结算窗口的分位阈值按该指标有效样本数验收。覆盖有文字与无文字的混合完成、P95/P99 同缺口去重、无 TTFT 要求、明确超标优先、历史合法缺口与误通过的分别核对。原始 Token、总耗时和样本均保留。模型回执不能将缺少观测的 server_sla 改判通过。审批后通过本机 SDK、原始对象读回和重复继续核验无重发、无重复预留。
+
+§1231 如审查捕获提供了 origin，离线评分须在待裁决或计分前核对 origin.source_manifest_sha256。导出和评分均从同一冻结 case 的相对路径及 Git 文件 SHA256 计算规范清单摘要。交换两个版本的来源，即使重新绑定完整捕获裁决也拒绝。旧版没有 origin 的输入仍按原规则评分，不升级为已核实来源。该检查不认证评审者、模型或实际文件读取，release_ready 保持 false。
