@@ -10,6 +10,7 @@ application, Runner, recovery, or release permissions. It never calls a model.
 from __future__ import annotations
 
 import argparse
+from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -88,6 +89,19 @@ class Measurements(InputModel):
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     elapsed_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
+class AllowedIncrease(InputModel):
+    model_calls: int = Field(ge=0)
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    elapsed_seconds: float = Field(ge=0, allow_inf_nan=False)
+
+
+class ComparisonPolicy(InputModel):
+    schema_version: Literal[1]
+    baseline_report_sha256: str = Field(pattern=SHA256)
+    max_increase: AllowedIncrease
 
 
 class CaptureOrigin(InputModel):
@@ -274,13 +288,77 @@ def evaluate(dataset: dict, captures: list[dict], adjudications: list[dict], pro
         "counts": {key: sum(case["counts"][key] for case in reports) for key in COUNTS}, "cases": reports}
 
 
+def read_baseline(path: Path, policy: ComparisonPolicy, dataset: dict) -> tuple[bytes, dict]:
+    """Recompute the pinned score from this run's archived inputs before comparing it."""
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != policy.baseline_report_sha256:
+        raise ValueError("Baseline report digest differs from the frozen policy")
+    report = json.loads(raw)
+    if not isinstance(report, dict) or report.get("dataset_sha256") != digest(dataset):
+        raise ValueError("Baseline must use the same frozen catalogue and rubric")
+    originals = {name: json.loads((path.parent / name).read_bytes())
+        for name in ("dataset.json", "captures.json", "adjudications.json")}
+    if (digest(originals["dataset.json"]) != report["dataset_sha256"]
+            or {name: digest(value) for name, value in originals.items()} != report.get("input_artifacts")):
+        raise ValueError("Baseline input artifacts differ from the archived score")
+    score = evaluate(originals["dataset.json"], originals["captures.json"], originals["adjudications.json"], ROOT)
+    # A previous comparison has a separate overall status. Only its independently
+    # reproducible quality score and observations are the next run's baseline.
+    archived = {key: report.get(key) for key in score}
+    archived["status"] = report.get("quality_status", report.get("status"))
+    if (digest(archived) != digest(score) or not isinstance(report.get("run_id"), str)
+            or not re.fullmatch(r"[0-9a-f]{32}", report["run_id"])
+            or not isinstance(report.get("scorer_source_sha256"), str)
+            or not re.fullmatch(SHA256, report["scorer_source_sha256"])):
+        raise ValueError("Baseline score cannot be reproduced from the frozen inputs")
+    return raw, report
+
+
+def compare_runs(baseline: dict, candidate: dict, policy: ComparisonPolicy) -> dict:
+    """Both inputs have been scored in the same frozen catalogue order."""
+    cases = []
+    limits = policy.max_increase.model_dump()
+    for before, after in zip(baseline["cases"], candidate["cases"], strict=True):
+        delta = {}
+        for field in limits:
+            old, new = (case.get("measurements", {}).get(field) for case in (before, after))
+            if old is None or new is None:
+                delta[field] = None
+            elif field == "elapsed_seconds":
+                delta[field] = float(Decimal(str(new)) - Decimal(str(old)))
+            else:
+                delta[field] = new - old
+        exceeded = [key for key, limit in limits.items() if delta[key] is not None and delta[key] > limit]
+        judged = all("adjudication_sha256" in case for case in (before, after))
+        configs = [case.get("configuration") for case in (before, after)]
+        traces = [case.get("origin", {}).get("tool_trace_sha256") for case in (before, after)]
+        changes = sorted(key for key in configs[0] if configs[0][key] != configs[1][key]) if all(configs) else None
+        cases.append({"case_id": after["case_id"], "baseline_status": before["status"],
+            "candidate_status": after["status"], "measurement_delta": delta, "exceeded": exceeded,
+            "configuration_changes": changes, "tool_trace_changed": traces[0] != traces[1] if all(traces) else None,
+            "count_delta": {key: after["counts"][key] - before["counts"][key] for key in COUNTS} if judged else None})
+    missing = any(case["count_delta"] is None or None in case["measurement_delta"].values()
+        or "capture_kind" in (case["configuration_changes"] or []) for case in cases)
+    status = "failed" if candidate["status"] == "failed" or any(case["exceeded"] for case in cases) else (
+        "partial" if missing or candidate["status"] != "passed" else "passed")
+    return {"status": status, "baseline_run_id": baseline["run_id"],
+        "baseline_report_sha256": policy.baseline_report_sha256,
+        "captures": {"baseline": sum("capture_sha256" in case for case in baseline["cases"]),
+            "candidate": sum("capture_sha256" in case for case in candidate["cases"]), "total_cases": len(cases)},
+        "cases": cases}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--captures", type=Path, required=True)
     parser.add_argument("--adjudications", type=Path)
+    parser.add_argument("--baseline-report", type=Path)
+    parser.add_argument("--comparison-policy", type=Path)
     parser.add_argument("--output-root", type=Path, default=ROOT / "artifacts/review-quality")
     args = parser.parse_args()
+    if bool(args.baseline_report) != bool(args.comparison_policy):
+        parser.error("--baseline-report and --comparison-policy must be supplied together")
     folder = args.output_root / uuid4().hex
     folder.mkdir(parents=True)
     path = folder / "report.json"
@@ -297,6 +375,16 @@ def main() -> int:
         for name, value in originals.items():
             (folder / name).write_text(json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         report["input_artifacts"] = {name: digest(value) for name, value in originals.items()}
+        if args.baseline_report:
+            policy_bytes = args.comparison_policy.read_bytes()
+            policy_input = json.loads(policy_bytes)
+            policy = ComparisonPolicy.model_validate(policy_input)
+            raw, baseline = read_baseline(args.baseline_report, policy, dataset)
+            comparison = compare_runs(baseline, report, policy)
+            comparison["policy_sha256"] = digest(policy_input)
+            (folder / "baseline-report.json").write_bytes(raw)
+            (folder / "comparison-policy.json").write_bytes(policy_bytes)
+            report.update(quality_status=report["status"], comparison=comparison, status=comparison["status"])
     except subprocess.CalledProcessError as exc:
         # Retain both streams for the exact failed Git lookup without copying
         # them (or source/model text) into the summary JSON or terminal output.

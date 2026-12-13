@@ -42625,3 +42625,15 @@ Agent_Server 下 `& $py -X utf8 -m pytest tests/test_code_review_quality_gate.py
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.3、H12 | §1233–1234 | test_framework_database_backup_inventory、质量门 | 跨盘 2 失败→8 过，扩大 88 过 | 独立候选制品、跨主机及生产排空仍待 | 本节同提交，见 git log |
+
+## 1235. v4 D §13.4、§17.2 审查冻结基线逐例复算与调用成本对比（2026-12-13）
+
+§1234 提交 `a87d5ed28`。§313、§1231 能评单次捕获，未比较历史基线。按本地课程《评测工程化与CICD》第 5 章及回归差异报告、《模型升级与微调回归测试》的版本对照，沿用 code_review_quality_gate.evaluate、原三份输入及独立运行目录。显式绑定旧报告原字节并复算同一目录评分，逐例报告配置差异、轨迹摘要变化、捕获数、质量计数、模型调用、输入输出 Token 和耗时变化。必须提供调用者冻结的四项绝对容差，不提供默认阈值或价格。单例超额不允许其他例抵消。新 CLI 参数、状态、原件和证据边界见 test-quality-gates.md §1235。
+
+Agent_Server 下 `& $py -X utf8 -m pytest <选择> -v -rs --tb=short --basetemp=C:/qa-1235-<标签> --junitxml=.codex-logs/f1235-<标签>.xml`。red 选择 `tests/test_code_review_quality_gate.py::test_cli_compares_frozen_review_runs_without_averaging_away_one_regression`，原 CLI unrecognized arguments，1 failed／1.15s。target 1 passed／2.28s。新增同模块 test_baseline_replays_its_original_inputs_before_comparison 和 test_comparison_preserves_missing_observations_and_quality_failures，original-red 1 failed、10 passed／2.84s，策略重新序列化使归档字节改变。改为同次读取保存，original **11 passed／3.51s**。沿 §1233 的专属 PG 入口，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_code_review_quality_gate.py tests/test_code_review_quality_capture.py tests/test_configured_review_quality_contract.py tests/test_code_review_quality_execution_contract.py tests/test_quality_gate_reporting.py tests/test_code_review_file_boundaries.py tests/test_framework_structured_result.py -v -rs --tb=short --basetemp=C:/qa-1235-full --junitxml=.codex-logs/f1235-full.xml` **196 passed／196.48s**，JUnit SHA256 b93f73c16187131824f3e6255e9675f7aba5bc6af19275d646cacefceca4e356。各组无 skip 或 deselect。含官方图、本地模型与对象替身、PG/Redis、结构化原结果和质量消费方。专属 PG 已停机清理，DB12 原流摘要未变。两文件 compileall、限定 diff --check 通过。
+
+独立执行 `& $py -X utf8 -m scripts.code_review_quality_gate --dataset <候选>/dataset.json --captures <候选>/captures.json --adjudications <候选>/adjudications.json --baseline-report <原件>/report.json --comparison-policy <策略> --output-root C:/qa-1235-compare/runs`。取 §1231 两次同源本机重放目录 404071fe…、bd9eb82d…，仅诊断相同输入的重放一致性，四项容差设 0。正常／错摘要／再重放分别 partial(2)、failed(1)、partial(2)，stderr 均空，8 份历史文件原 SHA 未变。两个正常报告的两例均有捕获，四项差值均为 0、轨迹摘要相同，无独立裁决故质量差值均 null。首报告 SHA256 eeb0e0678d0bc3beee5c8fbc6176e6d6e18a75fc65113cbf4faf8bf7b233809b。未重发外部请求。未以零容差替代正式供应商阈值或据此放行。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §13.4、§17.2 | §313、§1231、§1235 | code_review_quality_gate、同名测试、质量门 | 首红后 1 过，追加归档红后 11 过，扩大 196 过，独立三场 | 真实供应商结构化结果、独立评审、正式阈值和更多业务样本待验收 | 本节同提交，见 git log |

@@ -2124,3 +2124,7 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1233 数据库清单在同一快照内核对审批声明、链接列、链接 JSON 的审批和绑定标识以及 owner 的 Session、Turn。原生审批缺声明或链接须拒绝出具清单。未携带现代身份的合法早期链接仍可读取。必须保留不同 Session、Turn、绑定和审批错配的负例，检查日志不含私有字段，回滚后再读原审批且无工具效果。表未覆盖仍保持覆盖标志为假。旧清单只读审计不证明新采集逻辑已运行。
 
 §1234 本地工件 relative_root 对应 ArtifactStorageService 源目录，relative_path 对应进程工作目录。Windows 跨卷时在各自解析基准所在卷创建专属临时工件并登记清理。两种输入必须仍为相对路径，真实字节、摘要、对象和恢复验证继续运行。pytest 证据目录可以位于另一卷。
+
+§1235 代码审查离线对比在 §313 命令中成对追加 `--baseline-report <旧运行目录/report.json> --comparison-policy <预先冻结的策略.json>`。原命令不变。策略 ComparisonPolicy 版本 schema_version=1，baseline_report_sha256 为该报告文件原字节 SHA256，max_increase 必填 model_calls、input_tokens、output_tokens 三个非负整数及 elapsed_seconds 非负有限数。它们是每例相对原值可增加的绝对量，无默认容差。正式容差应在采集前冻结，离线工具无法证明冻结时间。
+
+评分器读取同目录 dataset.json、captures.json、adjudications.json，校验输入摘要、同一数据集和 rubric，复算原评分。成功对比会在新目录按原字节保存 baseline-report.json、comparison-policy.json，策略摘要采用项目 digest 的规范 JSON。上次也带对比时沿用其可复算的单次质量结果。quality_status 单列本次评分，status 同时考虑每例测量上限，超额或当前质量失败为 failed。缺测、缺裁决或每例捕获种类改变不能通过，已知失败优先。报告提供捕获例数、各例状态、配置变化字段、质量计数和测量差值。tool_trace_changed 仅表示原轨迹摘要有变，未知为 null。未独立裁决的质量差值为 null。报告不证明签名、工具语义、金额、评审者或供应商身份，始终 release_ready=false。

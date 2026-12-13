@@ -232,6 +232,115 @@ def test_capture_origin_must_match_the_selected_revision_even_after_adjudication
         gate().evaluate(dataset, captures, decisions, ROOT)
 
 
+def test_cli_compares_frozen_review_runs_without_averaging_away_one_regression(tmp_path):
+    _, captures, judgements = inputs()
+    paths = [tmp_path / name for name in ("captures.json", "adjudications.json", "policy.json")]
+
+    def score(expected, *options):
+        for path, value in zip(paths, (captures, judgements)):
+            path.write_text(json.dumps(value), encoding="utf-8")
+        result = subprocess.run([sys.executable, "-m", "scripts.code_review_quality_gate",
+            "--dataset", str(DATASET), "--captures", str(paths[0]), "--adjudications", str(paths[1]),
+            "--output-root", str(tmp_path / "runs"), *options], cwd=ROOT, capture_output=True, text=True)
+        assert result.returncode == expected, result.stdout + result.stderr
+        return Path(json.loads(result.stdout)["report"])
+
+    baseline = score(0)
+    saved = baseline.read_bytes()
+    policy = {"schema_version": 1, "baseline_report_sha256": hashlib.sha256(saved).hexdigest(),
+        "max_increase": {"model_calls": 0, "input_tokens": 0, "output_tokens": 1, "elapsed_seconds": 0}}
+    paths[2].write_bytes(json.dumps(policy, separators=(",", ":")).encode())
+    options = ("--baseline-report", str(baseline), "--comparison-policy", str(paths[2]))
+    for capture, judgement, count in zip(captures, judgements, (22, 18)):
+        capture["measurements"].update(output_tokens=count)
+        capture["configuration"]["model_key"] = "candidate"
+        judgement["capture_sha256"] = gate().digest(capture)
+    path = score(1, *options)
+    report = json.loads(path.read_bytes())
+    assert report["status"] == "failed" and report["quality_status"] == "passed"
+    assert report["release_ready"] is False and baseline.read_bytes() == saved
+    assert (path.parent / "baseline-report.json").read_bytes() == saved
+    assert (path.parent / "comparison-policy.json").read_bytes() == paths[2].read_bytes()
+    assert json.loads((path.parent / "comparison-policy.json").read_bytes()) == policy
+    comparison = report["comparison"]
+    assert comparison["policy_sha256"] == gate().digest(policy)
+    assert comparison["baseline_run_id"] == baseline.parent.name
+    first, second = comparison["cases"]
+    assert first["exceeded"] == ["output_tokens"] and second["exceeded"] == []
+    assert [item["measurement_delta"]["output_tokens"] for item in (first, second)] == [2, -2]
+    assert first["configuration_changes"] == ["model_key"] and first["tool_trace_changed"] is None
+    assert first["count_delta"]["false_negative"] == 0
+    assert comparison["captures"] == {"baseline": 2, "candidate": 2, "total_cases": 2}
+    assert b"The sample truncates" not in path.read_bytes()
+    captures[0]["measurements"]["output_tokens"] = 21
+    judgements[0]["capture_sha256"] = gate().digest(captures[0])
+    assert json.loads(score(0, *options).read_bytes())["status"] == "passed"
+    judgements.clear()
+    partial = json.loads(score(2, *options).read_bytes())
+    assert partial["status"] == "partial" and partial["comparison"]["cases"][0]["count_delta"] is None
+    assert baseline.read_bytes() == saved
+
+
+@pytest.mark.parametrize("drift", ["digest", "archive", "score", "dataset", "unscored"])
+def test_baseline_replays_its_original_inputs_before_comparison(tmp_path, drift):
+    dataset, captures, judgements = inputs()
+    values = {"dataset.json": dataset, "captures.json": captures, "adjudications.json": judgements}
+    for name, value in values.items():
+        (tmp_path / name).write_text(json.dumps(value), encoding="utf-8")
+    report = gate().evaluate(dataset, captures, judgements, ROOT)
+    report.update(run_id="1" * 32, scorer_source_sha256="2" * 64,
+        input_artifacts={name: gate().digest(value) for name, value in values.items()})
+    if drift == "score":
+        report["cases"][0]["measurements"]["model_calls"] += 1
+    elif drift == "dataset":
+        dataset["rubric_version"] = "different-rubric"
+    elif drift == "archive":
+        (tmp_path / "captures.json").write_bytes(b"[]")
+    elif drift == "unscored":
+        report["status"] = "running"
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    policy = gate().ComparisonPolicy(schema_version=1,
+        baseline_report_sha256="3" * 64 if drift == "digest" else hashlib.sha256(path.read_bytes()).hexdigest(),
+        max_increase=dict.fromkeys(gate().Measurements.model_fields, 0))
+    with pytest.raises(ValueError, match="Baseline"):
+        gate().read_baseline(path, policy, dataset)
+
+
+@pytest.mark.parametrize("variant", ["missing", "unmeasured", "different_kind", "candidate_failed", "boundary"])
+def test_comparison_preserves_missing_observations_and_quality_failures(variant):
+    dataset, captures, judgements = inputs()
+    baseline = gate().evaluate(dataset, captures, judgements, ROOT)
+    baseline["run_id"] = "1" * 32
+    policy = gate().ComparisonPolicy(schema_version=1, baseline_report_sha256="2" * 64,
+        max_increase={"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "elapsed_seconds": 0.2})
+    if variant == "missing":
+        captures.pop()
+        judgements.pop()
+    elif variant == "unmeasured":
+        captures[0]["measurements"]["input_tokens"] = None
+    elif variant == "different_kind":
+        captures[0]["configuration"]["capture_kind"] = "external_capture"
+    elif variant == "candidate_failed":
+        judgements[0]["findings"] = []
+    else:
+        captures[0]["measurements"]["elapsed_seconds"] = 0.3
+    judgements[0]["capture_sha256"] = gate().digest(captures[0])
+    candidate = gate().evaluate(dataset, captures, judgements, ROOT)
+    result = gate().compare_runs(baseline, candidate, policy)
+    assert result["status"] == {"candidate_failed": "failed", "boundary": "passed"}.get(variant, "partial")
+    first, second = result["cases"]
+    if variant == "missing":
+        assert result["captures"]["candidate"] == 1 and second["count_delta"] is None
+        assert all(value is None for value in second["measurement_delta"].values())
+    elif variant == "unmeasured":
+        assert first["measurement_delta"]["input_tokens"] is None
+    elif variant == "candidate_failed":
+        assert first["count_delta"]["false_negative"] == 2
+    elif variant == "boundary":
+        assert first["measurement_delta"]["elapsed_seconds"] == 0.2
+
+
 def test_cli_creates_new_reports_and_never_overwrites_prior_results(tmp_path):
     dataset, captures, judgements = inputs()
     capture_path, judgement_path = tmp_path / "captures.json", tmp_path / "adjudications.json"
