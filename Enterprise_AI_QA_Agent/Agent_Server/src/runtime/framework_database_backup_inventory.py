@@ -838,27 +838,39 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
                 state="bound" if row["container_id"] else "unbound",
                 created_at=row["created_at"], bound_at=row["bound_at"],
             ))
+    indexed_memory = sql.Identifier("memory_id")
+    request_memory = sql.SQL("record#>>'{request,source_observation,memory_id}'")
     memory_journals = (
-        ("memory_embedding_operations", "embedding_operation", "operation_id", "operation_id", "started_at", "completed_at"),
-        ("memory_vector_replicas", "vector_replica", "replica_operation_id", "replica_operation_id", "intent_at", "verified_at"),
-        ("memory_vector_queries", "vector_query", "query_id", "replica_operation_id", "requested_at", "recorded_at"),
-        ("memory_vector_repairs", "vector_repair", "repair_id", "replica_operation_id", "requested_at", "recorded_at"),
+        ("memory_embedding_operations", "embedding_operation", "operation_id", "operation_id", indexed_memory, "started_at", "completed_at"),
+        ("memory_vector_replicas", "vector_replica", "replica_operation_id", "replica_operation_id", indexed_memory, "intent_at", "verified_at"),
+        ("memory_vector_queries", "vector_query", "query_id", "replica_operation_id", request_memory, "requested_at", "recorded_at"),
+        ("memory_vector_repairs", "vector_repair", "repair_id", "replica_operation_id", request_memory, "requested_at", "recorded_at"),
     )
-    for label, source_kind, entry_column, operation_column, requested_field, recorded_field in memory_journals:
+    operation_sources = {}
+    for label, source_kind, entry_column, operation_column, source_id, requested_field, recorded_field in memory_journals:
         if not presence[label]:
             continue
         cur.execute(sql.SQL(
-            "SELECT {},{},COALESCE(record->>'memory_id',record#>>'{{request,source_observation,memory_id}}') AS memory_id,record->>'status' AS status,"
+            "SELECT {} AS entry_id,{} AS operation_id,{} AS memory_id,record->>'memory_id' AS recorded_memory_id,"
+            "record->>'status' AS status,"
             "NULLIF(record->>%s,'')::timestamptz AS requested_at,"
             "NULLIF(record->>%s,'')::timestamptz AS recorded_at FROM {} ORDER BY {}"
-        ).format(sql.Identifier(entry_column), sql.Identifier(operation_column),
+        ).format(sql.Identifier(entry_column), sql.Identifier(operation_column), source_id,
             sql.Identifier(tables[label]), sql.Identifier(entry_column)),
             (requested_field, recorded_field))
         for row in cur.fetchall():
+            # Query and repair share their replica operation. Embedding operations
+            # have a separate identity space, even when the textual ID is equal.
+            memory_id = row["memory_id"]
+            operation = (operation_column, row["operation_id"])
+            if (not memory_id or not memory_id.strip() or row["recorded_memory_id"] not in (None, memory_id)
+                    or operation_sources.setdefault(operation, memory_id) != memory_id):
+                LOGGER.error("framework_inventory_memory_identity_invalid", extra={
+                    "schema_relation": tables[label], "operation_id": row["operation_id"]})
+                raise BackupClosureError("Memory journal source identity is missing or inconsistent")
             memory_references.append(FrameworkMemoryRetentionReference(
-                source_kind=source_kind, operation_id=str(row[operation_column]),
-                entry_id=str(row[entry_column]) if row[entry_column] is not None else None,
-                memory_id=str(row["memory_id"]), status=str(row["status"] or "unknown"),
+                source_kind=source_kind, operation_id=row["operation_id"], entry_id=row["entry_id"],
+                memory_id=memory_id, status=str(row["status"] or "unknown"),
                 requested_at=row["requested_at"], recorded_at=row["recorded_at"],
             ))
     # Keep ledger references even if their registration is absent. The

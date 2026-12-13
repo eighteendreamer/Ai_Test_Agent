@@ -24,6 +24,7 @@ from tests.test_agent_task_dispatch import harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness, config, start
 from tests.test_framework_consistent_backup import model_reference_harness
 from tests.test_framework_object_backup import storage
+from tests.test_memory_embedding_backfill_receipts import memory_backfill
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
 
@@ -318,9 +319,11 @@ async def test_database_inventory_captures_resource_and_runner_retention_facts(i
 
 
 @pytest.mark.asyncio
-async def test_database_inventory_captures_memory_retention_journals(inventory_harness):
+@pytest.mark.parametrize("drift", [None, "emb", "replica", "query", "repair"])
+async def test_database_inventory_captures_memory_retention_journals(inventory_harness, drift, caplog):
     from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
     from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
+    from src.runtime.framework_consistent_backup import BackupClosureError
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 
     h = inventory_harness.h
@@ -350,9 +353,24 @@ async def test_database_inventory_captures_memory_retention_journals(inventory_h
             cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s::jsonb)").format(sql.Identifier(tables["repair"])),
                 ("repair-1", "replica-op", json.dumps({"status": "unknown", "requested_at": now.isoformat(),
                     "request": {"source_observation": {"memory_id": "memory-1"}}})))
+        if drift:
+            path = ["memory_id"] if drift in {"emb", "replica"} else ["request", "source_observation", "memory_id"]
+            changed = None if drift == "query" else "different-memory"
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                cur.execute(sql.SQL("UPDATE {} SET record=jsonb_set(record,%s,%s::jsonb) RETURNING record")
+                    .format(sql.Identifier(tables[drift])), (path, json.dumps(changed)))
+                observed = cur.fetchone()["record"]
+                for field in path:
+                    observed = observed[field]
+                assert observed == changed
+            with pytest.raises(BackupClosureError, match="Memory"):
+                await capture_database_backup_inventory(settings)
+            assert any(record.message == "framework_inventory_memory_identity_invalid" for record in caplog.records)
+            return
         incomplete = await capture_database_backup_inventory(settings)
         assert not incomplete.table_presence["memory"] and not incomplete.memory_activity_captured
         assert len(incomplete.memory_references) == 4
+        assert {row.memory_id for row in incomplete.memory_references} == {"memory-1"}
         await PostgresVectorMemoryStore(settings).initialize()
         result = await capture_database_backup_inventory(settings)
         assert result.table_presence["memory"] and result.memory_references == incomplete.memory_references
@@ -369,6 +387,57 @@ async def test_database_inventory_captures_memory_retention_journals(inventory_h
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             for table in (*tables.values(), settings.database.postgres_memory_table):
                 cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
+async def test_inventory_keeps_real_memory_receipts_and_pending_replica_requests(inventory_harness, memory_backfill):
+    from src.application.context.memory_runtime_service import MemoryRuntimeService
+    from src.infrastructure.redis_vector_store import RedisVectorStore
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+    from src.schemas.memory import MemoryWriteRequest
+    from src.schemas.memory_embedding_backfill import backfill_operation_id
+    from tests.test_memory_embedding_backfill_receipts import Provider
+
+    settings = inventory_harness.h.settings.model_copy(deep=True)
+    settings.database.postgres_memory_table = memory_backfill.settings.database.postgres_memory_table
+    store = memory_backfill.store
+    provider = Provider()
+    point = await store.write(MemoryWriteRequest(content="private-inventory-source"))
+    service = MemoryRuntimeService(store, embedding_runtime_service=provider)
+    assert (await service.backfill_missing_embeddings(execute=True))["updated"] == 1
+    embedding_id = backfill_operation_id(point.id, point.updated_at)
+    source = await store.get_vector_record(point.id)
+    vector = RedisVectorStore(settings.database.redis_url)
+    try:
+        # Freeze the configured target only. No replica publication or repair I/O.
+        target = vector.memory_replica_target(source)
+        receipt = await store.record_vector_replica_observation(source, target, verified=False)
+        operation_id = receipt.replica_operation_id
+        snapshot = await store.load_vector_replica_diagnostic(operation_id)
+        query, created = await store.begin_vector_replica_target_query(snapshot, "inventory-query")
+        assert created
+        repair, created = await store.begin_vector_replica_repair(snapshot, "inventory-repair")
+        assert created
+
+        facts = await capture_database_backup_inventory(settings)
+        assert facts.memory_activity_captured and len(facts.memory_references) == 4
+        assert {row.memory_id for row in facts.memory_references} == {point.id}
+        assert {(row.source_kind, row.operation_id, row.entry_id, row.status) for row in facts.memory_references} == {
+            ("embedding_operation", embedding_id, embedding_id, "completed"),
+            ("vector_replica", operation_id, operation_id, "intent_recorded"),
+            ("vector_query", operation_id, query.query_id, "requested"),
+            ("vector_repair", operation_id, repair.repair_id, "requested"),
+        }
+        assert "private-inventory-source" not in facts.model_dump_json()
+        assert await store.get_vector_replica_target_query(operation_id, query.query_id) == query
+        assert await store.get_vector_replica_repair(operation_id, repair.repair_id) == repair
+        assert await store.get_vector_replica_receipt(operation_id) == receipt
+        assert len(provider.calls) == 1
+    finally:
+        await vector.close()
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            for journal in (store._vector_replica_queries, store._vector_replica_repairs, store._vector_replica_operations):
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(journal.table)))
 
 
 @pytest.mark.asyncio

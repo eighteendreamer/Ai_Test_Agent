@@ -42271,3 +42271,17 @@ full 选择 `tests/test_framework_database_backup_inventory.py tests/test_framew
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1–14.3/H11–H12，A3 §429 | §1204 | framework_database_backup_inventory、同名测试、质量门 | 漂移5红→6绿，扩大121过1失败，源表单场后原组合122过 | Memory 身份复核、新制品独立安装、实际旧队列与跨机回滚 | 本节同提交，见 git log |
+
+## 1205. v4 A3/F §14.3/H11–H12 Memory 保留引用绑定原操作来源（2026-12-13）
+
+§1204 提交 `d61c2dc44`。旧 Memory 样本的 embedding_operation 和 vector_replica 行在索引列保存 memory_id，JSON 未重复存储。原读取器只读 JSON 并对 SQL NULL 使用 str，实际得到 `{'None', 'memory-1'}`。另外四种漂移均报 `DID NOT RAISE BackupClosureError`，包含两个索引与 JSON 冲突、查询请求缺源身份、修复请求指向另一条 Memory。对应 §§427–429 源表完整性之外的引用身份问题。
+
+参考 postgres_memory_embedding_operations、postgres_memory_vector_replica_operations 原索引字段和 postgres_memory_vector_replica_journal 冻结请求。全库读取器按各表规则取值，保留索引列真实 ID，校验记录中已有 ID 一致。查询与修复读 request.source_observation.memory_id，并按副本操作 ID 交叉核对。嵌入操作与副本操作分开计，缺失或冲突记录 framework_inventory_memory_identity_invalid，不产生伪 ID 或补写操作。旧清单未改写，未增加 DTO、DDL 或新调度。同步 test-quality-gates.md。
+
+沿用 §1204 隔离入口、环境和参数，将标签改为 1205。tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_memory_retention_journals 原样本及反例 red **5 failed／16.66s** → target **5 passed／15.85s**。real 单选同文件 test_inventory_keeps_real_memory_receipts_and_pending_replica_requests **1 passed／9.83s**。原 Memory 写入器和真实 PG 创建源行、回填应用、副本意图、待查询、待修复。清单重读后核对原身份、状态及回执不变。嵌入用原 Provider 替身1次，RedisVectorStore 只解析目标，无远端向量写入或付费请求。
+
+full 实际执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_database_backup_inventory.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_database_manifest.py tests/test_framework_database_manifest_live.py tests/test_framework_backup_restore_live.py tests/test_framework_delta_replay_order.py tests/test_framework_evidence_initialization.py tests/test_memory_embedding_backfill_receipts.py::test_unknown_backfill_is_not_resent_after_service_reconstruction tests/test_memory_embedding_backfill_receipts.py::test_ledger_index_and_record_identity_must_match -v -rs --tb=short --basetemp=.codex-logs/f1205-full-tmp --junitxml=.codex-logs/f1205-full.xml` **135 passed／182.46s**，JUnit SHA256 `2c5df0dea0aeaf9157e537d9aadf1acbc0bc04ca952f32c0418bfd5534c18524`。59项清单采集、52项 manifest、7项配对、7项 P0 顺序、6项证据初始化、2项回填、2项四存储恢复。各轮0 skip、0 deselect。4个专属 PG 目录均停机清理，DB12 仍仅原 stream，内容摘要相同。两文件 compileall 与限定 diff --check 通过。未跑独立 lint/type、全量前后端、真实供应商或跨主机。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/F §14.3/H11–H12 | §1205 | framework_database_backup_inventory、同名测试、质量门 | 5红→5绿，原写入器1绿，组合135通过 | 新制品与原审批恢复，旧绑定排空、供应商、逐模式及跨机验收 | 本节同提交，见 git log |

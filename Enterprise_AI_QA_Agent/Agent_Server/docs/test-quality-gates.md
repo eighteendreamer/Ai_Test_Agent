@@ -292,6 +292,13 @@ PG/MySQL目标仍为空、Redis声明key仍缺失、冲突原字节及源库不�
 记录所属表和身份并拒绝生成清单。只读观察与配对备份共用该规则，不补写登记行。
 未绑定的历史 checkpoint 和只有 pending writes 的命名空间仍须保留在清单中。
 
+§1205 的 Memory 保留引用按原写入路径读取来源。嵌入和副本操作以索引列的
+`memory_id` 为准，记录中同时存在该字段时必须一致。查询和修复从冻结请求的
+`source_observation.memory_id` 取值，同一副本操作的各条引用必须一致。源身份缺失
+或冲突时记录 `framework_inventory_memory_identity_invalid`，终止本次采集。
+即使 Memory 主表缺失，仍须保留可读的派生引用并标明覆盖不完整。清单读取不发起
+嵌入、查询或修复，也不把待处理记录当作已完成的操作。
+
 §365同模块新增真实RustFS往返：UUID对象实际覆盖两Session的模型request和ToolArtifact，
 新独立dump命令读取inventory，原独立restore命令恢复四个原URI并逐字节核对，再恢复为
 existing=4；原inventory文件和两binding预算/ledger不变。负例覆盖同URI多来源去重、
