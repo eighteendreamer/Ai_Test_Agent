@@ -42417,3 +42417,13 @@ Agent_Server，沿 §1210 现有 bigdata-major 内本轮专属 PG19 和 Redis DB
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/C、H08/H09/H10/H12 | §1217 | 上述七模块既有实现 | 187 通过、2 内存参数跳过，PG 对应项通过 | D 实际提供方质量、E 各模式与 F 部署验收不能由公共回归替代 | 本节同提交，见 git log |
+
+## 1218. v4 D §6.2、§13.4、§17.3 配置模型质量验收逐调用核对输出（2026-12-13）
+
+§1217 提交 `de15bd18d`。核读 §1078 私有 summary.json，SHA256 6fe3803a0a66598266e298a9baf348ba4dd0e44652030db34d423a283faae1df。两种参数各非流/流式，64 请求上限对应 SDK output_tokens 237、338、148、334。仅复用这四个计数和上限，不发外网请求。参考本地《评测工程化与CICD》逐条可追溯评分和已有只读 export_committed_review。旧配置验收只见总数，未逐次验证冻结输出上限，两个调用 65+1 也会落在总额度内。capture v1 不变，observation.json 沿原 request_object_sha256 顺序附 output_tokens_by_call，未测保留 null。原 CLI 对照 report、observation 与 capture 摘要再传给已有校验回调。配置入口复核完整次数、整数、加总和逐条上限；无除二、按比例分配或重记账。
+
+Agent_Server 沿 §1214 隔离命令，红测选 test_configured_review_quality_contract.py 与 test_code_review_quality_capture.py::test_export_original_committed_review_and_exact_measurements，f1218-red **7 failed、7 passed／29.86s**，5 项 DID NOT RAISE，2 项 KeyError。再运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_configured_review_quality_contract.py tests/test_code_review_quality_capture.py tests/test_code_review_quality_execution_contract.py tests/test_code_review_quality_gate.py -v -rs --tb=short --basetemp=C:/qa-1218-green --junitxml=.codex-logs/f1218-green.xml`，**52 passed、0 skipped、0 deselected／44.49s**，SHA256 2e36a5f0ee89f389e20211b5e9c2338fe53ec7647407807fc1f31f932f9e0817。五个 Python 文件 compileall 和限定 diff --check 通过。两次 PG 停机清理、DB12 原摘要未变。真实 PG、受控本地模型、对象替身、配置回调反例。独立 CLI 要求独占空 Redis DB，DB12 有历史流，不清空；另验清理范围后使用空库。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §6.2、§13.4、§17.3 | §1218 | capture_code_review_quality、capture/CLI、configured CLI 和契约 | 7 红→52 通过 | 独立 CLI、真实供应商协议与结构化结果、独立裁决；§1078 失败仍在 | 本节同提交，见 git log |

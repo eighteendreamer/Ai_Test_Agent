@@ -201,7 +201,9 @@ async def execute_frozen_review_case(
                     assert capture['result'] == graph_state['model_response_summary']['structured_result']
                     assert capture['origin']['project_id'] == project['id']
                     if validate_capture is not None:
-                        validate_capture(capture)
+                        observation = json.loads((capture_path.parent / 'observation.json').read_text(encoding='utf-8'))
+                        assert observation['capture_sha256'] == report['capture_sha256'] == digest(capture)
+                        validate_capture(capture, output_tokens_by_call=observation['output_tokens_by_call'])
                     if index == 0:
                         source.unlink()  # Exact fixture-owned source; export must use persisted facts.
                 assert captures[0] == captures[1] and original_rows(settings) == before
@@ -281,7 +283,8 @@ async def test_real_api_result_reaches_independent_capture_and_score_without_ree
         def before_worker():
             assert not requests
 
-        def validate_capture(capture):
+        def validate_capture(capture, *, output_tokens_by_call):
+            assert output_tokens_by_call == [3, 3]
             assert capture['result'] == guidance and len(requests) == 2
             assert capture['measurements']['model_calls'] == 2
             assert capture['measurements']['input_tokens'] == 14 and capture['measurements']['output_tokens'] == 6

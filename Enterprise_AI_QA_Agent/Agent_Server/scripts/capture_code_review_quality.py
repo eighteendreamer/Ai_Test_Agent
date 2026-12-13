@@ -141,6 +141,8 @@ async def export_committed_review(settings, *, dataset, case_id, task_id, sessio
     return {"capture": capture, "observation": {"scope": "repeatable_read_committed_observation",
         "authoritative": False, "observed_at": observation["observed_at"].isoformat(),
         "postgres_snapshot": observation["snapshot_id"], "capture_sha256": digest(capture),
+        "output_tokens_by_call": [call.usage.output_tokens if call.usage is not None else None
+            for call in snapshot.calls],
         "request_object_sha256": request_hashes, "tool_schema_sets_sha256": sorted(tool_sets)}}
 
 

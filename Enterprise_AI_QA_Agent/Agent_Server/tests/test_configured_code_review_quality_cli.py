@@ -81,11 +81,22 @@ async def execute_configured_review_case(tmp_path, release, *, case_index, recor
     (tmp_path / "configured-review-declaration.json").write_text(
         json.dumps(declaration, indent=2), encoding="utf-8")
 
-    def validate_capture(capture):
+    def validate_capture(capture, *, output_tokens_by_call):
         assert capture["configuration"]["model_config_sha256"] == execution_sha
         measured = capture["measurements"]
         assert measured["model_calls"] is not None and 1 <= measured["model_calls"] <= max_calls_per_case
         assert measured["input_tokens"] is not None and measured["output_tokens"] is not None
+        # The frozen limit applies to each physical call. Keep the provider's
+        # reported usage intact even if duplicate stream counters are suspected.
+        if (not isinstance(output_tokens_by_call, list)
+            or len(output_tokens_by_call) != measured["model_calls"]
+            or any(type(count) is not int or count < 0 for count in output_tokens_by_call)
+            or sum(output_tokens_by_call) != measured["output_tokens"]):
+            raise ValueError("Configured review per-call output differs from capture measurements")
+        for index, count in enumerate(output_tokens_by_call, start=1):
+            if count > declaration["max_output_tokens"]:
+                raise ValueError(f"Configured review call {index} reported output exceeds "
+                    f"the frozen limit ({count} > {declaration['max_output_tokens']})")
 
     return await quality.execute_frozen_review_case(tmp_path, release, case_index=case_index,
         model_payload=payload, capture_kind=capture_kind, provider_scope=declaration["scope"],

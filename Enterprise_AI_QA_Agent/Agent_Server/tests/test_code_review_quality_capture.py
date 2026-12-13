@@ -168,6 +168,7 @@ async def test_export_original_committed_review_and_exact_measurements(projectio
         assert capture["origin"]["root_task_id"] == item.task.id
         assert exported["observation"]["authoritative"] is False
         assert exported["observation"]["capture_sha256"] == digest(capture)
+        assert exported["observation"]["output_tokens_by_call"] == ([3, 3] if measured else [None, None])
         assert originals(h) == before and len(item.requests) == 2
         item.source.unlink()  # Only the exact file created by this fixture.
         repeated = await capture_module().export_committed_review(h.settings, dataset=item.dataset,

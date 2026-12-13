@@ -71,7 +71,13 @@ async def test_configured_execution_calls_original_quality_chain_without_catalog
             expected_sha256=model_config_fingerprint(record))
         capture = {"configuration": {"model_config_sha256": expected},
             "measurements": {"model_calls": 2, "input_tokens": 14, "output_tokens": 6}}
-        kwargs["validate_capture"](capture)
+        kwargs["validate_capture"](capture, output_tokens_by_call=[3, 3])
+        for invalid in (None, [6], [True, 5], [None, 6], [-1, 7], [3, 4]):
+            with pytest.raises(ValueError, match="per-call output differs"):
+                kwargs["validate_capture"](capture, output_tokens_by_call=invalid)
+        kwargs["validate_capture"]({**capture,
+            "measurements": {**capture["measurements"], "output_tokens": 2048}},
+            output_tokens_by_call=[0, 2048])
         return capture
     monkeypatch.setattr(module.quality, "execute_frozen_review_case", shared)
     capture = await module.execute_configured_review_case(tmp_path, (), case_index=0,
@@ -99,7 +105,7 @@ async def test_configured_execution_propagates_explicit_remaining_call_cap(tmp_p
         capped = ModelConfigRecord.model_validate({**record.model_dump(), "max_output_tokens": 2048})
         capture = {"configuration": {"model_config_sha256": model_config_fingerprint(capped)},
             "measurements": {"model_calls": 2, "input_tokens": 14, "output_tokens": 6}}
-        kwargs["validate_capture"](capture)
+        kwargs["validate_capture"](capture, output_tokens_by_call=[3, 3])
         return capture
 
     monkeypatch.setattr(module.quality, "execute_frozen_review_case", shared)
@@ -115,3 +121,27 @@ def test_incompatible_capped_reasoning_reports_no_credential_values():
     with pytest.raises(ValueError, match="incompatible with the output cap") as rejected:
         configured().prepare_configured_review_model(record, expected_sha256=model_config_fingerprint(record))
     assert record.api_key not in str(rejected.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outputs", [
+    # §1078: SDK counters from the four 64-token diagnostics, including
+    # duplicated cumulative streaming usage. Never infer a corrected charge.
+    [237], [338], [148], [334],
+    [65, 1],  # Below the aggregate ceiling, above it on the first attempt.
+])
+async def test_configured_capture_rejects_each_reported_output_over_limit(tmp_path, monkeypatch, outputs):
+    module = configured()
+    record = source_model(max_output_tokens=64)
+    expected = model_config_fingerprint(record)
+
+    async def shared(directory, release, **kwargs):
+        capture = {"configuration": {"model_config_sha256": expected},
+            "measurements": {"model_calls": len(outputs), "input_tokens": 14, "output_tokens": sum(outputs)}}
+        kwargs["validate_capture"](capture, output_tokens_by_call=outputs)
+        return capture
+
+    monkeypatch.setattr(module.quality, "execute_frozen_review_case", shared)
+    with pytest.raises(ValueError, match="reported output exceeds"):
+        await module.execute_configured_review_case(tmp_path, (), case_index=0, record=record,
+            expected_sha256=expected, capture_kind="external_capture")
