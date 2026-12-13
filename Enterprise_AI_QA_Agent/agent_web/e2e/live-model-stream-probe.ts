@@ -5,6 +5,7 @@ import ChatTimeline from "../src/components/chat/ChatTimeline.vue";
 import { api } from "../src/services/api";
 import { useSessionStore } from "../src/stores/session";
 import type { ExecutionEvent } from "../src/types";
+import { isCompletedTurn } from "../src/utils/executionEvent";
 import "../src/styles.css";
 
 // Observe the production store/component. No SSE, API or reducer is replaced.
@@ -45,7 +46,7 @@ function observations() {
     finalMessageUnique: Boolean(final && store.messages.filter((message) => message.id === final.id).length === 1),
     toolCompleted: events.some((event) => event.type === "tool.execution_completed"
       && event.payload.tool_key === "session-history"),
-    turnCompleted: events.some((event) => event.type === "turn.completed"),
+    turnCompleted: events.some(isCompletedTurn),
     error: store.error,
   };
 }

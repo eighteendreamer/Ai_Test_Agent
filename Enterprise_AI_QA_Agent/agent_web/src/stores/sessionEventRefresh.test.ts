@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../services/api";
+import * as notifications from "../services/desktopNotifications";
 import type { SessionDetail } from "../types";
 import { useSessionStore } from "./session";
 
@@ -22,13 +23,13 @@ class FakeEventSource {
     this.readyState = 2;
   }
 
-  emit(type: string) {
+  emit(type: string, payload: Record<string, unknown> = {}, id = `event-${type}`) {
     const event = {
-      id: `event-${type}`,
+      id,
       type,
       session_id: "session-1",
       timestamp: "2026-09-27T00:00:00Z",
-      payload: {},
+      payload,
     };
     this.onmessage?.({ data: JSON.stringify(event), lastEventId: event.id } as MessageEvent<string>);
   }
@@ -90,6 +91,28 @@ describe("session SSE refresh after durable state changes", () => {
     expect(store.session?.status).toBe("completed");
     expect(store.pendingApprovals).toEqual([]);
     expect(refreshTooling).toHaveBeenCalledWith(includeTooling);
+  });
+
+  it("refreshes both approval waits without sending an early completion notification", async () => {
+    vi.useRealTimers();
+    const store = useSessionStore();
+    store.session = {
+      id: "session-1", title: "Approval", status: "waiting_approval", messages: [], pending_approvals: [], metadata: {},
+    } as unknown as SessionDetail;
+    const refresh = vi.spyOn(store, "scheduleRefresh").mockImplementation(() => {});
+    const notify = vi.spyOn(notifications, "notifySessionComplete").mockImplementation(() => {});
+    store.connectEvents();
+    const source = FakeEventSource.instances[0];
+    for (const count of [2, 1, 0]) {
+      source.emit("turn.completed", {
+        turn_id: "pair", session_status: count ? "waiting_approval" : "completed", approval_count: count,
+      }, `pair-${count}`);
+      await vi.dynamicImportSettled();
+      expect(refresh).toHaveBeenLastCalledWith(true);
+      expect(refresh).toHaveBeenCalledTimes(3 - count);
+      expect(notify).toHaveBeenCalledTimes(count ? 0 : 1);
+    }
+    expect(notify).toHaveBeenCalledWith("session-1", expect.objectContaining({ title: "Approval" }));
   });
 
   it("does not merge the previous Session's queued resume into the active Session", () => {

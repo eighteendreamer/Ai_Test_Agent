@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import type { ExecutionEvent } from "../../types";
+import { isCompletedTurn } from "../../utils/executionEvent";
 
 const props = defineProps<{
   events: ExecutionEvent[];
@@ -19,20 +20,22 @@ type TraceGroup = {
 };
 
 const open = ref(false);
-const previousTurnId = ref("");
 
-const hasAssistantOutputStarted = computed(() =>
-  props.events.some((event) =>
-    ["assistant.stream.started", "graph.response_ready"].includes(event.type),
-  ),
-);
-
-const isFinished = computed(() =>
-  hasAssistantOutputStarted.value ||
-  props.events.some((event) =>
-    ["turn.completed", "turn.interrupted", "graph.execution_completed"].includes(event.type),
-  ),
-);
+const traceStatus = computed(() => {
+  for (let index = props.events.length - 1; index >= 0; index -= 1) {
+    const event = props.events[index];
+    if (event.type === "turn.completed" && event.payload?.session_status === "waiting_approval") {
+      return "waiting_approval";
+    }
+    if (isCompletedTurn(event) || ["assistant.stream.started", "graph.response_ready",
+      "turn.interrupted", "graph.execution_completed"].includes(event.type)) {
+      return "complete";
+    }
+    if (event.type === "tool.execution_started" || event.type === "turn.resumed") return "active";
+  }
+  return "active";
+});
+const isFinished = computed(() => traceStatus.value === "complete");
 
 const groups = computed<TraceGroup[]>(() => {
   const source = props.events;
@@ -97,17 +100,14 @@ const groups = computed<TraceGroup[]>(() => {
 });
 
 const totalCount = computed(() => groups.value.reduce((sum, group) => sum + group.count, 0));
-const title = computed(() => (isFinished.value ? "已完成" : "正在处理"));
+const title = computed(() => ({ complete: "已完成", waiting_approval: "等待审批", active: "正在处理" })[traceStatus.value]);
 
 watch(
-  () => [props.turnId, props.events.length, isFinished.value] as const,
-  ([turnId, , finished], previous) => {
-    if (turnId && turnId !== previousTurnId.value) {
-      previousTurnId.value = turnId;
-      open.value = !finished;
-      return;
+  [() => props.turnId, traceStatus],
+  ([turnId, status], [previousTurnId]) => {
+    if (turnId !== previousTurnId || status !== "active") {
+      open.value = status !== "complete";
     }
-    if (finished) open.value = false;
   },
   { immediate: true },
 );

@@ -42,6 +42,7 @@ const EXECUTION_EVENT_TYPES = new Set([
   "assistant.stream.started",
   "assistant.stream.completed",
   "turn.completed",
+  "turn.resumed",
   "turn.interrupted",
 ]);
 

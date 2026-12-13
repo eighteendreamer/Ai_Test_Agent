@@ -42709,3 +42709,13 @@ Agent_Server 下各轮 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0、A2-2、C、E、F／H02、H04、H10–12 | §53–54、§1239–1240 | runtime_service、framework_approval_continuation、默认协作与原件夹具、质量门 | 真实附件两红→两过，独立 API/Worker 及回归见上 | 前端待批事件、带附件的人工暂停后继续、受限委派、供应商、生产窗口仍开放 | 本节同提交，见 git log |
+
+## 1241. v4 C §11、E §12、§16 前端区分待批落盘与回合完成（2026-12-13）
+
+§1240 提交 0b730b207。按该节真实 API/Worker 三次落盘的载荷顺序回放。SessionService._finalize_runtime_result 每次都产出 turn.completed，前端直接按事件名推断终态。通知、流程图两个投影、执行轨迹和本地流式观测入口共用 isCompletedTurn，保留旧载荷缺省兼容。session 和 useFlowSession 仍刷新。ChatTimeline 纳入 turn.resumed，ExecutionTrace 按最近边界区分等待、处理、完成，仅状态变化或换 Turn 时自动开合。未修改服务端协议。
+
+在 agent_web 运行 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/components/chat/ExecutionTrace.eventCompletion.test.ts src/features/flow/flow.test.ts`，f1241-red **3 failed、31 passed／2.96s**，首个等待即发通知、轨迹已完成、工具节点 done。修复后 target **34 passed／1.99s**。再附加 src/stores/sessionAssistantStreamReplay.test.ts，timeline-red **1 failed、44 passed／2.26s**，流式开始后待批标题已更新但 aria-expanded 仍为 false。修正监听后 timeline **45 passed／2.09s**，覆盖同状态手动折叠。最终 `npm.cmd run test -- src --maxWorkers=3` **80 文件 612 passed／78.34s**，上述各轮 0 skip、0 deselect。`npm.cmd run typecheck` 两轮均 exit 0。证据为 .codex-logs/f1241-*.log，真实组件、Pinia 和 jsdom，EventSource 与系统通知用替身，未跑实机通知、真实浏览器或供应商。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、E §12、§16 | §1240–1241 | executionEvent、session、stages、ChatTimeline、ExecutionTrace、流式探针与四组测试 | 三次落盘与流式待批红绿、全 src 与类型检查 | 带附件暂停继续、浏览器和系统通知、供应商与发布门 | 本节同提交，见 git log |

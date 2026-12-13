@@ -303,6 +303,38 @@ describe("assistant SSE replay after loading a persisted transcript", () => {
     expect(updatedMessage?.metadata?.delivery_status).toBe("streaming");
   });
 
+  it("reopens a streamed trace on a persisted approval wait and shows the next resume", async () => {
+    const store = useSessionStore();
+    const messages: ChatMessage[] = [{
+      id: "user", role: "user", content: "Inspect both items", created_at: "2026-09-30T08:00:00Z",
+      metadata: { turn_id: "turn-stream-replay" },
+    }];
+    store.session = sessionDetail("session-stream-replay", "running", messages);
+    store.messages = messages;
+    vi.spyOn(store, "scheduleRefresh").mockImplementation(() => {});
+    const wrapper = mount(defineComponent({
+      setup: () => () => h(ChatTimeline, { messages: store.messages, activity: store.activity }),
+    }));
+    mountedWrappers.push(wrapper);
+    store.connectEvents();
+    const source = FakeEventSource.instances[0];
+    source.emit(assistantEvent("start", "runtime.turn_started", {}));
+    source.emit(assistantEvent("stream", "assistant.stream.started", { message_id: "prefix" }));
+    await nextTick();
+    expect(wrapper.get(".chat-execution-trace-head").attributes("aria-expanded")).toBe("false");
+    source.emit(assistantEvent("wait", "turn.completed", { session_status: "waiting_approval", approval_count: 2 }));
+    await nextTick();
+    expect(wrapper.get(".chat-execution-trace-label").text()).toBe("等待审批");
+    expect(wrapper.get(".chat-execution-trace-head").attributes("aria-expanded")).toBe("true");
+    await wrapper.get(".chat-execution-trace-head").trigger("click");
+    source.emit(assistantEvent("wait-again", "turn.completed", { session_status: "waiting_approval", approval_count: 1 }));
+    await nextTick();
+    expect(wrapper.get(".chat-execution-trace-head").attributes("aria-expanded")).toBe("false");
+    source.emit(assistantEvent("resume", "turn.resumed", {}));
+    await nextTick();
+    expect(wrapper.get(".chat-execution-trace-label").text()).toBe("正在处理");
+  });
+
   it("renders live deltas once and replaces them with the final server transcript", async () => {
     const store = useSessionStore();
     const sessionId = "session-stream-live";

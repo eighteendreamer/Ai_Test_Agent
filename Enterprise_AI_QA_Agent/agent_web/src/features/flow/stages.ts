@@ -1,5 +1,5 @@
 import type { ExecutionEvent } from "../../types";
-import { eventTurnId } from "../../utils/executionEvent";
+import { eventTurnId, isCompletedTurn } from "../../utils/executionEvent";
 import { serverDateTimestamp } from "../../utils/datetime";
 
 export const FLOW_STAGES = [
@@ -215,7 +215,7 @@ export function projectFlowNodes(
     edges.push({ id, source, target, kind: "stage" });
   };
 
-  const ordered = selectTurnEvents(events, turnId).slice().sort(compareEvents);
+  const ordered = stageEvents(events, turnId);
   for (const event of ordered) {
     const phase = eventPhase(event);
     if (phase) {
@@ -246,6 +246,12 @@ export function projectFlowNodes(
   }
 
   return { stages, edges };
+}
+
+function stageEvents(events: ExecutionEvent[], turnId: string): ExecutionEvent[] {
+  return selectTurnEvents(events, turnId)
+    .filter((event) => event.type !== "turn.completed" || isCompletedTurn(event))
+    .sort(compareEvents);
 }
 
 function emptyStatuses(): Record<FlowStageId, FlowNodeStatus> {
@@ -280,7 +286,7 @@ export function projectStageStatuses(
   turnId = "",
 ): Record<FlowStageId, FlowNodeStatus> {
   const statuses = emptyStatuses();
-  const ordered = selectTurnEvents(events, turnId).slice().sort(compareEvents);
+  const ordered = stageEvents(events, turnId);
 
   for (const event of ordered) {
     const status = statusFromEventType(event.type);

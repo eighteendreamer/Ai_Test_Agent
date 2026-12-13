@@ -2136,3 +2136,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1240 同一绑定下依次批准 B、拒绝 A 时，默认协作必须在试点名单清空和 API 重启后继续处理旧审批。测试入口 test_default_mixed_approvals_keep_original_order_after_worker_restart 使用本机固定 Write-Output 和合成模型。两次等待及最终提交的 turn.completed 载荷须按顺序为 waiting_approval/2、waiting_approval/1、completed/0。只有最后一条是完成终态。GET 审批进度 observed_at 是本次查询时间，决定、送达、应用时间须不变。
 
 原工具投影版本 2、3 的已结审批，在下一次审批冻结图输入时经同事务的 read_prepared_approval_materials 核验。回调、暂停与终态共用已认证原文。JSONB 中对象的键序不能用于重建已发布文本。原件、序位或已发布消息冲突仍须拒绝。回归同时运行 test_framework_approval_graph_input.py 的 test_sibling_approval_preserves_published_download_descriptors 两分支和 test_framework_approval_material_slots.py。
+
+§1241 前端消费 §1240 的三次 turn.completed 时，每次刷新持久状态，只有 session_status=completed 触发完成通知与流程完成。旧事件未携带 session_status 时保留兼容。轨迹在流式输出后进入 waiting_approval 时重新展开，同状态刷新尊重用户开合，turn.resumed 恢复处理中。回归运行 agent_web 下 npm.cmd run test -- src --maxWorkers=3 及 npm.cmd run typecheck。

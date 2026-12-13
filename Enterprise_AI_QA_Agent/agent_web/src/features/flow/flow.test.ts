@@ -128,6 +128,25 @@ describe("Flow inspector long content", () => {
 });
 
 describe("Dynamic flow projection", () => {
+  it("keeps both flow projections waiting across approval persistence events", () => {
+    const events: ExecutionEvent[] = [{
+      id: "gate", type: "graph.waiting_for_approval", session_id: "session", turn_id: "pair",
+      timestamp: "2026-12-13T12:00:00Z", payload: { phase: "tool_executor" },
+    }];
+    for (const count of [2, 1, 0]) {
+      events.push({
+        id: `pair-${count}`, type: "turn.completed", session_id: "session", turn_id: "pair",
+        timestamp: `2026-12-13T12:00:0${3 - count}Z`,
+        payload: { session_status: count ? "waiting_approval" : "completed", approval_count: count },
+      });
+      const expected = count ? "waiting_approval" : "done";
+      expect(projectFlowNodes(events, "pair").stages).toEqual([
+        { id: "tool_executor", phase: "tool_executor", status: expected },
+      ]);
+      expect(projectStageStatuses(events, "pair").tool_executor).toBe(expected);
+    }
+  });
+
   it.each(["turn_memory", "resource_cleanup"])("does not rewrite completed stages after a %s failure", (effectKind) => {
     const events: ExecutionEvent[] = [
       { id: "started", session_id: "session-1", type: "runtime.turn_started", timestamp: "2026-10-29T00:00:00Z", payload: { turn_id: "turn-1" } },

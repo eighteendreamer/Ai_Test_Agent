@@ -3,7 +3,7 @@ import { defineStore } from "pinia";
 import { api } from "../services/api";
 import { handleRecorderSseEvent } from "../features/recorder/recorderBridge";
 import { parseServerDate, serverDateTimestamp } from "../utils/datetime";
-import { eventTurnId } from "../utils/executionEvent";
+import { eventTurnId, isCompletedTurn } from "../utils/executionEvent";
 import {
   SSE_RECONNECT_EXHAUSTED_ERROR,
   SSE_RECONNECTING_ERROR,
@@ -952,7 +952,7 @@ export const useSessionStore = defineStore("session", {
             event.type === "turn.completed" ||
             event.type === "turn.failed"
           ) {
-            if (event.type === "turn.completed" || event.type === "turn.failed") {
+            if (isCompletedTurn(event) || event.type === "turn.failed") {
               import("../services/desktopNotifications").then(({ notifySessionComplete }) => {
                 const sessionTitle = this.session?.title?.trim() || `会话 ${event.session_id.slice(0, 8)}`;
                 const lastMessage = [...this.messages]
