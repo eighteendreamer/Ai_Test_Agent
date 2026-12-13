@@ -42659,3 +42659,21 @@ Agent_Server 下 `& $py -X utf8 -m pytest tests/test_framework_route_rollback.py
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.2、D/E §12.2、P0/H12 | §53–54、§1236–1237 | runtime_service、framework_route_rollback、质量门 | 2 红 3 过→5 过、扩大 1053 过 | 新候选独立制品、真实跨机灰度/存量及供应商质量门仍开放 | 本节同提交，见 git log |
+
+## 1238. v4 F §14.1–14.3、§17.2 同一修复制品的空名单对照、旧任务交接和恢复（2026-12-13）
+
+§1237 提交 `3ae7815bf`。沿 §1236 环境，固定 HEAD 至两轮验收结束。生产路由未启用或变更。各轮分别离线安装两套独立环境，四份 pip check 均 No broken requirements found。两制品旧版 356d9b8e8（ZIP SHA256 b1d694fd1e399e68eb047890bcc8023ca1564db7709a1215ea71fd999dc77c22）及新版 3ae7815bf（ZIP SHA256 f599821f95f97b685483dfdb95a09e976fa7faa342b579ebd5ab9fab1ce35b0d），安装清单分别 117 项。实测交接、恢复、备份中的新版归档大小 3731807，逐个验 SHA256 和 ZIP CRC 一致。
+
+- Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_worker_retirement.py -v -rs --tb=short --basetemp=C:/qa-1238-retire --junitxml=.codex-logs/f1238-retire.xml`，**6 passed／848.27s**，JUnit SHA256 19cd70b6e60debfe7990d4eeffeb0c42228ec4fde797c9718eb977aba4f46c12。5 个日志反例及真实 11 进程交接。复读 owned-worker-late-delivery-result.json SHA256 e69da60b922734a63785171f2c4e5edb6f393cb4fc97c8c974c4075098d0171e。旧绑定完成后，原任务迟到重投，新制品延后 1 次，兼容制品终态 ACK 1 次，PEL 为 0，未新增执行、模型调用，原 stream 条目保留至夹具清理。6 份 retirement 数据库快照 SHA256 均为 5d61d84d2927517121b238ff9877abad3a8139d570eb47f4b0faf1d550a6dd29。
+- 在交接组 consumer 独立解释器 `python -I -B C:/qa-1238-modes/route-probe.py <解包目录> <consumer前缀> <制品库> <引用>`，两次各检查 415 个源码模块来自对应解包目录，发行包均在独立前缀。脚本 SHA256 126578319f90c28784b776a21b64dc2b5f2f61e6515fd4548f8b725b97cfd983，stderr 均空。按 []、仅空格和逗号、仅 default、仅 code_review、未配置的顺序验证 code_review 的 loader 成员资格和 RuntimeService 路由判定。旧版前两例均为 False/True，新版均为 False/False。后三例两版均为 False/False、True/True、True/True。该探针只检查已安装代码的路由选择，适配器为存在性替身，未发送新请求。实际 API/Worker 证据来自另列两场。
+- `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/qa-1238-installed --junitxml=.codex-logs/f1238-installed.xml`，**1 passed／880.12s**，JUnit SHA256 a280052fd48a9dcd81cc2e25c9c02fdf7e9c42e350924dab5c9f37ab21785ebb。复读 installed-application-inventory-result.json SHA256 39a36d256898ea8644426c2a2aab09b2de7b6d2752103a9b8e2dc3ca4ab8fd8f。18 进程均绑定同一新版制品，严格预检通过，保留 complete，原审批和 binding ID 不变，pending 到 approved/delivered 且已应用。PG、MySQL、Redis 6 键、RustFS 4 对象。源未改，两目标在无连接后释放。
+
+两组均 0 skip、0 deselect，正式条目 passed、6 次本机受控请求、4 条原生消息、5 条账本。各清理自有派生键 5 个，DB12 仍为原唯一流，DUMP SHA256 与 §1214 相同。中继断连日志保留，测试进程 stderr 未见 traceback。专属 PG 均停机清理。未改共享 PG、拉镜像、启动新容器、增加付费调用或升级依赖。限定 diff --check 通过。Agent 环境未安装 ruff、mypy、pyright，未执行独立静态检查。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、§17.2 | §1233–1234、§1236–1238 | worker_retirement、独立制品路由、installed_application_inventory | 交接 6 过、两版各 5 路由对照、四存储 1 过 | 本机 E4 部分证据。未证明自动兼容分配、跨机、生产窗口与旧数据处置 | 受测 3ae7815bf，记录同提交，见 git log |
+| P0、A1/A2/A3、B/C | §1214–1217、§1221、§1231–1232、§1237 | 原生终态、投影、派生、上下文和回滚 | §1237 原拒绝强杀及分层结果见上节。未全仓复验，历史 §1217 两个内存参数 skip 保留 | 对应生产存量和外部依赖待环境验收 | 3ae7815bf 等 |
+| D/E §12–13、§17 | §1061、§1078、§1196、§1230–1232、§1235 | 真实协议诊断、评测、跨引擎、混合流式 | 再核 §1078 私有验证清单 SHA256 1111ce6a7b0e11ef519aee4b541635975ddad4a694f5c2050afdc9e8a626716c，仍为已消耗的四次诊断 | 供应商上限与报量、双例结构化结果、独立评审及各模式 E3 尚未齐备 | 74c3affa4、f8abecd17、9c0ccc40b、8f91d247f |
+
+以上证据不授权任何生产模式。§1062 的开发库旧队列仅为历史观察，未据此重置、重跑或连接共享数据库。
