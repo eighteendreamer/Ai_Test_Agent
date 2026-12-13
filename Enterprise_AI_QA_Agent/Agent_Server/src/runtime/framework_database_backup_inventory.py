@@ -678,6 +678,27 @@ class FrameworkDatabaseBackupInventory(BaseModel):
         return self
 
 
+def _approval_retention_reference(row, bindings, *, journal_captured, table):
+    """Check the identities used by approval submission before dropping private fields."""
+    binding_id = row["binding_id"]
+    if journal_captured and (binding_id is not None or row["declared_binding"] is not None or row["native_identity"]):
+        binding = bindings.get(binding_id)
+        # FrameworkApprovalJournal.assert_business_link also accepts the early
+        # link format without a business call ID or native metadata.
+        declaration_required = row["native_identity"] or row["declared_binding"] is not None
+        if (binding is None or binding.session_id != row["session_id"] or binding.turn_id != row["approval_turn"]
+                or row["link_binding"] != binding_id or row["link_approval"] != row["id"]
+                or (declaration_required and row["declared_binding"] != binding_id)):
+            LOGGER.error("framework_inventory_binding_mismatch", extra={
+                "approval_id": row["id"], "schema_relation": table})
+            raise BackupClosureError("Database inventory approval binding differs from its link or durable owner")
+    return FrameworkApprovalRetentionReference(
+        approval_id=str(row["id"]), session_id=str(row["session_id"]), binding_id=binding_id,
+        status=str(row["status"]), journal_state=row["journal_state"], created_at=row["created_at"],
+        journal_application_captured=journal_captured, journal_applied_at=row["journal_applied_at"],
+        resolved_at=row["resolved_at"])
+
+
 def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequence[str | Path] = (),
     runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()) -> FrameworkDatabaseBackupInventory:
     db = settings.database
@@ -770,11 +791,16 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
                 binding_id=binding_id, parent_task_id=row["parent_task_id"],
                 reference_id=row["reference_id"], updated_at=row["updated_at"],
             ))
+    approval_journal_captured = all(presence[key] for key in ("approval", "approval_interrupt", "approval_decision"))
     if presence["approval"]:
-        if presence["approval_interrupt"] and presence["approval_decision"]:
+        if approval_journal_captured:
             cur.execute(sql.SQL(
-                "SELECT approval.id,approval.session_id,link.binding_id,approval.status,decision.state "
-                "AS journal_state,decision.applied_at AS journal_applied_at,approval.created_at,approval.resolved_at "
+                "SELECT approval.id,approval.session_id,link.binding_id,approval.status,"
+                "approval.metadata->'framework_binding_id' AS declared_binding,approval.metadata->'turn_id' AS approval_turn,"
+                "(link.link->>'business_call_id' IS NOT NULL OR approval.metadata->>'framework_native_identity' IS NOT NULL) "
+                "AS native_identity,"
+                "link.link->'binding_id' AS link_binding,link.link->'approval_id' AS link_approval,"
+                "decision.state AS journal_state,decision.applied_at AS journal_applied_at,approval.created_at,approval.resolved_at "
                 "FROM {} approval "
                 "LEFT JOIN {} link ON link.approval_id=approval.id "
                 "LEFT JOIN {} decision ON decision.approval_id=approval.id "
@@ -787,13 +813,8 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
                 "NULL::timestamptz AS journal_applied_at,created_at,resolved_at "
                 "FROM {} ORDER BY id"
             ).format(sql.Identifier(tables["approval"])))
-        approval_references.extend(FrameworkApprovalRetentionReference(
-            approval_id=str(row["id"]), session_id=str(row["session_id"]), binding_id=row["binding_id"],
-            status=str(row["status"]), journal_state=row["journal_state"], created_at=row["created_at"],
-            journal_application_captured=presence["approval_interrupt"] and presence["approval_decision"],
-            journal_applied_at=row["journal_applied_at"],
-            resolved_at=row["resolved_at"],
-        ) for row in cur.fetchall())
+        approval_references.extend(_approval_retention_reference(row, bindings,
+            journal_captured=approval_journal_captured, table=tables["approval"]) for row in cur.fetchall())
     if presence["resource_cleanup"]:
         cur.execute(sql.SQL(
             "SELECT task_id,status,attempts,updated_at,completed_at,"
@@ -1109,7 +1130,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         task_activity_captured=_task_activity_captured(presence), task_references=tuple(task_references),
         model_call_activity_captured=presence["model_call"],model_call_references=tuple(model_calls),
         approval_activity_captured=_approval_activity_captured(presence),
-        approval_application_captured=all(presence[key] for key in ("approval","approval_interrupt","approval_decision")),
+        approval_application_captured=approval_journal_captured,
         approval_references=tuple(approval_references),
         resource_cleanup_activity_captured=_resource_activity_captured(presence, "resource_cleanup"),
         resource_cleanup_references=tuple(resource_cleanup_references),

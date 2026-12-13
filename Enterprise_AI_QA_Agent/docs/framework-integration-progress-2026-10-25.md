@@ -42599,3 +42599,19 @@ Agent_Server 下 `& $py -X utf8 -m pytest tests/test_code_review_quality_gate.py
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12、§13、§17.2，A3 | §1230、§1232 | ai_stream_production_cli、ai_stream_windows_production_cli、质量门 | 1 红 → 1 过，扩大 16 过 | 外部供应商、完整逐模式 E3 及 F 跨机/生产排空待验收 | 本节同提交，见 git log |
+
+## 1233. v4 F §14.3、H11/H12 审批保留引用在脱敏前核对原绑定（2026-12-13）
+
+§1232 提交 `9c0ccc40b`。§1204 的任务读取已核对同快照 owner，但审批读取按 approval_id 左连接后直接缩减成保留引用，能隐藏绑定错位或原生链接缺失。参考 FrameworkApprovalSubmission.binding_for 的缺链接判定及 FrameworkApprovalJournal.assert_business_link 的 Session、Turn 和现代声明规则，在 _read_database_backup_inventory 原查询内只多取必要标识及原生标记，沿用 owner 映射和 framework_inventory_binding_mismatch。冲突抛 BackupClosureError，不导出参数、决定正文或私有原生结构。无 business_call_id 和原生元数据的早期合法链接继续可读。日志表缺失仍明确标为未覆盖。未改 v5/v6 格式，不将保留引用充当执行或恢复授权。
+
+沿 §1230 环境，Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> -v -rs --tb=short --basetemp=<目录> --junitxml=.codex-logs/f1233-<标签>.xml`。目标 `tests/test_framework_database_backup_inventory.py::test_inventory_checks_native_approval_identity_before_redaction`，在真实 PG 双 interrupt 中保留一条早期链接、一条当前投影，逐项构造冲突并回滚，核对原审批和零工具执行。red 原 5 项均 DID NOT RAISE BackupClosureError／19.56s，target 5 passed／17.28s。missing-red 补缺声明及跨 Session，1 failed、1 passed／13.67s，当前链接漏声明仍未拒绝。按声明是否必需修正后，7 项在两轮扩大组中均过。
+
+扩大选择 `tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_deployment_preflight.py tests/test_framework_consistent_backup.py tests/test_framework_approval_projection.py tests/test_framework_approval_receipts.py tests/test_framework_approval_submission.py`。full 使用 C:/qa-1233-full，240 passed、2 failed／390.21s，JUnit SHA256 6a26bafc44e83979ec698726f461468447d2ec03c062d7ee32c2917e6253091b。两个失败在生成 relative_root、relative_path 夹具时 Windows 报 path is on mount 'C:', start on mount 'G:'，尚未进入对应清单断言。与 §909、§1204 的同盘前提一致。未改断言或生产语义。 final 改用 .codex-logs/f1233-final-tmp 同八模块 **242 passed、0 skipped、0 deselected／334.64s**，JUnit SHA256 8957d9c164e7b6d6c1bfd45823a3f29cb26a64116e0a231f46678d31016fc418。跨盘夹具单独处理。
+
+沿 §1232 CLI 开关及预检为空的 DB10，选择 `tests/test_ai_stream_windows_production_cli.py::test_windows_use_original_main_cli_assessment_and_report_app[3-blocked]`，C:/qa-1233-main，**1 passed、0 skipped、0 deselected／328.14s**，JUnit SHA256 4d2be767a3723f23345043cf8799540a3efa55e5931d6aa06bef975913a82e11。当前源码隔离快照 a438036369，ZIP SHA256 20d42b900a26584ba10ca7e8d15936c25de2dc1fd233f947fef0e27a96f1e2ba。首次只按文件名检查匹配 CLI 和 runtime 两项，改按 runtime 路径核对解包源码与工作区相同（换行统一）。原 main、API、独立 Worker、真实 PG/MySQL/Redis/RustFS、npm 构建和 Chromium 历史保存，approved、4 条原生消息、6 次本机请求、5 条账本、Job completed、报告 inconclusive、正式 blocked。结果 SHA256 49561794d07802ca8b05121d8e9f0b8579e45a49e0b42801590184c6ca4bfca2。完成后实际采集清单，3 Session 清理 5 键，DB10 为空，进程 stderr 未见 traceback。各次专属 PG 停机清理，DB12 原流摘要不变。
+
+当前 `& $py -X utf8 -m src.cli.framework_backup_retention_audit --manifest C:/qa-1229-installed/test_exact_installed_maintenan0/manifest.json` 退出 0、complete、issues 为空、待保留审批 1。§1229 旧 manifest、配对 v6、pending 和 completed v5 四份原件哈希均未变，原审批由 pending 至 approved/delivered，有应用时间。只读兼容复核，未重装新制品或执行生产还原。两文件 compileall 和限定 diff --check 通过，无新外部请求。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.3、H11/H12 | §1204、§1229、§1233 | framework_database_backup_inventory、同名测试、质量门 | 5 红→5 绿，补项 1 红 1 绿，扩大 240 过 2 失败→242 过，正式入口 1 过，旧备份只读 | 跨盘夹具、候选制品恢复与跨机切换、生产存量处置仍独立 | 本节同提交，见 git log |

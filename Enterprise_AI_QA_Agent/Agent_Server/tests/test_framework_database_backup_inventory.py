@@ -21,6 +21,7 @@ from src.domain.models import SessionRecord
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.schemas.session import SessionStatus
 from tests.test_agent_task_dispatch import harness
+from tests.test_framework_approval_projection import projection_harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness, config, start
 from tests.test_framework_consistent_backup import model_reference_harness
 from tests.test_framework_object_backup import storage
@@ -178,6 +179,57 @@ async def test_database_inventory_captures_framework_task_retention_facts_withou
     serialized = result.model_dump_json()
     assert "input_payload" not in serialized and "result_payload" not in serialized
     assert "lease_token" not in serialized and "owner_token" not in serialized
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("drift", ["approval_binding", "approval_turn", "link_binding", "link_approval",
+    "missing_link", "missing_declaration", "foreign_session"])
+async def test_inventory_checks_native_approval_identity_before_redaction(projection_harness, drift, caplog):
+    from src.runtime import framework_database_backup_inventory as inventory
+    from tests.test_framework_approval_projection import prepare, projector
+    from tests.test_framework_approval_receipts import link_pending_approval
+
+    h = projection_harness
+    original = await projector(h).project(h.owner.runtime_owner, prepare(h))
+    sibling = "B" if original.link.tool_call_id == "A" else "A"
+    legacy = await link_pending_approval(h, h.native, sibling)
+    before = await inventory.capture_database_backup_inventory(h.settings)
+    assert {(item.approval_id, item.binding_id) for item in before.approval_references} == {
+        (original.approval.id, h.binding.binding_id), (legacy.link.approval_id, h.binding.binding_id)}
+    assert all(item.status == "pending" for item in before.approval_references)
+    assert "approval_scope_hash" not in before.model_dump_json()
+    db = h.settings.database
+    marker = "private-inventory-drift"
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        try:
+            if drift == "missing_declaration":
+                cur.execute(sql.SQL("UPDATE {} SET metadata=metadata-'framework_binding_id' WHERE id=%s")
+                    .format(sql.Identifier(db.postgres_approval_table)), (original.approval.id,))
+            elif drift == "foreign_session":
+                cur.execute(sql.SQL("UPDATE {} SET session_id=%s WHERE id=%s")
+                    .format(sql.Identifier(db.postgres_approval_table)), (str(uuid4()), original.approval.id))
+            elif drift == "missing_link":
+                # A business row claiming framework ownership without a native link.
+                cur.execute(sql.SQL("INSERT INTO {0} SELECT (jsonb_populate_record(NULL::{0}, "
+                    "to_jsonb(a) || jsonb_build_object('id', %s::text))).* FROM {0} a WHERE id=%s")
+                    .format(sql.Identifier(db.postgres_approval_table)), (str(uuid4()), original.approval.id))
+            else:
+                linked = drift.startswith("link_")
+                table = db.postgres_agent_task_table + "_interrupt" if linked else db.postgres_approval_table
+                field = {"approval_binding": "framework_binding_id", "approval_turn": "turn_id",
+                    "link_binding": "binding_id", "link_approval": "approval_id"}[drift]
+                cur.execute(sql.SQL("UPDATE {0} SET {1}={1} || jsonb_build_object(%s::text,%s::text) WHERE {2}=%s")
+                    .format(sql.Identifier(table), sql.Identifier("link" if linked else "metadata"),
+                        sql.Identifier("approval_id" if linked else "id")), (field, marker, original.approval.id))
+            assert cur.rowcount == 1
+            with pytest.raises(inventory.BackupClosureError, match="approval binding") as failure:
+                inventory._read_database_backup_inventory(h.settings, cur)
+            assert "framework_inventory_binding_mismatch" in caplog.messages
+            assert marker not in str(failure.value) and marker not in caplog.text
+        finally:
+            conn.rollback()
+    after = await inventory.capture_database_backup_inventory(h.settings)
+    assert after.approval_references == before.approval_references and h.native.calls == []
 
 
 @pytest.mark.asyncio
