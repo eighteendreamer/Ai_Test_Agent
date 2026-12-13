@@ -42387,3 +42387,13 @@ Agent_Server，沿 §1210 现有 bigdata-major 内本轮专属 PG19 和 Redis DB
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0、A2-2、H01/H05/H07/H11/H12、§13.4 | §1214 | §1212 后端与第一组 5 模块加 Delta | 229 通过，含真实 PG/Redis、独立进程及官方 SDK 对本机受控服务 | 第二组审批/投影、官方 Saver、逐模式真实依赖、E4 单独验证 | 本节同提交，见 git log |
+
+## 1215. v4 C §11、H10、§16 工作台断线期间继续与浏览器逐帧续读（2026-12-13）
+
+§1214 提交 `1315c661a`。§1211 只观测 SSE 返回 200，详情轮询也能更新页面。沿 routes/sessions.stream_events 与 runtime/streaming.format_sse 的原始 id 帧，在测试 ASGI 层只结束暂停末帧所在响应，不改帧内容。参考 test_recording_scope_product 的 Chromium 观测端口和本机 Playwright driver/package/types/protocol.d.ts 的 Network.eventSourceMessageReceived，仅读取 requestId/eventId。第二个 GET 在浏览器等待，继续 202 与正常 Dispatcher 读取原 outbox 期间只有第一次订阅，后台处理后再放行。两场均以 PG 从首行到终态的事件 ID 列表逐项比较，核对订阅次数、末帧游标、仅一次 runtime.resume_queued、原生消息严格相等和 B 的独立显式拒绝。
+
+沿 §1211 的环境与命令，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_operator_browser.py::test_workbench_resumes_before_deciding_paused_sibling -v -rs --tb=short --basetemp=C:/qa-1215-sse-green --junitxml=.codex-logs/f1215-sse-green.xml`。先加观测和断言，未注入断线时 f1215-sse-red **1 passed、1 failed／60.36s**，continuous 通过，reconnect 等第二请求 TimeoutError，反证原场景不能证明续读。加断线后 **2 passed、0 skipped、0 deselected／56.92s**，JUnit SHA256 9e07bf0db92b1260479b0d3bf86a81b2681947142304741b034cfcf3a68f705a。无 ASGI 异常。两场专属 PG 均已停机清理，Redis DB12 唯一键摘要与 §1214 一致。测试模块 compileall 和限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、H10、§16 | §1215 | test_framework_operator_browser、test-quality-gates | 断线负对照1红1绿→连续与重连2绿 | Vite、Chromium、API 与本机真存储，同进程 Dispatcher，模型/工具替身；非跨主机或供应商证据 | 本节同提交，见 git log |

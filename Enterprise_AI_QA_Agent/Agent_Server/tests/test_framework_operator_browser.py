@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 import socket
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 import httpx
@@ -32,6 +32,26 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "agent_web"
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_OPERATOR_BROWSER") != "1",
     reason="requires authorized loopback PG/Redis/MySQL, installed Chromium and local frontend dependencies")
+
+
+class EndStreamAtCursor:
+    """Send the original last paused frame intact, then end this HTTP response."""
+
+    def __init__(self, app, *, path, cursor):
+        self.app = app
+        self.path = path
+        self.prefix = f"id: {cursor}\n".encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("path") != self.path:
+            return await self.app(scope, receive, send)
+
+        async def end_at_cursor(message):
+            if message["type"] == "http.response.body" and message.get("body", b"").startswith(self.prefix):
+                message = {**message, "more_body": False}
+            await send(message)
+
+        await self.app(scope, receive, end_at_cursor)
 
 
 @asynccontextmanager
@@ -121,7 +141,8 @@ async def browser_application(app, h, directory, *, api_token="fixture-shared-ac
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
-async def test_workbench_resumes_before_deciding_paused_sibling(paused_application_material, tmp_path):
+@pytest.mark.parametrize("disconnect", [False, True], ids=["continuous", "reconnect"])
+async def test_workbench_resumes_before_deciding_paused_sibling(paused_application_material, tmp_path, disconnect):
     from fastapi import FastAPI
     from src.api.api_auth_middleware import APIAuthenticationMiddleware
     from src.api.routes.sessions import router
@@ -145,6 +166,13 @@ async def test_workbench_resumes_before_deciding_paused_sibling(paused_applicati
     resume_path = f"{session_path}/resume"
     decision_path = f"{session_path}/approvals/{sibling}"
     posts, errors, streams = [], [], []
+    stream_path = f"{session_path}/events"
+    cursors, frames = [], []
+    reconnecting, release = asyncio.Event(), asyncio.Event()
+    initial = await h.store.list_events(h.session_id, limit=None)
+    cursor = initial[-1].id
+    if disconnect:
+        app.add_middleware(EndStreamAtCursor, path=stream_path, cursor=cursor)
     async with browser_application(app, h, tmp_path, api_token=access) as origin, async_playwright() as playwright:
         browser = await playwright.chromium.launch()
         try:
@@ -158,13 +186,22 @@ async def test_workbench_resumes_before_deciding_paused_sibling(paused_applicati
                     return
                 if route.request.method == "POST":
                     posts.append(url.path)
+                if url.path == stream_path:
+                    cursors.append(parse_qs(url.query).get("last_event_id", []))
+                    if disconnect and len(cursors) == 2:
+                        reconnecting.set()
+                        await release.wait()
                 await route.continue_()
 
             await context.route("**/*", restrict)
             page = await context.new_page()
+            network = await context.new_cdp_session(page)
+            network.on("Network.eventSourceMessageReceived",
+                lambda event: frames.append((event["requestId"], event["eventId"])))
+            await network.send("Network.enable")
             page.on("pageerror", lambda error: errors.append(type(error).__name__))
             page.on("response", lambda response: streams.append(response.status)
-                if urlparse(response.url).path == f"{session_path}/events" else None)
+                if urlparse(response.url).path == stream_path else None)
             await page.goto(f"{origin}/home?session_id={h.session_id}")
             status = page.locator(".runtime-status-square-label")
             card = page.locator(".approval-sidecard")
@@ -173,6 +210,10 @@ async def test_workbench_resumes_before_deciding_paused_sibling(paused_applicati
             await expect(status).to_have_text("已暂停")
             await expect(card.locator("button:disabled")).to_have_count(2)
             await expect(card).to_contain_text("会话恢复后再审批")
+            if disconnect:
+                await asyncio.wait_for(reconnecting.wait(), 10)
+                assert cursors == [[], [cursor]]
+                assert [event_id for _, event_id in frames] == [item.id for item in initial]
             async with page.expect_response(lambda r: urlparse(r.url).path == resume_path
                     and r.request.method == "POST") as resumed:
                 await resume.click()
@@ -185,6 +226,9 @@ async def test_workbench_resumes_before_deciding_paused_sibling(paused_applicati
             await expect(card.locator("button:disabled")).to_have_count(2)
             assert posts == [resume_path] and receipt(h, "B") is None
             await run_delivery(h, queued["task"]["id"])
+            if disconnect:
+                assert len(frames) == len(initial) and streams == [200]
+                release.set()
             await expect(status).to_have_text("待审批", timeout=15000)
             await expect(card.locator("button:enabled")).to_have_count(2)
             after = await h.store.get_latest_snapshot(h.session_id)
@@ -202,9 +246,19 @@ async def test_workbench_resumes_before_deciding_paused_sibling(paused_applicati
             await expect(card).to_have_count(0)
             assert receipt(h, "B").applied_at is not None
             assert [value for value, _ in h.effects] == ["A"]
-            assert posts == [resume_path, decision_path] and streams and set(streams) == {200}
+            assert posts == [resume_path, decision_path]
+            persisted = await h.store.list_events(h.session_id, limit=None)
+            assert [item.type for item in persisted[len(initial):]].count("runtime.resume_queued") == 1
+            async with asyncio.timeout(10):
+                while len(frames) < len(persisted):
+                    await asyncio.sleep(.02)
+            assert [event_id for _, event_id in frames] == [item.id for item in persisted]
+            assert cursors == ([[], [cursor]] if disconnect else [[]])
+            assert streams == [200] * len(cursors)
+            assert len({request_id for request_id, _ in frames}) == len(cursors)
             assert not errors
         finally:
+            release.set()
             await browser.close()
 
 

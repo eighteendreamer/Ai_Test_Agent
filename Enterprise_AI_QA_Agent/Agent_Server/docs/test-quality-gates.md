@@ -173,6 +173,10 @@ is_resumable 从 true 变为 false。工作台持续展示未决项，暂停状�
 活动列表或刷新计划。当前连接重放同一事件仍须正常消费。HTTP 回执可去重，只有当前流能推进重连游标。
 useSSEStream 与 sessionEventRefresh 以可控事件源覆盖迟到顺序，真实断线和服务端分页另验。
 
+§1215 对 §1211 入口同时运行 continuous 与 reconnect。后者在原始暂停末帧结束 HTTP 响应，拦住真实
+Chromium 的第二次订阅，直到继续操作已由后台处理。订阅须携带该末帧游标，实收事件 ID 须与 PG 原件
+逐条同序，包含断线期间的入队和继续事件。两场都须保留未决审批、原生消息和显式裁决，不以轮询更新页面代替事件证明。
+
 新 pause v2 保留官方 fan-out task_path 的 str/int/bool 分量，不字符串化，也不伪造 pause interrupt。
 stage39 与冻结 eligibility 是旧 Worker 领取前的格式边界；旧模型节点 pause v1／stage37/38 继续可读。
 该组不覆盖新型审批检查点暂停在应用投影前/后强杀的全部恢复窗口，不能外推现有模型节点 pause 强杀矩阵结果。
