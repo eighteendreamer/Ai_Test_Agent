@@ -863,6 +863,19 @@ function onTabChange(name: string | number) {
   void switchResourceTab(String(name) as ResourceTab);
 }
 
+function resourceTabProps(tab: ResourceTab) {
+  return {
+    role: "button",
+    tabindex: 0,
+    "aria-pressed": resourceTab.value === tab,
+    onKeydown(event: KeyboardEvent) {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      if (!event.repeat && event.currentTarget instanceof HTMLElement) event.currentTarget.click();
+    },
+  };
+}
+
 function onCaseStatusChange(value: string) {
   caseStatus.value = value as "" | TestCaseLifecycleStatus;
   void searchCases();
@@ -1385,7 +1398,7 @@ watch([selectedId, () => route.query.planning_task_id], ([projectId, taskId]) =>
 
         <section class="resource-panel">
           <NTabs :value="resourceTab" type="line" @update:value="onTabChange">
-            <NTabPane name="cases" tab="测试用例">
+            <NTabPane name="cases" tab="测试用例" :tab-props="resourceTabProps('cases')">
               <div class="case-toolbar">
                 <NButton size="small" :disabled="selected.status !== 'active'" @click="templateEditorOpen = true">
                   用例生成模板
@@ -1441,7 +1454,7 @@ watch([selectedId, () => route.query.planning_task_id], ([projectId, taskId]) =>
               </footer>
             </NTabPane>
 
-            <NTabPane name="suites" tab="测试套件">
+            <NTabPane name="suites" tab="测试套件" :tab-props="resourceTabProps('suites')">
               <NDataTable
                 :columns="suiteColumns"
                 :data="suites"
@@ -1463,7 +1476,7 @@ watch([selectedId, () => route.query.planning_task_id], ([projectId, taskId]) =>
               </footer>
             </NTabPane>
 
-            <NTabPane name="runs" tab="测试历史">
+            <NTabPane name="runs" tab="测试历史" :tab-props="resourceTabProps('runs')">
               <div class="case-toolbar">
                 <NSelect
                   :value="runStatus"
@@ -1495,7 +1508,7 @@ watch([selectedId, () => route.query.planning_task_id], ([projectId, taskId]) =>
               </footer>
             </NTabPane>
 
-            <NTabPane name="legacy-smoke" tab="旧冒烟历史">
+            <NTabPane name="legacy-smoke" tab="旧冒烟历史" :tab-props="resourceTabProps('legacy-smoke')">
               <div class="case-toolbar">
                 <NInput
                   v-model:value="legacySmokeScopeInput"
@@ -1546,7 +1559,7 @@ watch([selectedId, () => route.query.planning_task_id], ([projectId, taskId]) =>
               </footer>
             </NTabPane>
 
-            <NTabPane name="regressions" tab="回归中心">
+            <NTabPane name="regressions" tab="回归中心" :tab-props="resourceTabProps('regressions')">
               <div class="case-toolbar">
                 <NSelect
                   :value="regressionStatus"
@@ -1712,6 +1725,7 @@ watch([selectedId, () => route.query.planning_task_id], ([projectId, taskId]) =>
       v-model:show="regressionDrawerOpen"
       preset="card"
       title="证据与回归时间线"
+      aria-label="证据与回归时间线"
       style="width: min(760px, 94vw)"
     >
       <div v-if="regressionDrawerLoading" class="dialog-loading">

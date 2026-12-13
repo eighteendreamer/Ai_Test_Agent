@@ -2104,3 +2104,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1074补齐非审批pending checkpoint前缀之后的原工具事件尾部。两个`tool.execution_requested`必须由原native task/ToolJob身份精确对应，已返回兄弟的`tool.execution_completed`必须由原native ToolMessage投影对应；normal producer与恢复读者共用`execution_logging`事件形状。仅接受原序列、逐步、逐调用一致的原行，并保存原row/intent摘要引用；缺失、重复、改摘要/调用身份、未投影兄弟或其它事件均拒绝，reader仍不获得执行权。真实PG/Redis正例+6负例7 passed，pending/event/终态恢复消费者89 passed；这只修复材料读取，尚未接入`message_recover`准入或原图续跑。不得把待办工具运行器或替身当本地服务/供应商验收。实际命令、初始red和最终JUnit见实施记录§1074。
 
 §1222 正式失败回流时，回归中心、固定切片、重规划及运行修订共用公开摘要。用原失败 ID 和版本核对新计划，校验关联验证 ID、计数、冲突排除及内容脱敏。不得把实际输出、证据原文或元数据透传至模型。独立 Worker 强杀前后逐次检查本机模型收到的请求，并比对原运行、失败内容及终态重投次数。新提交的保护不自动覆盖升级前的冻结任务。
+
+§1223 回归界面保留真实 Chromium 两个入口。按资源标签实际切换和 HTTP 请求验证按需读取，固定失败行进入证据弹窗后检查已脱敏且同 ID 唯一。区分可访问名称、界面禁用状态、启动请求的 mode_key 与服务端新运行身份，丢失提交响应、刷新及原失败不变均须断言。

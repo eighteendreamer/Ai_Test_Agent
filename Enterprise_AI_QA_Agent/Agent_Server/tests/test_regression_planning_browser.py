@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException
 from playwright.async_api import async_playwright, expect
 
 from test_regression_planning_tasks import regression_environment
+from test_case_plan_run_creation import assert_public_result
 from test_case_planning_tasks import delivery
 from test_case_planning import finish
 from src.api.routes.case_planning_tasks import router as task_router
@@ -138,17 +139,32 @@ createApp({render:()=>h(NMessageProvider,null,{default:()=>h(RouterView)})}).use
                     page = await browser.new_page(viewport={"width": 1280, "height": 900})
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     captured = []
+                    failure_pages = []
+                    page.on("response", lambda response: failure_pages.append(response)
+                        if "/regression-failures" in response.url else None)
                     try:
                         await page.goto(url)
                         if entry == "project":
                             await page.get_by_role("button", name="测试历史", exact=True).click()
                             await page.get_by_role("button", name="失败项回归", exact=True).click()
                             await expect(page.get_by_role("dialog", name="用例执行规划")).to_be_visible()
-                            await expect(page.get_by_role("checkbox")).to_have_count(1)
+                            await expect(page.get_by_role("dialog", name="用例执行规划").get_by_role("checkbox")).to_have_count(1)
                             assert env.service._models.requests == []
                             await page.get_by_role("dialog").get_by_role("button", name="关闭", exact=True).click()
-                            await page.get_by_role("button", name="回归中心", exact=True).click()
-                            await page.get_by_role("checkbox").check()
+                            await expect(page.get_by_role("dialog", name="用例执行规划")).not_to_be_visible()
+                            assert not failure_pages
+                            await page.get_by_role("button", name="回归中心", exact=True).press("Enter")
+                            row = page.get_by_role("row").filter(has_text="HTTP 500 secret=[REDACTED]")
+                            await expect(row).to_have_count(1)
+                            assert failure_pages and all(response.status == 200 for response in failure_pages)
+                            await row.get_by_role("button", name="证据与时间线").click()
+                            evidence = page.get_by_role("dialog", name="证据与回归时间线")
+                            await expect(evidence.get_by_text("Verification details redacted", exact=False)).to_have_count(1)
+                            await expect(evidence.get_by_text("Internal location redacted")).to_be_visible()
+                            await expect(evidence).not_to_contain_text("fixture-only")
+                            await evidence.get_by_role("button", name="关闭", exact=True).click()
+                            await expect(evidence).not_to_be_visible()
+                            await row.get_by_role("checkbox").check()
                             await page.get_by_role("button", name="所选失败项回归（1）", exact=True).click()
                         await expect(page.get_by_role("button", name="提交回归规划", exact=True)).to_be_enabled()
                         await page.get_by_role("dialog", name="用例执行规划").get_by_role("checkbox").check()
@@ -161,22 +177,26 @@ createApp({render:()=>h(NMessageProvider,null,{default:()=>h(RouterView)})}).use
                         assert len(captured) == 1
                         task = CasePlanningTaskRecord.model_validate(captured[0])
                         await page.get_by_role("button", name="查询规划任务", exact=True).click()
-                        await expect(page.get_by_role("status").filter(has_text="规划已排队")).to_be_visible()
+                        await expect(page.get_by_role("alert").filter(has_text="规划已排队")).to_be_visible()
                         await PlanningTaskHandler(env.service, env.jobs, worker_id="browser-regression")(delivery(task))
                         await expect(page.get_by_role("heading", name="计划已生成", exact=True)).to_be_visible()
-                        await page.get_by_text("完整固定用例", exact=True).click()
+                        await expect(page.get_by_text("完整固定用例", exact=True)).to_be_visible()
                         await expect(page.get_by_text("末尾验证点😀")).to_be_visible()
                         if entry == "dialog":
                             await page.reload()
                             await expect(page.get_by_role("heading", name="计划已生成", exact=True)).to_be_visible()
-                            await page.get_by_text("完整固定用例", exact=True).click()
+                            await expect(page.get_by_text("完整固定用例", exact=True)).to_be_visible()
                             await expect(page.get_by_text("末尾验证点😀")).to_be_visible()
-                        await expect(page.get_by_label("执行测试模式")).to_have_value("api_testing")
-                        await expect(page.get_by_label("执行测试模式")).to_be_disabled()
+                        mode = page.get_by_label("执行测试模式", exact=True)
+                        await expect(mode).to_contain_text(next(m["name"] for m in props["modes"] if m["key"] == "api_testing"))
+                        await expect(mode.locator(".n-base-selection--disabled")).to_be_visible()
                         async with page.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/runs")) as launching:
                             await page.get_by_role("button", name="启动测试运行", exact=True).click()
                         launch = await launching.value; assert launch.status == 201
+                        assert launch.request.post_data_json["mode_key"] == "api_testing"
                         detail = await launch.json()
+                        assert detail["run"]["mode_key"] == "api_testing"
+                        assert_public_result(detail["run"]["plan_snapshot"]["plan"]["regression"]["context"]["failures"][0])
                         assert detail["run"]["run_kind"] == "regression" and detail["run"]["parent_run_id"] == env.parent.run.id
                         assert detail["items"][0]["case_version_id"] == env.version.id
                         assert detail["items"][0]["regression_source_result_id"] == env.failure.id

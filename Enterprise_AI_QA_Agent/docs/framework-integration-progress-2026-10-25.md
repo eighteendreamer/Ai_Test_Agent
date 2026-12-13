@@ -42476,3 +42476,13 @@ Agent_Server 中使用 Agent Python、§1214 的 bigdata-major 内独立 PG19、
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§17.2.3 | §1222 | regression_context、三个服务、五个测试模块、质量门 | 回流与修订 47 过，跨层另 5 过 3 红 | 浏览器两个入口、旧冻结任务消费、各模式 E3 与 F | 本节同提交，见 git log |
+
+## 1223. v4 E §12.1、§16–17 回归中心与规划弹窗实测（2026-12-13）
+
+§1222 提交 `8f7c11b82`。上节 3 个红测的实际 ARIA 快照中只有无名称 dialog 和普通标签文本。对照现有 TestCaseContentDialog 的 aria-label 及固定 Naive UI Tab/TabPane 的 tabProps、BodyWrapper 的属性透传，补齐两弹窗和模式选择的名称，资源标签支持焦点、键盘和选中态，通过原点击事件切换。旧静态 v-if 断言改为现行 NTabPane 与实际切换函数，并用浏览器实测点击前无失败列表响应、切换后读取指定失败行、证据脱敏及唯一性。已有 NAlert 用 alert 观测，默认展开的固定用例直接断言完整内容。禁用模式同时核对组件禁用、实际 POST 与响应 mode_key。保留丢响应重查、刷新、新版本、新运行及原运行不变断言。
+
+沿用 §1222 browser 组，私有证据前缀 f1223-ui，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_project_regression_frontend_contract.py tests/test_regression_planning_browser.py -v -rs --tb=short --basetemp=C:/qa-1223-ui --junitxml=.codex-logs/f1223-ui.xml` **8 passed、0 skipped、0 deselected／34.84s**，JUnit SHA256 e229876255150887dbe841f0560502d570782a91ba2098a1e9895966dac4973a。两场真实 Chromium、Vite、loopback HTTP 和三种存储，受控模型及进程内 Handler，选配监控返回 503。两个原运行均未变，page_errors 均空。独立 PG 停机清理，DB12 原流摘要未变。agent_web 执行 `npm.cmd run build` 含 vue-tsc 通过、`npm.cmd run test -- --maxWorkers=1` 85 文件 **660 passed／197.12s**，无跳过。两测试文件 compileall 及限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16、§17.2.3 | §1222–1223 | ProjectsView、CasePlanDialog、前端契约和 Chromium 验收 | 3 红 5 过 → 8 过、前端全量 660 过 | 旧冻结任务、实际模型及各领域 Runner、跨机回滚另验 | 本节同提交，见 git log |

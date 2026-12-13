@@ -418,6 +418,7 @@ onMounted(loadPolicy);
     v-model:show="show"
     preset="card"
     title="用例执行规划"
+    aria-label="用例执行规划"
     style="width: min(1040px, 97vw)"
     :mask-closable="!busy"
     :close-on-esc="!busy"
@@ -672,6 +673,7 @@ onMounted(loadPolicy);
         <NForm label-placement="top">
           <NFormItem label="执行测试模式">
             <NSelect
+              aria-label="执行测试模式"
               :value="modeKey"
               :options="[...(pendingRequest || plan.regression) && !testModes.some(mode => mode.key === modeKey) ? [{ label: `${modeKey}（已保存的选项）`, value: modeKey }] : [], ...testModeOptions]"
               :disabled="busy || !!pendingRequest || !!plan.regression"

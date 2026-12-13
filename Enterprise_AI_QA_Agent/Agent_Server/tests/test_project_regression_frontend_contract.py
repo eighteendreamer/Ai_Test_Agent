@@ -32,7 +32,10 @@ def test_projects_view_lazy_loads_filtered_regression_center():
     source = (WEB_ROOT / "views" / "ProjectsView.vue").read_text(encoding="utf-8")
 
     assert 'type ResourceTab = "cases" | "suites" | "runs" | "legacy-smoke" | "regressions"' in source
-    assert "resourceTab === 'regressions'" in source
+    assert '<NTabPane name="regressions" tab="回归中心"' in source
+    assert ':value="resourceTab"' in source and '@update:value="onTabChange"' in source
+    switch = source.split("async function switchResourceTab(", 1)[1].split("async function searchCases(", 1)[0]
+    assert "await searchRegressionFailures()" in switch
     assert "loadRegressionFailures" in source
     assert "regressionStatus" in source
     assert "regressionMode" in source
