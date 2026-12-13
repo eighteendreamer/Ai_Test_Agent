@@ -2128,3 +2128,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1235 代码审查离线对比在 §313 命令中成对追加 `--baseline-report <旧运行目录/report.json> --comparison-policy <预先冻结的策略.json>`。原命令不变。策略 ComparisonPolicy 版本 schema_version=1，baseline_report_sha256 为该报告文件原字节 SHA256，max_increase 必填 model_calls、input_tokens、output_tokens 三个非负整数及 elapsed_seconds 非负有限数。它们是每例相对原值可增加的绝对量，无默认容差。正式容差应在采集前冻结，离线工具无法证明冻结时间。
 
 评分器读取同目录 dataset.json、captures.json、adjudications.json，校验输入摘要、同一数据集和 rubric，复算原评分。成功对比会在新目录按原字节保存 baseline-report.json、comparison-policy.json，策略摘要采用项目 digest 的规范 JSON。上次也带对比时沿用其可复算的单次质量结果。quality_status 单列本次评分，status 同时考虑每例测量上限，超额或当前质量失败为 failed。缺测、缺裁决或每例捕获种类改变不能通过，已知失败优先。报告提供捕获例数、各例状态、配置变化字段、质量计数和测量差值。tool_trace_changed 仅表示原轨迹摘要有变，未知为 null。未独立裁决的质量差值为 null。报告不证明签名、工具语义、金额、评审者或供应商身份，始终 release_ready=false。
+
+§1237 试点模式选择同时约束新消息提交和未绑定 Turn 的运行时入口。配置未提供时沿用 code_review 默认。显式空数组或配置解析后为空时不接收任何新试点模式，记录 deep_agent_pilot_modes_empty。请求上下文不能重开模式。已有有效绑定仍按原运行时与制品能力执行。该选择不能替代紧急停止或全局能力开关。

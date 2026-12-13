@@ -42647,3 +42647,15 @@ Agent_Server 下 `& $py -X utf8 -m pytest <选择> -v -rs --tb=short --basetemp=
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14、H12 | §1229、§1233、§1236 | 既有 installed_application_inventory、维护/恢复 CLI | 真实本机离线制品及四存储审批恢复 1 过 | 空试点列表、兼容交接、跨机与实际存量处置 | 受测 8f91d247f，本记录同提交，见 git log |
+
+## 1237. v4 F §14.2、D/E §12.2、P0 §8.3 空试点名单与运行时路由一致（2026-12-13）
+
+§1236 提交 `e7d3e8c9d`。DeepAgentsConfig.split_pilot_mode_keys 可将空数组或仅空格及逗号的配置解析为 []，main.py 将该值传给 RuntimeService。FrameworkReleaseSubmissionLoader.from_configuration 按空集合拒绝新模式，但运行时构造器用 or 恢复默认 code_review。修改前直接调用真实配置、提交 loader 及 execute_turn，两个空样本均得到 loader_mode False、framework-route、legacy 0、adapter 1、bound True。显式 code_review 正常。沿用原分支，仅未传列表时使用默认值，空集合记录 deep_agent_pilot_modes_empty。未动绑定判断、路由开关或任何实际配置，未添加调度或回退分支。
+
+Agent_Server 下 `& $py -X utf8 -m pytest tests/test_framework_route_rollback.py::test_new_turn_pilot_selection_matches_submission_without_disabling_bound_turns -v -rs --tb=short --basetemp=C:/qa-1237-<标签> --junitxml=.codex-logs/f1237-<标签>.xml`。red 2 failed、3 passed／11.57s，两个空样本均 framework-route != legacy-route。target **5 passed／8.49s**。原探针再次读取两空样本均为 legacy-route、legacy 1、adapter 0、bound True，指定 code_review 仍为 framework-route。此组真实路由和 loader，图和适配器为调用计数替身。
+
+沿 §1233 隔离环境，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_route_rollback.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_agent_v2_worker_contract.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_release_binding.py::test_explicit_preparer_can_keep_an_ineligible_mode_on_the_original_legacy_stream tests/test_framework_release_binding.py::test_disabled_new_turn_admission_never_invokes_the_installed_preparer tests/test_framework_release_binding.py::test_http_legacy_retry_after_installing_preparer_does_not_rebind tests/test_framework_approval_runtime.py::test_runtime_replay_then_successor_preserves_results_and_transcript_ids tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -v -rs --tb=short --basetemp=C:/qa-1237-full --junitxml=.codex-logs/f1237-full.xml`，**1053 passed／197.05s**，JUnit SHA256 fdf918c070311cd20aa5baff93082ea4ceadca99bfc24511f7f254ecb6c94c34。各组 0 skip、0 deselect。路由 29、配置 37+25、Worker 契约 805、适配器 110、实际制品提交 3、审批接手 4、Delta 7、严格原生终态 32、§53 原独立拒绝强杀 1。真实 PG/Redis 与独立 Worker 窗口按各自范围验证，没有用强杀结果替代整组真实部署。专属 PG 停机清理，DB12 唯一原流摘要未变。两文件 compileall、限定 diff --check 通过。§1236 的安装制品早于本改动。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.2、D/E §12.2、P0/H12 | §53–54、§1236–1237 | runtime_service、framework_route_rollback、质量门 | 2 红 3 过→5 过、扩大 1053 过 | 新候选独立制品、真实跨机灰度/存量及供应商质量门仍开放 | 本节同提交，见 git log |

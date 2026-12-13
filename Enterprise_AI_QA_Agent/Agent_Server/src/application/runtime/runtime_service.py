@@ -166,7 +166,12 @@ class RuntimeService:
         self._framework_capabilities = framework_capabilities
         self._deep_agent_subagent_pause_enabled = bool(deep_agent_subagent_pause_enabled)
         self._turn_context_assembly = turn_context_assembly
-        self._deep_agent_pilot_mode_keys = frozenset(deep_agent_pilot_mode_keys or ("code_review",))
+        # An explicit empty selection admits no new mode, just as in the submission loader.
+        self._deep_agent_pilot_mode_keys = frozenset(
+            ("code_review",) if deep_agent_pilot_mode_keys is None else deep_agent_pilot_mode_keys
+        )
+        if not self._deep_agent_pilot_mode_keys:
+            logger.info("deep_agent_pilot_modes_empty", extra={"recovery_reason": "no_pilot_modes_selected"})
         self._deep_agent_read_only_filesystem_enabled = bool(deep_agent_read_only_filesystem_enabled)
         self._deep_agent_read_only_max_file_size_mb = max(1, int(deep_agent_read_only_max_file_size_mb))
         self._deep_agent_read_only_max_output_chars = max(1000, int(deep_agent_read_only_max_output_chars))

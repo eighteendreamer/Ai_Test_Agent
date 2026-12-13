@@ -40,11 +40,11 @@ class Adapter:
         return DeepAgentRuntimeResult(output_text="framework-route")
 
 
-def runtime_for(*, enabled=True, new_turns_enabled=True):
+def runtime_for(*, enabled=True, new_turns_enabled=True, pilot_mode_keys=None):
     graph, adapter = LegacyGraph(), Adapter()
     runtime = RuntimeService(graph=graph, model_runtime_service=_ModelRuntimeStub(),
         tool_runtime_service=object(), tool_registry=ToolRegistry(), runtime_control=RuntimeControlRegistry(),
-        deep_agent_runtime_adapter=adapter, deep_agent_enabled=enabled, deep_agent_pilot_mode_keys=["code_review"],
+        deep_agent_runtime_adapter=adapter, deep_agent_enabled=enabled, deep_agent_pilot_mode_keys=pilot_mode_keys,
         deep_agent_new_turns_enabled=new_turns_enabled)
     return runtime, graph, adapter
 
@@ -55,6 +55,39 @@ def test_configuration_can_close_new_turns_without_disabling_bound_runtime():
     assert config.enabled and config.checkpoint_enabled
     assert DeepAgentsConfig().model_dump().get("new_turns_enabled") is True
     assert DeepAgentsConfig().enabled is False, "The new control must not enable production by default"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured_modes", [[], " , ", ["default"], ["code_review"], None])
+async def test_new_turn_pilot_selection_matches_submission_without_disabling_bound_turns(
+    tmp_path, configured_modes, caplog,
+):
+    from tests.test_framework_submission_configuration import (
+        configured, FrameworkReleaseReference, FrameworkReleaseSubmissionLoader, FrameworkWorkerCapabilities, REFERENCE,
+    )
+
+    config = configured(tmp_path, **({} if configured_modes is None else {"pilot_mode_keys": configured_modes}))
+    capabilities = FrameworkWorkerCapabilities("a" * 64, True,
+        release_reference=FrameworkReleaseReference.model_validate(REFERENCE))
+    loader = FrameworkReleaseSubmissionLoader.from_configuration(config, capabilities,
+        agent_registry=None, model_registry=None)
+    caplog.set_level(logging.INFO, logger="src.application.runtime.runtime_service")
+    runtime, graph, adapter = runtime_for(enabled=config.enabled, new_turns_enabled=config.new_turns_enabled,
+        pilot_mode_keys=config.pilot_mode_keys)
+    session = _runtime_session("session-1")
+    request = _runtime_request(session.id, "turn-1")
+    request.context["deep_agents"] = {"pilot_mode_keys": ["code_review"]}
+    expected = configured_modes is None or configured_modes == ["code_review"]
+    assert (request.mode_key in loader.mode_keys) is expected
+    if not expected:
+        assert await loader(session, request, None) is None
+    result = await runtime.execute_turn(session, request)
+    assert result.output_text == ("framework-route" if expected else "legacy-route")
+    assert adapter.calls == (["turn-1"] if expected else [])
+    assert graph.calls == ([] if expected else ["turn-1"])
+    assert ("deep_agent_pilot_modes_empty" in caplog.messages) is (not config.pilot_mode_keys)
+    request.runtime_binding = binding()
+    assert runtime._should_use_deep_agent(request)
 
 
 @pytest.mark.asyncio
