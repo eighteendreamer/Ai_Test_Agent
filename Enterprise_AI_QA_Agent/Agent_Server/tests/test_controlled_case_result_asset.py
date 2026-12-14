@@ -1,4 +1,5 @@
 """Formal result assets retain original identity, not completion or replay rights."""
+from contextlib import contextmanager
 from copy import deepcopy
 import asyncio
 import json
@@ -27,10 +28,26 @@ from tests.test_controlled_case_runtime import prepare, assembly, implementation
 from tests.test_framework_chat_models import _provider, _config, _tool_reply
 
 
-@pytest_asyncio.fixture
-async def formal_object_execution(formal_case, tmp_path, monkeypatch):
+@contextmanager
+def formal_tool_objects(h, bridge, monkeypatch):
     from tests.test_framework_terminal_objects import terminal_bucket
 
+    with terminal_bucket(h):
+        h.jobs = bridge.jobs
+        tools = bridge.runtime._tool_runtime_service
+        monkeypatch.setattr(tools, "_artifact_storage_service", h.terminal_storage)
+        handle = tools._handlers["inspect_source"]
+
+        async def with_evidence(arguments, context):
+            return {**await handle(arguments, context), "artifacts": [
+                {"type": "text", "filename": "evidence.json", "content": "{}"}]}
+
+        monkeypatch.setitem(tools._handlers, "inspect_source", with_evidence)
+        yield
+
+
+@pytest_asyncio.fixture
+async def formal_object_execution(formal_case, tmp_path, monkeypatch):
     s = formal_case
     with _provider("openai_chat_completions", first_reply=_tool_reply("openai_chat_completions")) as (url, requests):
         async def prepare_input(models):
@@ -38,18 +55,8 @@ async def formal_object_execution(formal_case, tmp_path, monkeypatch):
 
         async with execution(s, _config("openai_chat_completions", url), prepare_input=prepare_input) as h:
             effects = []
-            with terminal_bucket(h):
-                async with business_bridge(h, effects, approval_required=False) as bridge:
-                    h.jobs = bridge.jobs
-                    tools = bridge.runtime._tool_runtime_service
-                    tools._artifact_storage_service = h.terminal_storage
-                    handle = tools._handlers["inspect_source"]
-
-                    async def with_evidence(arguments, context):
-                        return {**await handle(arguments, context), "artifacts": [
-                            {"type": "text", "filename": "evidence.json", "content": "{}"}]}
-
-                    monkeypatch.setitem(tools._handlers, "inspect_source", with_evidence)
+            async with business_bridge(h, effects, approval_required=False) as bridge:
+                with formal_tool_objects(h, bridge, monkeypatch):
                     runtime = implementation().ControlledCaseRuntime(runtime_service=bridge.runtime)
                     yield s, h, runtime, requests, effects
 
@@ -115,7 +122,7 @@ async def test_formal_result_requires_original_tool_object(formal_object_executi
     elif boundary in {"owner_expiry", "item_expiry"}:
         from src.runtime.store import ContinuationLeaseLostError
 
-        changed = expire_during_object_read(s, h, boundary, monkeypatch)
+        changed = expire_during_object_read(s, h, h.task, boundary, monkeypatch)
         error = "RunItem lease" if boundary == "item_expiry" else "execution owner"
         with pytest.raises(ContinuationLeaseLostError, match=error):
             await read()
@@ -128,7 +135,7 @@ async def test_formal_result_requires_original_tool_object(formal_object_executi
     assert (await s.d.runs.get_item(s.item.id)).result_id is None
 
 
-def expire_during_object_read(s, h, boundary, monkeypatch):
+def expire_during_object_read(s, h, task, boundary, monkeypatch):
     from src.application.artifacts.artifact_storage_service import ArtifactStorageService
     from src.runtime.postgres_runtime_owner import runtime_owner_table
 
@@ -142,7 +149,7 @@ def expire_during_object_read(s, h, boundary, monkeypatch):
             assert cur.fetchone()["id"] == s.item.id
             table = runtime_owner_table(h.settings)
             cur.execute(f"SELECT task_id FROM {table} WHERE binding_id=%s FOR UPDATE NOWAIT", (h.binding.binding_id,))
-            assert cur.fetchone()["task_id"] == h.task.id
+            assert cur.fetchone()["task_id"] == task.id
             if boundary == "owner_expiry":
                 cur.execute(f"UPDATE {table} SET expires_at=clock_timestamp() WHERE binding_id=%s", (h.binding.binding_id,))
             else:

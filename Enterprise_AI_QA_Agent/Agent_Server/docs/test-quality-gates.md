@@ -2172,3 +2172,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1261 原应用提交的 ACK 验证。首次收尾与重入要逐字段比较助手消息及 JSON，核对相同 ID、正文、原时间和元数据，已有阶段、Memory 和调用次数都不变。普通消息 ACK 后继仍不可重新获得结果写权限。见 test_controlled_case_finalization.py 与 test_framework_finalization_projection.py。
 
 §1262 正式用例结果依赖真实 ToolArtifact。开启 QA_RUN_LIVE_RUSTFS_TESTS，按 §1262 运行 test_controlled_case_result_asset.py::test_formal_result_requires_original_tool_object 九场及跨层回归。替换对象不得通过活跃读取、首次封存、再封存、加载或新收尾。对象读取期间另一连接能即时锁定双租约，任一失效均须按原异常拒绝。已有应用提交仍可只读确认原助手消息，模型和工具调用数、原数据库事实和正式结果不变。
+
+§1263 正式后继继续前的原件审计。按 §1263 运行 test_controlled_case_approval_successor.py，B 工件等长替换后，A 的领取、运行准备、开始、首次发送与原图执行均须拒绝。保留历史停车回执，Redis 仍待确认，原生检查点、调用数和租约外业务事实不变。对象读取期间另一个连接变动工件行、owner 或 RunItem 租约须拒绝。原件完整时 B 再 A 各执行一次，并复验真实 Dispatcher、强杀及回执丢失窗口。

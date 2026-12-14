@@ -18,6 +18,7 @@ from src.runtime.controlled_case_execution import lock_case_delivery, require_ca
 from src.runtime.controlled_case_approval_submission import ENVELOPE
 from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
 from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
+from src.runtime.framework_tool_materials import read_turn_tool_inputs, with_verified_tool_objects
 from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction, lock_owner_row
 from src.runtime.task_deferred import TaskDeferred
@@ -165,7 +166,7 @@ class ControlledCaseApprovalContinuations:
         capabilities.require_runtime_artifact(command.runtime_binding)
         if not capabilities.controlled_case_approval_claim_available:
             raise TaskDeferred("framework_case_approval_claim_unavailable")
-        return await self._run("claim", self._claim, command.task_id, command.runtime_binding,
+        return await self._run_grant("claim", self._claim, command.task_id, command.runtime_binding,
             command, worker_id, capabilities)
 
     async def begin(self, task, *, resource_id, fencing_token, capabilities):
@@ -174,11 +175,11 @@ class ControlledCaseApprovalContinuations:
         capabilities.require_runtime_artifact(task.runtime_binding)
         if not capabilities.controlled_case_approval_claim_available:
             raise TaskDeferred("framework_case_approval_claim_unavailable")
-        def begin():
+        def begin(verified_tools):
             return self._tasks._transition_sync(task, "running", None, None, resource_id, fencing_token,
                 case_approval_preparer=lambda cur, row, case, captured:
-                    self._prepare_begin(cur, row, case, captured, capabilities))
-        return await self._run("begin", begin, task.id, task.runtime_binding)
+                    self._prepare_begin(cur, row, case, captured, capabilities, verified_tools))
+        return await self._run_grant("begin", begin, task.id, task.runtime_binding)
 
     def require_delivery_available(self, capabilities):
         if capabilities is None or not capabilities.controlled_case_approval_delivery_available:
@@ -201,7 +202,7 @@ class ControlledCaseApprovalContinuations:
     async def prepare_delivery(self, task, *, capabilities):
         """Admit exactly one first send, never replay a sending/unknown intent."""
         task = self._capture_delivery(task, capabilities)
-        return await self._run("prepare_delivery", self._prepare_delivery, task.id, task.runtime_binding, task, capabilities)
+        return await self._run_grant("prepare_delivery", self._prepare_delivery, task.id, task.runtime_binding, task, capabilities)
 
     async def reconcile_delivery(self, task, *, capabilities):
         """Read/project consumed facts only, without graph execution authority."""
@@ -232,10 +233,19 @@ class ControlledCaseApprovalContinuations:
         prepare_delivery must still recheck the same captured identities.
         """
         task = self._capture_delivery(task, capabilities)
-        return await self._run("prepare_runtime", self._prepare_runtime, task.id, task.runtime_binding,
+        return await self._run_grant("prepare_runtime", self._prepare_runtime, task.id, task.runtime_binding,
             task, capabilities)
 
-    def _prepare_runtime(self, task, capabilities):
+    async def _run_grant(self, operation, function, task_id, binding, *args):
+        """Recheck the entire grant after unlocked object I/O. Historical receipts never enter here."""
+        def transaction(*, verified_tools):
+            return function(*args, verified_tools)
+        return await self._run(operation, with_verified_tool_objects, task_id, binding, self._settings, transaction)
+
+    def _pending_objects(self, cur, binding, verified_tools):
+        return read_turn_tool_inputs(cur, self._settings, binding).pending_verification(verified_tools)
+
+    def _prepare_runtime(self, task, capabilities, verified_tools):
         if capabilities.controlled_case_approval_settlement_available:
             if not capabilities.controlled_case_approval_assessment_available:
                 raise TaskDeferred("framework_case_approval_assessment_unavailable")
@@ -262,6 +272,9 @@ class ControlledCaseApprovalContinuations:
                 "Controlled runtime requires its frozen full application preparation and waiting slots")
             asset = current.state_asset
             prepared = capabilities.require_case_input_format(saved.origin["input_payload"]["case_execution_input"])
+            pending = self._pending_objects(cur, task.runtime_binding, verified_tools)
+            if pending is not None:
+                return pending
             assert_runtime_owner(cur, self._settings, task.runtime_owner, states=("claimed",))
             return prepared, asset
 
@@ -336,7 +349,7 @@ class ControlledCaseApprovalContinuations:
             assert_runtime_owner(cur, self._settings, task.runtime_owner)
             return material
 
-    def _prepare_delivery(self, task, capabilities):
+    def _prepare_delivery(self, task, capabilities, verified_tools):
         tasks = self._tasks
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, self._settings)
@@ -349,6 +362,9 @@ class ControlledCaseApprovalContinuations:
                 saved.session, saved.owner, saved.wait, saved.origin, capabilities)
             plan, consumed = self._inspect_decision(cur, task, saved, self._decision_reader())
             _require(not consumed, "Formal decision already consumed; reconcile instead of replay")
+            pending = self._pending_objects(cur, task.runtime_binding, verified_tools)
+            if pending is not None:
+                return pending
             self._deadline(cur, task.runtime_binding)
             receipt = self._submission._journal.mark_sending_in_transaction(cur, plan.approval.id)
             tasks._event(cur, row, "test_run.case_approval_sending", {
@@ -428,7 +444,7 @@ class ControlledCaseApprovalContinuations:
     def _deadline(self, cur, binding):
         return require_case_deadline(cur, self._settings, binding)
 
-    def _claim(self, command, worker_id, capabilities):
+    def _claim(self, command, worker_id, capabilities, verified_tools):
         _require(isinstance(worker_id, str) and bool(worker_id.strip()), "Formal approval claim requires a worker identity")
         tasks = self._tasks
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
@@ -455,6 +471,9 @@ class ControlledCaseApprovalContinuations:
                 (command.session_id, row["sequence"], command.turn_id))
             if cur.fetchone() is not None:
                 raise TaskDeferred("An earlier formal approval continuation is pending")
+            pending = self._pending_objects(cur, command.runtime_binding, verified_tools)
+            if pending is not None:
+                return pending
             self._deadline(cur, command.runtime_binding)
             row = tasks._claim_task_attempt(cur, row, worker_id)
             cur.execute(f"SELECT (metadata->>'turn_lease_expires_at')::timestamptz AS expires_at,clock_timestamp() AS now "
@@ -482,7 +501,7 @@ class ControlledCaseApprovalContinuations:
             self._deadline(cur, command.runtime_binding)
             return tasks._record(row)
 
-    def _prepare_begin(self, cur, row, case, task, capabilities):
+    def _prepare_begin(self, cur, row, case, task, capabilities, verified_tools):
         saved = self._locked(cur, self._wire(cur, task.id, capabilities), capabilities)
         _require(task.input == row["input_payload"] == saved.task["input_payload"]
             and all(row[name] == getattr(task, name) for name in (*ENVELOPE, "parent_task_id", "reference_id", "priority"))
@@ -496,6 +515,9 @@ class ControlledCaseApprovalContinuations:
             "Formal approval start differs from its original captured claim or queued decision")
         self._submission.require_pending_originals_in_transaction(cur, saved.origin_command, case, saved.session,
             saved.owner, saved.wait, saved.origin, capabilities)
+        pending = self._pending_objects(cur, task.runtime_binding, verified_tools)
+        if pending is not None:
+            return pending
         assert_runtime_owner(cur, self._settings, task.runtime_owner, states=("claimed",))
         now = self._deadline(cur, task.runtime_binding)
         case.store._start_claimed_item_in_transaction(cur, case.item, case.attempt, now)

@@ -2360,9 +2360,14 @@ class PostgresAgentTaskStore:
 
                 case_input = prepare_case_start(cur, self, row, case, task)
             if row["operation"] == "case_approval" and status == "running":
+                from src.runtime.framework_tool_materials import OriginalToolInputs
+
                 if case_approval_preparer is None:
                     raise ValueError("Controlled approval start requires its dedicated admission transaction")
                 case_input = case_approval_preparer(cur, row, case, task)
+                if isinstance(case_input, OriginalToolInputs):
+                    # No transition or event may precede the unlocked object read.
+                    return case_input
             if row["operation"] == "case_approval" and status == "waiting_resource":
                 raise ValueError("Controlled approval deferral requires its dedicated admission transaction")
             if row["operation"] in {"case_execute", "case_approval"} and status == "completed":

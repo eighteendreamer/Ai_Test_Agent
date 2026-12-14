@@ -42992,3 +42992,16 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A1、A2-2、A2-3、E、H05/H06/H07/H11 | §1260–1262 | controlled_case_result_reader、controlled_case_results、controlled_case_settlement、framework_tool_materials、controlled_case_result_asset、framework_terminal_objects、质量门 | 等长漂移复现，最终 294 过 | 尚未证明正式双审批后继交付前的对象核验或跨存储原子性。新部署制品另验 | 本节同提交，见 git log |
+
+## 1263. v4 A2-2、C、E §7、§9–12.1、H02/H03/H04/H07/H11 正式审批后继在领取、准备、开始和首次发送前验证既有工具原件（2026-12-14）
+
+§1262 提交 `4447eb1a0`。以正式双审批先完成 B 再重停，A 已排队。1263-red 6 败／82.53s，测试把 applied 当作状态，未到目标断言。按 FrameworkDecisionReceipt 和 test_controlled_case_approval_application 对齐 delivered 与 applied_at 非空。保持源代码不变，在 claim、prepare_runtime、begin、prepare_delivery 及整条 runtime.execute 前将 B 的真实 RustFS 对象由 `{}` 换为 `[]`，Job 与工件行不动。1263-repro **5 败 1 过／96.47s**，五次 DID NOT RAISE，完整对象对照过，JUnit SHA256 5559b39a3a6659e99ab4fba5302424aa8c62a7a99c675f54938a01c0db02d06a。
+
+根因为后继的原停车、审批、原生和业务投影只检查数据库，既有附件失效后仍获得新执行权。沿 §1260、§1262 的 read_turn_tool_inputs 与 with_verified_tool_objects，四处授予权限的事务共用 _run_grant。只有外部引用才释放锁读取对象，再完整执行同一事务的准入和原件检查。begin 的 _transition_sync 在 RunItem、任务和事件第一次写入前交还待验材料。历史停车 ACK 仍可读，失效的 B 不会被重做。正常 B、A 各执行一次。
+
+- 1263-target **6 过／102.60s**。1263-race **3 过／57.95s**，真实对象读后第二连接 NOWAIT 锁定工件、owner 或 RunItem，改动行时间或使双租约之一到期。核对原生信息、两份决定回执、数据库摘要和调用次数。1263-worker **1 过／21.84s**，实际 RedisTaskWorker 和 Dispatcher 捕获原件漂移，A 仍 queued、attempt_no=0、PEL 一项，资源已释放。该场为进程内 Worker。
+- §1262 同环境，在 Agent_Server 执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_controlled_case_approval_successor.py tests/test_controlled_case_approval_claim.py tests/test_controlled_case_approval_delivery.py tests/test_controlled_case_approval_runtime.py tests/test_controlled_case_approval_dispatch.py tests/test_controlled_case_result_asset.py::test_formal_result_requires_original_tool_object tests/test_controlled_case_approval_generation.py::test_new_generation_reaches_the_sole_finalizer_assessment_settlement_and_read_only_ack tests/test_controlled_case_approval_producer_process.py tests/test_framework_native_terminal.py tests/test_framework_delta_replay_order.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -v -rs --tb=short --basetemp=C:/qa-1263-wide --junitxml=.codex-logs/f1263-wide.xml`。**376 过／3353.85s，0 skip、0 deselect**，JUnit SHA256 8a49a0c761082b3e7dea91e175c88f8c25b4254d03830b421ec9e2802376c0f0。含正式审批独立进程强杀 14 项、§53 原样本 1 项、严格终态 32 项、Delta 7 项。官方框架、真实 PG19、Redis 和 RustFS，SDK 使用本地受控模型，工具为测试实现。保留中继上行断连 51 条和 sendall 的 WinError 10054 堆栈 4 条，JUnit 零错误。自有桶与临时 PG 清理，DB10 空无其它连接、DB12 唯一原流摘要未变。四文件 compileall、限定 diff --check 及内部引用检查通过，独立 lint／类型检查工具未安装。未改变公开契约、生产路由或依赖。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2、C、E、H02/H03/H04/H07/H11 | §1260、§1262–1263 | controlled_case_approval_continuation、postgres_agent_task_store、controlled_case_approval_successor、controlled_case_result_asset、质量门 | 5 个真实反例，扩大 376 过 | 不提供跨存储原子性。供应商、逐模式 E3、候选制品及跨机发布仍须分别验收 | 本节同提交，见 git log |

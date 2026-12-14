@@ -2,6 +2,7 @@
 from dataclasses import replace
 import asyncio
 import json
+import os
 
 import pytest
 
@@ -188,6 +189,110 @@ async def at_boundary(p, phase):
         return await service.prepare_delivery(task, capabilities=capabilities)
 
     return root, b, a, asset, parked, task, invoke
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires an isolated RustFS bucket")
+@pytest.mark.parametrize("phase", ["claim", "runtime", "begin", "delivery", "execute", "intact"])
+async def test_successor_requires_original_prior_tool_bytes(pending_formal, monkeypatch, phase):
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from tests.test_controlled_case_approval_delivery import receipt
+    from tests.test_controlled_case_result_asset import formal_tool_objects
+    from tests.test_framework_terminal_objects import change_original_bytes
+
+    p = pending_formal
+    with formal_tool_objects(p.h, p.bridge, monkeypatch):
+        _, b, a, asset, parked, task, invoke = await at_boundary(p, phase)
+        job_id = asset.state["tool_results"][1]["job_id"]
+        assert [effect[2] for effect in p.effects] == [job_id]
+        prior = receipt(p, b.reference_id)
+        assert prior.state == "delivered" and prior.applied_at is not None
+        assert receipt(p, a.reference_id).state == "queued"
+        before = facts(p)
+        if phase in {"execute", "intact"}:
+            runtime, worker = ports(p, caps=successor_caps())
+
+            async def execute():
+                return await runtime.execute(task, executor=worker, resource_id="prior-object-a", fencing_token=3)
+
+            invoke = execute
+        if phase == "intact":
+            outcome = await invoke()
+            assert outcome.graph_outcome.native_terminal is not None
+            assert outcome.state["tool_results"][1] == asset.state["tool_results"][1]
+            assert [effect[0]["path"] for effect in p.effects] == ["b.py", "a.py"]
+            current = receipt(p, a.reference_id)
+            assert len(p.requests) == 2 and current.state == "delivered" and current.applied_at is not None
+            return
+        await change_original_bytes(p.h, job_id)
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="RustFS ToolArtifact bytes differ"):
+            await invoke()
+        assert await reparks(p).acknowledge_delivery(wire(p, b.id), capabilities=progress_caps()) == parked
+        assert receipt(p, a.reference_id).state == "queued"
+        assert facts(p) == before and len(p.requests) == len(p.effects) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires an isolated RustFS bucket")
+async def test_changed_prior_object_keeps_redis_delivery_pending_without_ownership(pending_formal, monkeypatch, caplog):
+    from tests.test_controlled_case_approval_dispatch import compose, worker
+    from tests.test_controlled_case_result_asset import formal_tool_objects
+    from tests.test_controlled_case_settlement_dispatch import queue_for
+    from tests.test_framework_terminal_objects import change_original_bytes
+
+    p = pending_formal
+    with formal_tool_objects(p.h, p.bridge, monkeypatch):
+        _, _, a, asset, _, _, _ = await at_boundary(p, "claim")
+        await change_original_bytes(p.h, asset.state["tool_results"][1]["job_id"])
+        queue = await queue_for(p, wire(p, a.id))
+        dispatcher, _ = compose(p)
+        before = facts(p)
+        caplog.clear()
+        assert await worker(p, queue, dispatcher).run_once() == 0
+        assert any(r.message == "framework_tool_original_artifact_rejected"
+            and r.reason == "external_object_digest_mismatch" for r in caplog.records)
+        assert any(r.message == "agent_case_execution_deferred" and r.task_id == a.id
+            and r.error_type == "FrameworkMessageStageRecoveryRequired" for r in caplog.records)
+        assert len(await queue.pending()) == 1 and await p.s.h.resources.list_active() == []
+        saved = await p.s.h.tasks.get(a.id)
+        assert saved.status == "queued" and saved.attempt_no == 0 and saved.attempt_id is None
+        assert facts(p) == before and len(p.requests) == len(p.effects) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires an isolated RustFS bucket")
+@pytest.mark.parametrize("drift", ["row", "owner_expiry", "item_expiry"])
+async def test_successor_rechecks_originals_after_unlocked_read(pending_formal, monkeypatch, drift):
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from tests.test_controlled_case_admission import database_digest
+    from tests.test_controlled_case_approval_delivery import receipt
+    from tests.test_controlled_case_result_asset import expire_during_object_read, formal_tool_objects
+    from tests.test_framework_terminal_objects import change_artifact_row_after_hash
+
+    p = pending_formal
+    with formal_tool_objects(p.h, p.bridge, monkeypatch):
+        _, b, a, asset, _, task, invoke = await at_boundary(p, "delivery")
+        prior, queued = receipt(p, b.reference_id), receipt(p, a.reference_id)
+        assert prior.applied_at is not None and queued.state == "queued"
+        native = native_originals(p)
+        if drift == "row":
+            before = database_digest(p.s)
+            p.h.tasks = p.s.h.tasks
+            job_id = asset.state["tool_results"][1]["job_id"]
+            artifact, = await p.bridge.jobs.list_artifacts(tool_job_id=job_id)
+            reads = change_artifact_row_after_hash(p.h, task.runtime_owner, artifact, monkeypatch)
+            with pytest.raises(FrameworkMessageStageRecoveryRequired, match="changed during object verification"):
+                await invoke()
+            assert reads == [artifact.path]
+        else:
+            changed = expire_during_object_read(p.s, p.h, task, drift, monkeypatch)
+            error = "RunItem lease" if drift == "item_expiry" else "execution owner"
+            with pytest.raises(ContinuationLeaseLostError, match=error):
+                await invoke()
+            before, = changed
+        assert database_digest(p.s) == before and native_originals(p) == native
+        assert (receipt(p, b.reference_id), receipt(p, a.reference_id)) == (prior, queued)
+        assert len(p.requests) == len(p.effects) == 1
 
 
 @pytest.mark.asyncio
