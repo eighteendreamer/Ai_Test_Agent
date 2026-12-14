@@ -65,6 +65,8 @@ async def test_formal_session_finalization_commits_original_parts_without_invent
         monkeypatch.setattr(memories, "execute_turn_memory_plan", forbidden)
         again = await finalize(p)
         assert again.output.id == response.output.id and again.output.content == response.output.content
+        assert again.output == response.output
+        assert again.output.model_dump(mode="json") == response.output.model_dump(mode="json")
         assert checkpoint(p) == saved and database_digest(p.s) == before
         assert len(p.requests) == 2 and len(p.effects) == 1
 

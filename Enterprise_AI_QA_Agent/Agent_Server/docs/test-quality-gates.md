@@ -2168,3 +2168,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1259 在 §1258 原公开继续测试中保留 later_copy。已发布快照即使图状态完整相同，后插另一 ID 与更高版本也不得凭原提交证明创建继续任务。核对 409、原任务列表和原阶段不变。
 
 §1260 双审批和人工继续在图输入冻结之前共用对象核验。运行 test_framework_terminal_objects.py::test_approval_reentry_authenticates_objects_before_graph，核对普通工具、已完成 B、真实读取时另一连接变动工件行、完整原件四场。检查实际心跳、即时取锁、B 回执、A 执行次数和图请求次数。按 §1260 复验六个原强杀窗口、原生终态及 Delta。
+
+§1261 原应用提交的 ACK 验证。首次收尾与重入要逐字段比较助手消息及 JSON，核对相同 ID、正文、原时间和元数据，已有阶段、Memory 和调用次数都不变。普通消息 ACK 后继仍不可重新获得结果写权限。见 test_controlled_case_finalization.py 与 test_framework_finalization_projection.py。

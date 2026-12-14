@@ -42971,3 +42971,13 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C、H02/H04/H05/H07/H11 | §1258–1260 | framework_approval_continuation、framework_tool_materials、framework_message_stages、postgres_agent_task_store、terminal_objects、质量门 | 两次对象漂移红测及一次并发探针失败，最终 231 过 | 不证明跨存储原子性。正式用例双租约、已封存资产及后续部署制品另验 | 本节同提交，见 git log |
+
+## 1261. v4 A1、A2-3、E §9.4/§12.1、H05/H06 原应用提交只读确认保留首次响应的时间表示（2026-12-14）
+
+§1260 已提交 `77c19a17d`。在正式用例的 RustFS 双租约测试中，比对已提交后的整条助手响应发现独立差异。1261-grants 8 过 1 败，1261-ack 单例 -vv **1 败／20.90s**，首次 created_at 为 03:35:35.320163+00:00，回读同一微秒却无时区。去掉对象变化条件，在已有 test_formal_session_finalization_commits_original_parts_without_inventing_user_or_verdict 加整条消息与 JSON 断言，1261-ack-other 仍 **1 败 1 过／25.39s**，历史无时区的普通消息对照通过。原因是首次 finalization_assistant_message 用原资产 projection_at，_message_from_row 按 Session 存储规范转为无时区 UTC。沿 framework_finalization_projection.original_messages 的原时间来源，load_committed_projection 在凭证和实际行校验后核对 ID、同一 UTC 时刻，恢复该原件的时间表示。不改通用存储、无资产旧读者或确认权限，不重建消息内容。
+
+在 §1258 同环境执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_controlled_case_finalization.py::test_formal_session_finalization_commits_original_parts_without_inventing_user_or_verdict tests/test_framework_finalization_projection.py tests/test_controlled_case_approval_finalization.py::test_approval_result_uses_same_finalizer_and_preserves_all_original_lineage tests/test_controlled_case_finalization.py::test_committed_formal_application_original_drift_is_not_overwritten_or_refinalized tests/test_controlled_case_finalization.py::test_formal_commit_ack_does_not_require_derived_memory_rows_to_still_exist tests/test_framework_application_projection.py::test_native_checkpoint_and_committed_application_recover_without_reexecuting tests/test_framework_application_projection.py::test_loaded_projection_is_rechecked_in_the_stage_ack_transaction 'tests/test_controlled_case_result_asset.py::test_formal_result_requires_original_tool_object[ack]' -v -rs --tb=short --basetemp=C:/qa-1261-ack-green --junitxml=.codex-logs/f1261-ack-green.xml`。**44 过／245.29s，0 skip、0 deselect**，JUnit SHA256 bbee0f33ea321cd74c2dc8b9b6600ed2d32c1cdc92d1a829fbbdc321c7943c72。官方框架、真实 PG19、Redis、含独立 Worker 和一例真实 RustFS，使用本地模型与工具。保留 10 条中继断连。临时 PG 与自有桶清理，DB10 空，DB12 原流摘要不变。三文件 compileall 和限定 diff --check 已过，未安装独立 lint／类型检查。验证工作树包含后续正式工件核验草稿，最后一项对象 ACK 在该草稿内，未把它混入本节提交。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A1、A2-3、E、H05/H06 | §1260–1261 | framework_application_projection、controlled_case_finalization、framework_finalization_projection、质量门 | 两类夹具复现，44 过 | 正式用例活跃结果工件校验仍为本轮未提交草稿。无新发行制品 | 本节同提交，见 git log |

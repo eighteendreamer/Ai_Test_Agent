@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.storage_utils import make_json_safe
@@ -677,5 +678,14 @@ async def load_committed_projection(settings_or_tasks, owner, *, controlled_case
                 cur.execute(f"SELECT * FROM {settings.database.postgres_message_table} WHERE id=%s AND session_id=%s",
                     (proof.output_message_id, owner.binding.session_id))
                 assistant = _message_from_row(cur.fetchone())
+                # Session row decoding normalizes timestamps to naive UTC. The signed
+                # result retains the exact offset returned by the original finalizer.
+                asset = (stage.source_manifest or {}).get("runtime_result_asset")
+                if asset is not None:
+                    projected_at = datetime.fromisoformat(asset["projection_at"])
+                    _require(assistant.id == asset["assistant_message_id"]
+                        and _hash(assistant.created_at) == _hash(projected_at),
+                        "Committed assistant differs from its original projection identity or time")
+                    assistant = assistant.model_copy(update={"created_at": projected_at})
             return proof, snapshot, assistant
     return await asyncio.to_thread(load)

@@ -297,7 +297,7 @@ async def test_ack_only_reader_does_not_acquire_result_write_authority(finalizat
 
     h = finalization_result
     with framework_owner_scope(h.task.runtime_owner):
-        await h.sessions._finalize_runtime_result(**h.result_values)
+        response = await h.sessions._finalize_runtime_result(**h.result_values)
     assert await h.store.renew_turn_execution(h.session_id, h.task.lease_token, 0)
     assert (await h.tasks.claim(h.task.id, worker_id="read-expiry", expected_binding=h.binding)).status == "recovery_required"
     successor = await h.tasks.ensure_framework_message_recovery(h.task.id)
@@ -311,6 +311,7 @@ async def test_ack_only_reader_does_not_acquire_result_write_authority(finalizat
     proof, snapshot, assistant = await load_committed_projection(h.settings, task.runtime_owner)
     assert proof.snapshot_id == snapshot.id == h.asset.runtime_result.snapshot.id
     assert assistant.id == h.asset.assistant_message_id
+    assert assistant.model_dump(mode="json") == response.output.model_dump(mode="json")
     assert await stage(h, task) == original
 
 
