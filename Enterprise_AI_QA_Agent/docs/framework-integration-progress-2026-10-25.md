@@ -43068,3 +43068,13 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/F、H06/H11/H12 | §1266–1268 | framework_runner_backup、framework_backup_manifest、framework_backup_retention_audit、framework_database_backup_inventory、framework_database_manifest 测试与质量门 | 2 红，扩大 237 过 | 校验的是引用和归档原件中的未决条目，外部效果裁决、跨机及生产排空待验 | 本节同提交，见 git log |
+
+## 1269. v4 A3 §10.1、§11、H06/H07 向量重建和 4096 维检索复验（2026-12-14）
+
+§1268 已提交 `b9b7aed30`。复用 §946、§948 已有真实验收，检查 bigdata-major 已加载 RediSearch 2.10.20、PG19 向量扩展和随机测试前缀。原 f1201 隔离 PG 帮手的临时副本只将 Redis 测试 URL 从 DB12 指向 DB0，副本 SHA256 cb9aaa52e6d4039da392223224749f8cfbffc63c27efc2b68f02ae11800100fd。在 Agent_Server 设置 RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS=1、RUN_LIVE_TEST_CASE_EMBEDDING_TESTS=1，执行 `& $py -X utf8 .codex-logs/f1269_isolated_pg_vector.py tests/test_live_vector_rebuild_task_pipeline.py tests/test_live_test_case_embedding_pipeline.py -v -rs --tb=short --basetemp=C:/qa-1269-vector --junitxml=.codex-logs/f1269-vector.xml`。**9 过／27.07s，0 skip、0 deselect**，JUnit SHA256 b95a39ff253ff85f1b92c5873ac04e43220fb42419b97643202d2b9862b62b87。
+
+八个重建参数含正常完成、两种取消、五个独立进程强杀边界。对照原测试验证索引激活、物理文档数、任务尝试和 ACK，PG 终态后强杀保持原尝试。第九个通过真实 pgvector、HNSW 的 4096 维检索。重建源向量及查询 embedding 为受控夹具，未发供应商请求。DB0 前后 10 个原键标识与索引清单一致，自有索引、测试键和独立 PG 已清理。DB12 原流摘要相同，DB10 空。保留 5 条中继断连。沿用原镜像和版本。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3、H06/H07 | §946、§948、§1267–1269 | live_vector_rebuild_task_pipeline、live_test_case_embedding_pipeline | 9 过，真实 PG19 和 RediSearch | 外部 embedding 实测仍待环境，保留实际供应商质量门 | 受测 b9b7aed30，记录见本节提交 |
