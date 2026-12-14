@@ -228,12 +228,16 @@ class PostgresAgentTaskStore:
         idempotency_key: str,
     ) -> AgentTaskRecord:
         if isinstance(command, AgentTaskCommandV2):
-            return await asyncio.to_thread(
-                self._submit_resume_v2_sync,
-                command,
-                payload,
-                idempotency_key,
-            )
+            from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+            from src.runtime.framework_tool_materials import with_verified_pause_objects
+
+            try:
+                return await asyncio.to_thread(with_verified_pause_objects, self._settings,
+                    self._submit_resume_v2_sync, command, payload, idempotency_key)
+            except FrameworkMessageStageRecoveryRequired as exc:
+                logger.warning("framework_pause_resume_objects_rejected", extra={
+                    "binding_id": command.runtime_binding.binding_id, "error_type": type(exc).__name__})
+                raise AgentSubmissionConflict("Framework pause tool originals require reconciliation") from exc
         return await asyncio.to_thread(
             self._submit_resume_sync,
             command,
@@ -1049,7 +1053,7 @@ class PostgresAgentTaskStore:
             )
         return AgentTaskRecord.model_validate(row)
 
-    def _submit_resume_v2_sync(self, command, payload, idempotency_key):
+    def _submit_resume_v2_sync(self, command, payload, idempotency_key, *, verified_tools):
         """Admit a bound native pause continuation without rebuilding its input.
 
         Public resume routing and direct v2 callers share this admission. The
@@ -1140,6 +1144,11 @@ class PostgresAgentTaskStore:
                 from src.runtime.framework_message_recovery import require_paused_message_lineage
 
                 require_paused_message_lineage(cur, self, stage, predecessor, binding, pause)
+                if "paused_runtime_result_asset" in stage.source_manifest:
+                    from src.runtime.framework_application_projection import require_paused_application_commit
+
+                    # Authenticate the published snapshot before using its tool slots to select objects.
+                    require_paused_application_commit(cur, self._settings, session, binding, stage)
             except (KeyError, TypeError, ValueError, ValidationError, FrameworkMessageStageRecoveryRequired) as exc:
                 raise AgentSubmissionConflict("Framework pause snapshot or frozen input requires reconciliation") from exc
             pause_wire = pause.model_dump(mode="json")
@@ -1185,6 +1194,11 @@ class PostgresAgentTaskStore:
                 if prior["input_hash"] == content_hash:
                     return AgentTaskRecord.model_validate(prior)
                 raise AgentSubmissionConflict("Framework pause already has a different resume request")
+            from src.runtime.framework_tool_materials import pause_objects_to_verify
+
+            pending = pause_objects_to_verify(cur, self._settings, binding, snapshot_state, verified_tools)
+            if pending is not None:
+                return pending
             projection_identity = FrameworkProjectionIdentity(binding=binding,
                 assistant_message_id=f"assistant:{uuid4()}", snapshot_id=f"snapshot:{uuid4()}",
                 snapshot_version=snapshot["version"] + 1, snapshot_created_at=datetime.now(timezone.utc))

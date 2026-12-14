@@ -2162,3 +2162,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1256 v4 F §14.1–14.3、H12。在 §1249 的独立离线双制品环境运行 test_framework_worker_retirement.py、test_framework_installed_application_inventory.py。保留单次交接并增加常驻双进程。重复投递同一终态原件，首个不兼容进程继续轮询，超过两倍原空闲阈值仍须保持原消费者、一次投递。兼容进程启动后核对双方各一次原任务开始、一次延后、一次只读 ACK、两进程仍在线、原流和数据库不变。父进程不接管或 ACK。保留 resident-worker-handoff.json 与既有单次交接、备份恢复证据，不据本机试验宣告生产全局排空。
 
 §1257 A2-2、C §11、H05/H10/H11。启用 QA_RUN_LIVE_RUSTFS_TESTS=1 并运行 test_framework_terminal_objects.py 与 test_framework_approval_pause_lifecycle.py。暂停材料的读取、封存和收尾加载均需核对审批及普通工具的真实字节。保持描述符、行与长度不变，替换对象后必须拒绝，不得重执行或改写原阶段。对象读取期间用第二连接 NOWAIT 验证 owner 和工件锁已释放，工件行变化必须在最终事务中检出。
+
+§1258 v4 A2-2、C §11、H07/H10/H11。按 §1258 运行 test_framework_terminal_objects.py、test_framework_graph_input_asset.py、test_framework_approval_pause_lifecycle.py 及派发、待恢复与 P0 消费方。已发布审批暂停丢失工具槽位或对象等长变更，首次 /resume 须返回 409。受理后同键请求复用原回执，新归档与冻结图输入前仍须验证真实字节，拒绝时不得新增模型或工具效果。两次同键请求同时读取普通和审批工件，最终只有一个任务及一条 Outbox。

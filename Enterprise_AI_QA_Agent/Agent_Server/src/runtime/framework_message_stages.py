@@ -1004,6 +1004,7 @@ class FrameworkMessageStages:
     async def begin_pause_resume(self, owner, continuation):
         """Persist the claimed native-pause owner on the original message stage."""
         from src.infrastructure.storage_utils import ensure_utc_datetime
+        from src.runtime.framework_tool_materials import pause_objects_to_verify, with_verified_pause_objects
         from src.schemas.agent_task import FrameworkManualResumeTaskInput
         from src.schemas.framework_graph_input import (
             FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY,
@@ -1012,7 +1013,7 @@ class FrameworkMessageStages:
 
         intent = FrameworkPauseResumeIntent.model_validate(continuation)
 
-        def begin():
+        def begin(*, verified_tools):
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
                 session = self._tasks._lock_session(cur, owner.binding.session_id)
                 configure_runtime_owner_transaction(cur, self._settings)
@@ -1112,6 +1113,9 @@ class FrameworkMessageStages:
                 if snapshot_mismatch:
                     raise FrameworkMessageStageRecoveryRequired("Pause resume snapshot or Session checkpoint changed: " + ",".join(snapshot_mismatch))
 
+                objects = pause_objects_to_verify(cur, self._settings, owner.binding, state, verified_tools)
+                if objects is not None:
+                    return objects
                 cur.execute("SELECT clock_timestamp() AS now")
                 now = cur.fetchone()["now"]
                 link = FrameworkPauseResumeLink(task_id=owner.task_id, predecessor_task_id=predecessor_id,
@@ -1151,7 +1155,7 @@ class FrameworkMessageStages:
                 return saved
 
         try:
-            saved = await asyncio.to_thread(begin)
+            saved = await asyncio.to_thread(with_verified_pause_objects, self._settings, begin)
         except Exception as exc:
             logger.warning("framework_pause_resume_stage_rejected", extra={
                 "task_id": owner.task_id, "session_id": owner.binding.session_id,
@@ -1172,17 +1176,23 @@ class FrameworkMessageStages:
         """Freeze this invocation before graph I/O, under its original pause owner."""
         from src.schemas.framework_graph_input import FrameworkPauseResumeGraphInput, FrameworkPreparedGraphInputAsset
         from src.runtime.framework_runtime_results import lock_runtime_result_stage, RESULT_KEY, COMMIT_KEY
-        from src.runtime.framework_tool_materials import read_invocation_tool_materials
+        from src.runtime.framework_tool_materials import (
+            pause_objects_to_verify, read_invocation_tool_materials, with_verified_pause_objects,
+        )
 
         asset = FrameworkPreparedGraphInputAsset.model_validate(raw)
 
-        def save():
+        def save(*, verified_tools):
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
                 stage, task = lock_runtime_result_stage(cur, self._settings, owner)
                 require_pause_resume_link(stage, task)
                 manifest = dict(stage.source_manifest or {})
                 if RESULT_KEY in manifest or COMMIT_KEY in manifest:
                     raise FrameworkMessageStageRecoveryRequired("Pause graph preparation cannot change a completed source")
+                objects = pause_objects_to_verify(cur, self._settings, owner.binding,
+                    asset.runtime_preparation.initial_state, verified_tools)
+                if objects is not None:
+                    return objects
                 materials = read_invocation_tool_materials(cur, self._settings, owner, manifest, asset,
                     continuation=continuation)
                 inputs = dict(manifest.get("pause_resume_graph_inputs") or {})
@@ -1212,7 +1222,7 @@ class FrameworkMessageStages:
                 return original, materials
 
         try:
-            frozen, materials = await asyncio.to_thread(save)
+            frozen, materials = await asyncio.to_thread(with_verified_pause_objects, self._settings, save)
         except Exception as exc:
             logger.warning("framework_pause_resume_graph_input_rejected", extra={"task_id": owner.task_id,
                 "binding_id": owner.binding.binding_id, "error_type": type(exc).__name__})

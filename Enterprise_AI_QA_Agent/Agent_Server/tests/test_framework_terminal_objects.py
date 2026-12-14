@@ -1,11 +1,15 @@
 """ToolJob descriptors and database rows cannot stand in for original RustFS bytes."""
+import asyncio
 from copy import deepcopy
 import hashlib
 import os
 from uuid import uuid4
 
+import httpx
 import pytest
+from fastapi import FastAPI
 
+from src.api.routes.sessions import router
 from src.application.artifacts.artifact_storage_service import ArtifactStorageService
 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 from src.runtime.framework_runtime_results import FrameworkRuntimeResults
@@ -133,6 +137,114 @@ async def test_pause_object_io_releases_locks_and_rechecks_the_same_artifact_row
         await freeze_original_pause_application(h)
     assert reads == [artifact.path]
     assert h.stages.get(h.initial_task_id, h.session_id) == stage
+
+
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}, "ordinary_before_approval": True,
+        "transcript_lifecycle": True},
+], indirect=True)
+@pytest.mark.parametrize("paused_application_material", [
+    {"approved_object": True, "final_tool": True},
+], indirect=True)
+@pytest.mark.parametrize("boundary", ["admission", "missing_slots", "concurrent", "begin", "graph_input", "intact"])
+async def test_public_resume_verifies_objects_before_each_new_grant(
+    paused_application_material, boundary, monkeypatch,
+):
+    from src.runtime.framework_message_stages import FrameworkMessageStages
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+
+    h = paused_application_material
+    h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
+    await h.tasks.finish(h.pause_producer, status="paused", result_status="paused")
+    app = FastAPI()
+    app.state.session_service, app.state.agent_task_dispatcher, app.state.settings = h.sessions, h.dispatcher, h.settings
+    app.include_router(router)
+    stage = h.stages.get(h.initial_task_id, h.session_id)
+    effects, requests = deepcopy(h.effects), len(h.adapter_requests)
+    snapshot = await h.store.get_latest_snapshot(h.session_id)
+    assert snapshot.graph_state["pending_turn"]["native_pause"]["boundary"] == "before_model"
+    path, payload = f"/sessions/{h.session_id}/resume", {"client_request_id": "bound-object-resume"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        if boundary in {"admission", "missing_slots"}:
+            if boundary == "admission":
+                await change_original_bytes(h, h.ordinary_jobs[0])
+            else:
+                from src.infrastructure.postgres_runtime import postgres_connect
+
+                assert snapshot.graph_state["tool_results"]
+                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                    cur.execute(f"UPDATE {h.settings.database.postgres_snapshot_table} "
+                        "SET graph_state=graph_state-'tool_results' WHERE id=%s", (snapshot.id,))
+                    assert cur.rowcount == 1
+            before = await h.tasks.list_session(h.session_id)
+            response = await client.post(path, json=payload)
+            assert response.status_code == 409, response.status_code
+            assert await h.tasks.list_session(h.session_id) == before
+            assert h.stages.get(h.initial_task_id, h.session_id) == stage
+            return
+        if boundary == "concurrent":
+            from threading import Barrier
+            from src.infrastructure.postgres_runtime import postgres_connect
+
+            both_reading = Barrier(2, timeout=20)
+            original = ArtifactStorageService.read_object_sha256_sync
+            reads = []
+
+            def simultaneous(storage, uri):
+                reads.append(uri)
+                both_reading.wait()
+                return original(storage, uri)
+
+            monkeypatch.setattr(ArtifactStorageService, "read_object_sha256_sync", simultaneous)
+            first, second = await asyncio.gather(client.post(path, json=payload), client.post(path, json=payload))
+            assert first.status_code == second.status_code == 202
+            assert first.json()["task"]["id"] == second.json()["task"]["id"]
+            assert len(reads) == 4 and len(set(reads)) == 2
+            tasks = await h.tasks.list_session(h.session_id)
+            successor, = [row for row in tasks if row.operation == "manual_resume"]
+            assert successor.id == first.json()["task"]["id"]
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"SELECT COUNT(*) AS n FROM {h.settings.database.postgres_task_outbox_table} "
+                    "WHERE payload->>'task_id'=%s", (successor.id,))
+                assert cur.fetchone()["n"] == 1
+            return
+        accepted = await client.post(path, json=payload)
+        assert accepted.status_code == 202, accepted.text
+        task_id = accepted.json()["task"]["id"]
+        if boundary == "begin":
+            await change_original_bytes(h, h.proposals["A"].job.id)
+            duplicate = await client.post(path, json=payload)
+            assert duplicate.status_code == 202 and duplicate.json()["task"]["id"] == task_id
+        successor = await h.tasks.claim(task_id, worker_id="verify-resume", expected_binding=h.binding)
+        await h.tasks.begin(successor, resource_id="verify-resume", fencing_token=5)
+        if boundary == "graph_input":
+            freeze = FrameworkMessageStages.freeze_pause_resume_graph_input
+
+            async def change_before_input(*args, **kwargs):
+                await change_original_bytes(h, h.ordinary_jobs[0])
+                return await freeze(*args, **kwargs)
+
+            monkeypatch.setattr(FrameworkMessageStages, "freeze_pause_resume_graph_input", change_before_input)
+        monitor = asyncio.create_task(asyncio.Event().wait())
+        try:
+            if boundary == "intact":
+                result = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
+                assert result.session.status.value == "completed"
+                await h.tasks.finish(successor, status="completed", result_status="completed")
+                assert h.effects == effects and len(h.adapter_requests) == requests + 1
+                assert h.stages.get(h.initial_task_id, h.session_id).phase == "projected"
+                return
+            with pytest.raises(FrameworkMessageStageRecoveryRequired, match="RustFS ToolArtifact bytes"):
+                await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
+            saved = h.stages.get(h.initial_task_id, h.session_id)
+            if boundary == "begin":
+                assert saved == stage
+            assert task_id not in saved.source_manifest.get("pause_resume_graph_inputs", {})
+            assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+            assert h.effects == effects and len(h.adapter_requests) == requests
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
 
 
 @pytest.mark.parametrize("message_asset_gap", ["attachments"], indirect=True)

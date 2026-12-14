@@ -233,21 +233,48 @@ def read_original_tool_inputs(cur, settings, jobs, applied=()):
     return OriginalToolInputs(tuple(jobs), tuple(applied), outputs, approval_value_hash(artifacts), references)
 
 
+def read_turn_tool_inputs(cur, settings, binding):
+    from src.runtime.postgres_tool_job_store import _job_from_row
+
+    cur.execute(f"SELECT * FROM {settings.database.postgres_tool_job_table} "
+        "WHERE session_id=%s AND turn_id=%s ORDER BY id FOR SHARE", (binding.session_id, binding.turn_id))
+    return read_original_tool_inputs(cur, settings, [_job_from_row(row) for row in cur.fetchall()])
+
+
 def verify_turn_tool_objects(settings, binding):
     """Read only durable references, release locks for I/O, then let the caller recheck the inputs."""
     from src.infrastructure.postgres_runtime import postgres_connect
     from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, lock_owner_row
-    from src.runtime.postgres_tool_job_store import _job_from_row
 
     with postgres_connect(settings) as connection, connection.cursor() as cur:
         configure_runtime_owner_transaction(cur, settings)
         lock_owner_row(cur, settings, binding)
-        cur.execute(f"SELECT * FROM {settings.database.postgres_tool_job_table} "
-            "WHERE session_id=%s AND turn_id=%s ORDER BY id FOR SHARE", (binding.session_id, binding.turn_id))
-        jobs = [_job_from_row(row) for row in cur.fetchall()]
-        inputs = read_original_tool_inputs(cur, settings, jobs)
+        inputs = read_turn_tool_inputs(cur, settings, binding)
     inputs.verify_objects(settings)
     return inputs
+
+
+def pause_objects_to_verify(cur, settings, binding, state, verified_tools):
+    """Call after receipt checks and before the first write in a pause transaction."""
+    # Historical tool-free pauses need no ToolJob store. A jobless refusal
+    # likewise has no object, and still needs its native and audit evidence.
+    if not any(row.get("job_id") for row in state.get("tool_results", [])):
+        _require(verified_tools is None, "Paused tool references disappeared during object verification")
+        return None
+    current = read_turn_tool_inputs(cur, settings, binding)
+    if verified_tools is not None:
+        _require(current == verified_tools, "Paused original tool materials changed during object verification")
+        return None
+    return current if current.external_artifacts else None
+
+
+def with_verified_pause_objects(settings, transaction, *args):
+    """A receipt or tool-free grant needs one transaction. External I/O requires a second locked check."""
+    result = transaction(*args, verified_tools=None)
+    if not isinstance(result, OriginalToolInputs):
+        return result
+    result.verify_objects(settings)
+    return transaction(*args, verified_tools=result)
 
 
 def read_terminal_tool_inputs(cur, settings, source, asset, jobs, applied, sealed):
