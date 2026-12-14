@@ -229,10 +229,10 @@ class PostgresAgentTaskStore:
     ) -> AgentTaskRecord:
         if isinstance(command, AgentTaskCommandV2):
             from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
-            from src.runtime.framework_tool_materials import with_verified_pause_objects
+            from src.runtime.framework_tool_materials import with_verified_tool_objects
 
             try:
-                return await asyncio.to_thread(with_verified_pause_objects, self._settings,
+                return await asyncio.to_thread(with_verified_tool_objects, self._settings,
                     self._submit_resume_v2_sync, command, payload, idempotency_key)
             except FrameworkMessageStageRecoveryRequired as exc:
                 logger.warning("framework_pause_resume_objects_rejected", extra={
@@ -1196,9 +1196,9 @@ class PostgresAgentTaskStore:
                 if prior["input_hash"] == content_hash:
                     return AgentTaskRecord.model_validate(prior)
                 raise AgentSubmissionConflict("Framework pause already has a different resume request")
-            from src.runtime.framework_tool_materials import pause_objects_to_verify
+            from src.runtime.framework_tool_materials import invocation_objects_to_verify
 
-            pending = pause_objects_to_verify(cur, self._settings, binding, snapshot_state, verified_tools)
+            pending = invocation_objects_to_verify(cur, self._settings, binding, snapshot_state, verified_tools)
             if pending is not None:
                 return pending
             projection_identity = FrameworkProjectionIdentity(binding=binding,

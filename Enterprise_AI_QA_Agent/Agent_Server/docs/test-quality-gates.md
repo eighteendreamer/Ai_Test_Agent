@@ -2166,3 +2166,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1258 v4 A2-2、C §11、H07/H10/H11。按 §1258 运行 test_framework_terminal_objects.py、test_framework_graph_input_asset.py、test_framework_approval_pause_lifecycle.py 及派发、待恢复与 P0 消费方。已发布审批暂停丢失工具槽位或对象等长变更，首次 /resume 须返回 409。受理后同键请求复用原回执，新归档与冻结图输入前仍须验证真实字节，拒绝时不得新增模型或工具效果。两次同键请求同时读取普通和审批工件，最终只有一个任务及一条 Outbox。
 
 §1259 在 §1258 原公开继续测试中保留 later_copy。已发布快照即使图状态完整相同，后插另一 ID 与更高版本也不得凭原提交证明创建继续任务。核对 409、原任务列表和原阶段不变。
+
+§1260 双审批和人工继续在图输入冻结之前共用对象核验。运行 test_framework_terminal_objects.py::test_approval_reentry_authenticates_objects_before_graph，核对普通工具、已完成 B、真实读取时另一连接变动工件行、完整原件四场。检查实际心跳、即时取锁、B 回执、A 执行次数和图请求次数。按 §1260 复验六个原强杀窗口、原生终态及 Delta。

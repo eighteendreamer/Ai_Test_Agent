@@ -71,11 +71,13 @@ class FrameworkApprovalContinuation:
         """
         from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, FrameworkApprovalGraphInput, parse_graph_input_asset
         from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
-        from src.runtime.framework_tool_materials import read_invocation_tool_materials
+        from src.runtime.framework_tool_materials import (
+            OriginalToolInputs, read_invocation_tool_materials, with_verified_tool_objects,
+        )
 
         asset = FrameworkPreparedGraphInputAsset.model_validate(raw)
 
-        def save():
+        def save(*, verified_tools):
             with postgres_connect(self._settings) as connection, connection.cursor() as cur:
                 configure_runtime_owner_transaction(cur, self._settings)
                 plan, _, _ = self._owned_plan_in_transaction(cur, owner, approval_id, decision_id)
@@ -107,7 +109,10 @@ class FrameworkApprovalContinuation:
                     raise FrameworkApprovalRecoveryRequired("Approval graph input cannot change a completed application source")
                 inputs = dict(manifest.get("approval_graph_inputs", {}))
                 payload = original.model_dump(mode="json")
-                materials = read_invocation_tool_materials(cur, self._settings, owner, manifest, asset, continuation=self)
+                materials = read_invocation_tool_materials(cur, self._settings, owner, manifest, asset,
+                    continuation=self, verified_tools=verified_tools)
+                if isinstance(materials, OriginalToolInputs):
+                    return materials
                 if owner.task_id in inputs:
                     if inputs[owner.task_id] != payload:
                         raise FrameworkApprovalRecoveryRequired("Original approval graph input is immutable")
@@ -125,7 +130,7 @@ class FrameworkApprovalContinuation:
                 return original, materials
 
         try:
-            saved, materials = await asyncio.to_thread(save)
+            saved, materials = await asyncio.to_thread(with_verified_tool_objects, self._settings, save)
             if on_applied_materials is not None:
                 on_applied_materials(materials)
         except Exception as exc:

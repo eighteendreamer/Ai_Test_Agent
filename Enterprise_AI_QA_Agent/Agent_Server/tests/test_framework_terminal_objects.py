@@ -107,20 +107,50 @@ async def test_paused_material_rechecks_original_object_bytes(paused_application
 async def test_pause_object_io_releases_locks_and_rechecks_the_same_artifact_row(
     paused_application_material, monkeypatch,
 ):
-    from src.infrastructure.postgres_runtime import postgres_connect
-    from src.runtime.postgres_runtime_owner import runtime_owner_table
-
     h = paused_application_material
     owner = h.pause_producer.runtime_owner
     stage = h.stages.get(h.initial_task_id, h.session_id)
     artifact, = await h.jobs.list_artifacts(tool_job_id=h.proposals["A"].job.id)
+    reads = change_artifact_row_after_hash(h, owner, artifact, monkeypatch)
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="changed during object verification"):
+        await freeze_original_pause_application(h)
+    assert reads == [artifact.path]
+    assert h.stages.get(h.initial_task_id, h.session_id) == stage
+
+
+def change_artifact_row_after_hash(h, owner, artifact, monkeypatch, *, observe_renewal=False):
+    from threading import Event
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, runtime_owner_table
+
     original = ArtifactStorageService.read_object_sha256_sync
     reads = []
+    reading, renewed = Event(), Event()
+    if observe_renewal:
+        renew = h.tasks.renew_framework_execution
+
+        async def observe(task, lease_seconds):
+            during_read = reading.is_set() and task.id == owner.task_id
+            result = await renew(task, lease_seconds)
+            if during_read and result:
+                renewed.set()
+            return result
+
+        monkeypatch.setattr(h.tasks, "renew_framework_execution", observe)
 
     def change_row_after_hash(storage, uri):
         digest = original(storage, uri)
-        assert uri == artifact.path
+        reads.append(uri)
+        if uri != artifact.path:
+            return digest
+        if observe_renewal:
+            reading.set()
+            assert renewed.wait(5), "The real owner heartbeat could not renew during object verification"
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            # Serialize with other heartbeats in the production Session -> owner order.
+            configure_runtime_owner_transaction(cur, h.settings)
+            cur.execute(f"SELECT id FROM {h.tasks._session_table} WHERE id=%s FOR UPDATE", (h.session_id,))
+            assert cur.fetchone()["id"] == h.session_id
             cur.execute(f"SELECT * FROM {runtime_owner_table(h.settings)} WHERE binding_id=%s FOR UPDATE NOWAIT",
                 (h.binding.binding_id,))
             assert cur.fetchone()["task_id"] == owner.task_id
@@ -129,14 +159,10 @@ async def test_pause_object_io_releases_locks_and_rechecks_the_same_artifact_row
             assert cur.fetchone()["id"] == artifact.id
             cur.execute(f"UPDATE {table} SET created_at=created_at+interval '1 second' WHERE id=%s", (artifact.id,))
             assert cur.rowcount == 1
-        reads.append(uri)
         return digest
 
     monkeypatch.setattr(ArtifactStorageService, "read_object_sha256_sync", change_row_after_hash)
-    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="changed during object verification"):
-        await freeze_original_pause_application(h)
-    assert reads == [artifact.path]
-    assert h.stages.get(h.initial_task_id, h.session_id) == stage
+    return reads
 
 
 @pytest.mark.parametrize("prepared_approval_runtime", [
@@ -252,6 +278,53 @@ async def test_public_resume_verifies_objects_before_each_new_grant(
         finally:
             monitor.cancel()
             await asyncio.gather(monitor, return_exceptions=True)
+
+
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"tool_key": "api-tester", "approved_object": True, "ordinary_before_approval": True,
+        "transcript_lifecycle": True},
+], indirect=True)
+@pytest.mark.parametrize("source", ["ordinary", "approved", "artifact_row", "intact"])
+async def test_approval_reentry_authenticates_objects_before_graph(prepared_approval_runtime, source, monkeypatch):
+    from tests.test_framework_approval_continuation import claim_decision, receipt
+
+    h = prepared_approval_runtime
+    monitor = asyncio.create_task(asyncio.Event().wait())
+    try:
+        first = await claim_decision(h, key="B")
+        await h.sessions.execute_claimed_approval(first, ownership_monitor=monitor)
+        await h.tasks.finish(first, status="completed", result_status="waiting_approval")
+        task = await claim_decision(h, key="A")
+        before = h.stages.get(h.initial_task_id, h.session_id)
+        effects, requests = deepcopy(h.effects), len(h.adapter_requests)
+        settled = receipt(h, "B")
+        assert settled.applied_at and len(effects) == 1
+        if source == "intact":
+            result = await h.sessions.execute_claimed_approval(task, ownership_monitor=monitor)
+            assert result.session.status.value == "completed"
+            assert [key for key, _ in h.effects] == ["B", "A"]
+            assert len(h.adapter_requests) == requests + 1
+            assert receipt(h, "A").applied_at and receipt(h, "B") == settled
+            return
+        if source == "artifact_row":
+            artifact, = await h.jobs.list_artifacts(tool_job_id=h.proposals["B"].job.id)
+            ordinary, = await h.jobs.list_artifacts(tool_job_id=h.ordinary_jobs[0])
+            reads = change_artifact_row_after_hash(h, task.runtime_owner, artifact, monkeypatch, observe_renewal=True)
+            error = "changed during object verification"
+        else:
+            await change_original_bytes(h, h.ordinary_jobs[0] if source == "ordinary" else h.proposals["B"].job.id)
+            error = "RustFS ToolArtifact bytes"
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match=error):
+            await h.sessions.execute_claimed_approval(task, ownership_monitor=monitor)
+        if source == "artifact_row":
+            assert sorted(reads) == sorted([ordinary.path, artifact.path])
+        assert h.stages.get(h.initial_task_id, h.session_id) == before
+        assert receipt(h, "B") == settled and receipt(h, "A").applied_at is None
+        assert (await h.jobs.get_job(h.proposals["A"].job.id)).status.value == "waiting_approval"
+        assert h.effects == effects and len(h.adapter_requests) == requests
+    finally:
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
 
 
 @pytest.mark.parametrize("message_asset_gap", ["attachments"], indirect=True)

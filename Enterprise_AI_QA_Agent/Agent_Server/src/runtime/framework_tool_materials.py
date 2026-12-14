@@ -156,10 +156,14 @@ def read_projected_job_outputs(cur, settings, jobs, *, include_artifact_digest=F
     return outputs
 
 
-def read_invocation_tool_materials(cur, settings, owner, manifest, asset, *, continuation):
-    """Read settled slots before graph I/O. Pending slots confer no decision authority."""
+def read_invocation_tool_materials(cur, settings, owner, manifest, asset, *, continuation, verified_tools):
+    """Return references for unlocked verification before releasing settled slots to the graph."""
     from src.schemas.runtime_binding import RuntimeCheckpointSource
 
+    pending = invocation_objects_to_verify(cur, settings, owner.binding,
+        asset.runtime_preparation.initial_state, verified_tools)
+    if pending is not None:
+        return pending
     # JSONB preserves the record, not the order used to render its download
     # descriptors. Only the original Turn selects the material format.
     if manifest["graph_input_asset"]["feature_flags"].get("tool_projection_version") not in {2, 3}:
@@ -254,21 +258,21 @@ def verify_turn_tool_objects(settings, binding):
     return inputs
 
 
-def pause_objects_to_verify(cur, settings, binding, state, verified_tools):
-    """Call after receipt checks and before the first write in a pause transaction."""
+def invocation_objects_to_verify(cur, settings, binding, state, verified_tools):
+    """Call after receipt checks and before the first write in a continuation transaction."""
     # Historical tool-free pauses need no ToolJob store. A jobless refusal
     # likewise has no object, and still needs its native and audit evidence.
     if not any(row.get("job_id") for row in state.get("tool_results", [])):
-        _require(verified_tools is None, "Paused tool references disappeared during object verification")
+        _require(verified_tools is None, "Tool references disappeared during object verification")
         return None
     current = read_turn_tool_inputs(cur, settings, binding)
     if verified_tools is not None:
-        _require(current == verified_tools, "Paused original tool materials changed during object verification")
+        _require(current == verified_tools, "Original tool materials changed during object verification")
         return None
     return current if current.external_artifacts else None
 
 
-def with_verified_pause_objects(settings, transaction, *args):
+def with_verified_tool_objects(settings, transaction, *args):
     """A receipt or tool-free grant needs one transaction. External I/O requires a second locked check."""
     result = transaction(*args, verified_tools=None)
     if not isinstance(result, OriginalToolInputs):
