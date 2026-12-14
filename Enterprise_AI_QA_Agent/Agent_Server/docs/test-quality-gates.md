@@ -2178,3 +2178,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1265 在 §1264 环境运行完整 test_framework_worker_retirement.py。upgrade 与 rollback 必须使用同一对固定源码归档，独立核对原绑定、两个常驻进程的 release_reference 及实际源码。证据的 direction、bound_release、standby_release 标识角色，原有 old_owned_processes 是交接前原绑定进程，resident-current 为待命制品，版本以归档为准。每方向验收审批前延后、实际完成、关闭新接入、迟到投递只读 ACK 与双进程并存。四存储入口仍按 HEAD 单独出具证明。
 
 §1266 清点 Runner 日志和计算备份引用时保持 SQLite 实际文件身份。按 §1266 运行 test_runner_inventory_reads_exact_journal_filename 的四个组合，刻意让同目录存在另一份合法日志，分别核对含 # 和字面 %20 路径的任务、分派、工件及目录摘要。不得写入源文件或把另一日志的事实标为指定来源。
+
+§1268 保留审计用真实 RunnerJournal 和服务端状态源生成未决条目。按 §1268 运行 test_retention_audit_requires_original_unfinished_runner_records。缺恢复文件报告 runner_recovery_files_unavailable，同名错误归档须验证失败，正确归档保持审计可读且不改源文件。严格恢复的负例都在接触目标前失败。

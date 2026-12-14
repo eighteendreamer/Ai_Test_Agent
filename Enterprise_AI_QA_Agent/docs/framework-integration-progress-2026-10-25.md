@@ -43057,3 +43057,14 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3、B/C、E、H06/H08/H09/H10 | §1196、§1217、§1266–1267 | browser/query controlled case、Memory、上下文六模块与原框架 | 32 项详单及 236 过、2 内存参数跳过 | 所用模型为本地受控服务。真实供应商、其他模式 E3、跨机及生产验收未核销 | 受测 a7037f689，记录见本节提交 |
+
+## 1268. v4 A3/F §10.1、§14.3、§17.2、H06/H11/H12 保留审计核对未决 Runner 的恢复文件（2026-12-14）
+
+§1267 已提交 `cff9c728a`。复用 §1266 的 Runner 原件读取、原 Runner SQLite 在线备份及框架清单校验。使用真实 RunnerJournal 创建 executing 条目，再用同名日志替换为不同任务。Agent_Server 下 `& $py -X utf8 -m pytest tests/test_framework_database_manifest.py::test_retention_audit_requires_original_unfinished_runner_journal -v -rs --tb=short --basetemp=C:/qa-1268-red --junitxml=.codex-logs/f1268-red.xml`。**2 败 1 过／9.57s**，JUnit SHA256 e9771062aca5d98390537db44fc65883e1e7f19e715506cc4468b870163a8f36。缺 Runner 归档时误报 complete，错误日志带有效文件校验值仍被接受。同期正确日志对照通过。根因是原清单只核对 Runner 工件与归档字节，审计将采集到未决引用当成已有恢复材料。
+
+- 档案验证从同一份已核验 ZIP 的成员，在私有临时目录用原清点器重读。按来源类型及文件名绑定，核对未决记录的 Runner、任务、分派、阶段和状态，重复或覆盖不全均拒绝。没有 Runner 归档的历史清单仍可审计，含未决引用时报告 runner_recovery_files_unavailable。严格恢复在接触目标前拒绝。未修改清单或归档格式。新增原因仅用于审计诊断，合法旧档案无需迁移。
+- 1268-target **3 过／8.78s**，增加服务端状态和严格恢复入口后，按 §1266 隔离环境运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_runner_backup.py tests/test_framework_backup_restore.py tests/test_framework_deployment_preflight.py tests/test_framework_database_backup_inventory.py tests/test_framework_postgres_inventory_backup.py tests/test_compatibility_runner_reconciliation.py -v -rs --tb=short --basetemp=C:/qa-1268-wide --junitxml=.codex-logs/f1268-wide.xml`。**237 过／289.07s，0 skip、0 deselect**，JUnit SHA256 18d1e019fde0c7ad77d73bf8e54c2f2e8b5cbd4546faca200dd26a3fcd068086。两类来源各验证缺档、同名错误任务、正确归档，原文件摘要不变。覆盖 PG、Redis、RustFS 备份消费者及 SQLite/WAL。保留一条 Starlette/AnyIO 旧别名警告，未升级依赖。五文件 compileall、限定 diff --check 通过，独立 lint／类型检查未运行。临时 PG 清理，DB10 空，DB12 原流摘要不变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/F、H06/H11/H12 | §1266–1268 | framework_runner_backup、framework_backup_manifest、framework_backup_retention_audit、framework_database_backup_inventory、framework_database_manifest 测试与质量门 | 2 红，扩大 237 过 | 校验的是引用和归档原件中的未决条目，外部效果裁决、跨机及生产排空待验 | 本节同提交，见 git log |

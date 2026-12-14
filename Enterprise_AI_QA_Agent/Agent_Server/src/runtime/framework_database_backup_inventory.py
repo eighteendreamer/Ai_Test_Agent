@@ -565,6 +565,10 @@ class FrameworkRunnerReconciliationReference(BaseModel):
     reason_code: str = Field(min_length=1)
 
 
+def runner_references_requiring_preservation(references):
+    return tuple(item for item in references if item.status in {"unknown", "drifted"})
+
+
 class FrameworkMemoryRetentionReference(BaseModel):
     """Redacted Memory derived-operation facts needed to retain unknown effects."""
 

@@ -7,7 +7,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest_with_digest
-from src.runtime.framework_database_backup_inventory import FrameworkModelCallRetentionReference
+from src.runtime.framework_database_backup_inventory import (
+    FrameworkModelCallRetentionReference, runner_references_requiring_preservation,
+)
 
 
 class FrameworkBackupRetentionAudit(BaseModel):
@@ -59,6 +61,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
         "resource_cleanup_query_activity_unavailable",
         "resource_allocation_activity_unavailable",
         "runner_reconciliation_unavailable",
+        "runner_recovery_files_unavailable",
         "memory_activity_unavailable",
         "model_call_activity_unavailable",
     ], ...] = ()
@@ -149,8 +152,8 @@ def summarize_backup_retention(manifest: FrameworkBackupManifest, digest: str) -
             if item.state == "unbound"}))
         runner_reconciliation_captured = inventory.runner_reconciliation_captured
         runner_count = len(inventory.runner_reconciliation_references)
-        preservation_runner_tasks = tuple(sorted({item.task_id for item in inventory.runner_reconciliation_references
-            if item.status in {"unknown", "drifted"}}))
+        preservation_runner_tasks = tuple(sorted({item.task_id for item in
+            runner_references_requiring_preservation(inventory.runner_reconciliation_references)}))
         memory_activity_captured = inventory.memory_activity_captured
         memory_count = len(inventory.memory_references)
         preservation_memory_operations = tuple(sorted({item.operation_id for item in inventory.memory_references
@@ -172,6 +175,8 @@ def summarize_backup_retention(manifest: FrameworkBackupManifest, digest: str) -
             issue_values.append("resource_allocation_activity_unavailable")
         if "runner_reconciliation_captured" in fields and not runner_reconciliation_captured:
             issue_values.append("runner_reconciliation_unavailable")
+        if preservation_runner_tasks and manifest.runner_archive is None:
+            issue_values.append("runner_recovery_files_unavailable")
         if (("memory_activity_captured" in fields
              or any(label in inventory.table_presence for label in (
                  "memory", "memory_embedding_operations", "memory_vector_replicas",

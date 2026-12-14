@@ -336,6 +336,8 @@ def verify_backup_manifest_with_digest(path: Path) -> tuple[FrameworkBackupManif
         runner_manifest = validate_runner_archive(
             local_file(manifest.runner_archive_file, "Runner archive"),
             manifest.runner_archive,
+            reconciliation_references=manifest.database_inventory.runner_reconciliation_references
+                if manifest.database_inventory is not None else (),
         )
         if manifest.database_inventory is not None:
             match_runner_archive_artifact_references(

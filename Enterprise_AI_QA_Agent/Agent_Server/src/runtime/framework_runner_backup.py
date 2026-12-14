@@ -8,6 +8,7 @@ SQLite journals use their committed database snapshot, including WAL pages.
 from __future__ import annotations
 
 import asyncio
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from contextlib import closing
 import hashlib
@@ -16,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import stat
 import tempfile
@@ -268,8 +270,46 @@ async def backup_runner_files(
             temporary.unlink(missing_ok=True)
 
 
-def validate_runner_archive(path: Path, reference: RunnerBackupReference) -> _RunnerBackupManifest:
-    """Validate archive bytes and every member without writing files."""
+def _match_runner_archive_reconciliation(archive, manifest, references):
+    from src.runtime.framework_database_backup_inventory import (
+        capture_runner_reconciliation_references, runner_references_requiring_preservation,
+    )
+
+    expected = defaultdict(list)
+    for item in runner_references_requiring_preservation(references):
+        expected[(item.source_kind, Path(item.source_path).name)].append(item)
+    if not expected:
+        return
+    members = defaultdict(list)
+    for item in manifest.files:
+        members[(item.source_kind, item.source_name)].append(item)
+
+    def facts(items):
+        return Counter(ref.model_dump_json(exclude={"source_path"}) for ref in items)
+
+    for identity, observations in expected.items():
+        files = members[identity]
+        if len(files) != 1 or len({item.source_path for item in observations}) != 1:
+            raise ValueError("Runner archive reconciliation differs from database inventory source files")
+        item = files[0]
+        # Read the verified member using the same parsers as the original inventory.
+        # Use a fixed filename in a private directory for the verified member.
+        with tempfile.TemporaryDirectory(prefix="qa-runner-reconciliation-") as directory:
+            snapshot = Path(directory) / "source"
+            with archive.open(item.member_name) as source, snapshot.open("xb") as target:
+                shutil.copyfileobj(source, target)
+            if item.source_kind == "runner_journal":
+                actual = capture_runner_reconciliation_references(journal_paths=(snapshot,))
+            else:
+                actual = capture_runner_reconciliation_references(state_paths=(snapshot,))
+        if facts(runner_references_requiring_preservation(actual)) != facts(observations):
+            raise ValueError("Runner archive reconciliation differs from database inventory task facts")
+
+
+def validate_runner_archive(
+    path: Path, reference: RunnerBackupReference, *, reconciliation_references=(),
+) -> _RunnerBackupManifest:
+    """Validate archive bytes, members and recorded unfinished Runner identities."""
 
     reference = RunnerBackupReference.model_validate(reference)
     with Path(path).open("rb") as stream:
@@ -280,7 +320,9 @@ def validate_runner_archive(path: Path, reference: RunnerBackupReference) -> _Ru
             raise ValueError("Runner archive differs from its backup reference")
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
-            return _validate_manifest(archive, reference)
+            manifest = _validate_manifest(archive, reference)
+            _match_runner_archive_reconciliation(archive, manifest, reconciliation_references)
+            return manifest
 
 
 def match_runner_archive_artifact_references(manifest: _RunnerBackupManifest, references) -> None:

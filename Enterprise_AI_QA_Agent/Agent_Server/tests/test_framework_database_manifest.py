@@ -465,6 +465,77 @@ async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(t
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("archive_kind", ["missing", "same_name_other_task", "original"])
+@pytest.mark.parametrize("source_kind", ["runner_journal", "server_state"])
+async def test_retention_audit_requires_original_unfinished_runner_records(tmp_path, monkeypatch, archive_kind, source_kind):
+    from src.application.compatibility.runner_journal import RunnerJournal
+    from src.runtime import framework_backup_restore as restore
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+    from src.runtime.framework_database_backup_inventory import capture_runner_reconciliation_references
+    from src.runtime.framework_runner_backup import backup_runner_files
+
+    _, base = await manifest_files(tmp_path)
+    name = "runner # 未决.sqlite3" if source_kind == "runner_journal" else "runner-state.json"
+    original = tmp_path / "original" / name
+    other = tmp_path / "replacement" / name
+    for path, task in ((original, "original-task"), (other, "different-task")):
+        row = {"task_id": task, "assigned_runner_id": "fixture-runner",
+            "metadata": {"assignment_id": "original-assignment"}}
+        if source_kind == "runner_journal":
+            journal = RunnerJournal(path, base_url="http://runner", runner_id="fixture-runner")
+            try:
+                journal.enqueue([row])
+                journal.update("original-assignment", "executing")
+            finally:
+                journal.close()
+        else:
+            path.parent.mkdir()
+            path.write_text(json.dumps({"schema_version": 1, "tasks": [{**row, "status": "recovery_required"}]}),
+                encoding="utf-8")
+    if source_kind == "runner_journal":
+        references = capture_runner_reconciliation_references(journal_paths=(original,))
+    else:
+        references = capture_runner_reconciliation_references(state_paths=(original,))
+    assert len(references) == 1 and references[0].task_id == "original-task" and references[0].status == "unknown"
+    facts = base.database_inventory.model_copy(update={
+        "runner_reconciliation_captured": True, "runner_reconciliation_references": references,
+    })
+    inventory = tmp_path / "runner-inventory.json"
+    digest = write_database_backup_inventory(inventory, facts)
+    payload = base.model_dump(mode="json")
+    payload.update(database_inventory=facts.model_dump(mode="json"),
+        database_inventory_file=inventory.name, database_inventory_sha256=digest)
+    if archive_kind != "missing":
+        source = original if archive_kind == "original" else other
+        archive_path = tmp_path / "runner-recovery.zip"
+        archive = await backup_runner_files(((source_kind, source),), archive_path)
+        payload.update(runner_archive=archive.model_dump(mode="json"), runner_archive_file=archive_path.name)
+    path = tmp_path / "runner-recovery-manifest.json"
+    write_backup_manifest(path, FrameworkBackupManifest.model_validate(payload))
+    before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in tmp_path.rglob("*") if p.is_file()}
+    if archive_kind == "same_name_other_task":
+        with pytest.raises(ValueError, match="Runner archive reconciliation differs"):
+            audit_backup_retention(path)
+    else:
+        report = audit_backup_retention(path)
+        assert report.preservation_runner_task_ids == ("original-task",)
+        if archive_kind == "missing":
+            assert report.status == "incomplete"
+            assert report.issues == ("runner_recovery_files_unavailable",)
+        else:
+            assert report.status == "complete" and report.issues == ()
+    if archive_kind != "original":
+        monkeypatch.setattr(restore, "validate_postgres_restore_target",
+            lambda *args, **kwargs: pytest.fail("retention gate must run before target access"))
+        reason = "runner_recovery_files_unavailable" if archive_kind == "missing" else "Runner archive reconciliation differs"
+        with pytest.raises(ValueError, match=reason):
+            await restore.restore_backup_manifest(object(), path, redis_client=object(), mysql_client_options="unused",
+                require_retention_complete=True)
+    assert {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.asyncio
 async def test_retention_audit_marks_legacy_inventory_without_task_activity_capture(tmp_path):
     from src.runtime.framework_backup_retention_audit import audit_backup_retention
 
