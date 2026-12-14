@@ -42912,3 +42912,17 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1、C、H07/H11 | §1249、§1254–1255 | RedisTaskQueue、v2 CLI、FrameworkWorkerCapabilities、指标说明、三测试文件、质量门 | 两次红测，1096 过 | 已发布旧代码仍可能竞争；首投、DB 才可判断的能力和生产公平性不在筛选保证内。双制品同场、四存储、跨机与生产存量待验 | 本节同提交，见 git log |
+
+## 1256. v4 F §14、§17.2、P0/H12 双制品常驻交接与四存储恢复（2026-12-14）
+
+§1255 提交 13a4c5c3f。沿 §1249 的离线独立安装环境和原 CLI，在 test_framework_worker_retirement.py 保留先后启动的原 11 进程断言，增加两个常驻进程。参考 RedisTaskWorker 的 redis_task_started、原延后和终态 ACK 事件，逐进程核原任务及次数。父进程仅投递和观察，不改空闲阈值、不主动领取或确认。
+
+- Agent_Server 下 `& $py -X utf8 -m pytest tests/test_framework_worker_retirement.py::test_late_terminal_ack_requires_one_compatible_event_for_original_task -v -rs --tb=short --junitxml=.codex-logs/f1256-red.xml`，原证据检查错误接受其它任务开始、重复开始、兼容进程无开始记录。3 败、5 过／12.53s，SHA256 8fdf15c7a68c31b1ac612cfc9f331a647493a608bb3bb442e471fd76a020d0f5。
+- 复用 §1249 设置，另设 FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=C:/qa-saver-conformance-20261208。执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_framework_saver_conformance.py -v -rs --tb=short --basetemp=C:/qa-1256-installed --junitxml=.codex-logs/f1256-installed.xml`。**52 过／2177.31s**，两组 pytest 均 0 skip、0 deselect，最终 JUnit SHA256 b419a183102c171b4823fd4aa17e211359e689de5a50a94e01b165dbdea3656c。Delta 7、严格原生终态 32、§53 原强杀 1、官方套件和缺 Delta 对照 2。固定 fde3068970679184b68d3d068a92c83c966a4888 的 17 文件核验，官方内部六项能力 66 过，未实现扩展 delete_for_runs、copy_thread、prune 各 1 未运行，未开放运行时删除权限。
+- 两组各两份安装 pip check 通过，根锁一致、每份 117 项，ZIP CRC、大小、SHA256 均复核。旧 c7c5f2743 为 3735688 字节 921c50197f8b0649e66ab1a14adf03549d789aaf922daa1c4d0f4928213c4ce3，新 13a4c5c3f 为 3736713 字节 e81fcd8bcca841497255c20ae2b5439c183cb68c6a24388bc29f6982d585a3c6。
+- 13 进程交接，原一次交接证据 6a748344d97e55df351173afa611829605b5e5679291e78e1f559b01963f85e5，resident-worker-handoff.json e494c6e01d8b95c91d3bedbd0546e8493a9cdde918d9a7999d7c474883fa6cda。新版轮询空闲 100ms，消息空闲 2102ms、原阈值 1000ms，投递次数 1。旧版自动接管只读 ACK 后双方仍在线、待确认 0、无死信。原流两条原件及 PG 全表不变，无新增执行与模型调用。仅在验收后停止自有测试进程。
+- 18 进程恢复，installed-application-inventory-result.json d3ab2fef5569569ca2fc3258d4c9600b170cc14719044b93a34d2efa1ef08c6e，manifest-restore-evidence.json 22479b94d3f90351eda512251a4f9eb2f5108bbf1574d552ecd232901bcb63cd。保留原审批、严格预检、原批准应用通过。PG、MySQL 源不变、目标无连接后释放，Redis 恢复 6 键，RustFS 恢复 4 对象。两场正式条目通过，各 6 次本地合成请求、4 条原生消息。子进程 stderr 无 traceback，保留 23 条中继断连。临时 PG 清理，DB10 空且无其它连接，DB12 原流摘要不变。compileall 与 diff --check 通过。未跑独立 lint／类型检查。未接触共享 PG，未拉镜像、外调供应商、开生产。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/H12、F §14 | §52–54、§1249、§1255–1256 | worker_retirement、installed_application_inventory、官方套件、质量门 | 3 红后 52 过，双制品本机旧终态自动交接 | 不代表反向竞争、任意格式自动分配、跨机和生产排空。D/E 供应商与逐模式仍待验 | 受测 13a4c5c3f，记录见本节 git log |

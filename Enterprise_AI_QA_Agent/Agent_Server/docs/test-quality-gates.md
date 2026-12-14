@@ -2158,3 +2158,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1254 开启 QA_RUN_LIVE_RUSTFS_TESTS=1，在已授权的测试服务运行 tests/test_framework_terminal_objects.py。测试只向新建随机桶写入本次 Session／Turn 对象，完成后确认清空自有对象并移除自有桶。普通消息、审批前后工具与已批准工具的终态重建，必须在 Job 和工件行一致后验证实际字节，在进入封存事务前再次核对，事务内比对同一批引用和数据库原件。对象等长变更不能签发后继。沿用待恢复任务已有摘要格式，校验不证明跨存储原子性。
 
 §1255 v4 F §14.1。运行 test_live_redis_task_delivery、test_agent_v2_worker_contract、test_redis_scoped_runtime 及 §1255 所列消费方。首投仍走原 dispatcher。待确认消息已达空闲阈值后，不兼容 v2 制品轮询不得改变原 PEL owner、交付次数或空闲窗口。分页越过不兼容前缀，真实 XCLAIM 仍须拒绝刚续租的消息。兼容读者只收到 Redis 实际交接的原件，坏消息仅由当前持有者隔离。正式用例终态 ACK 与结算须可在停新接入时读取，执行资格仍查 PG。默认非 v2 消费者继续使用 XAUTOCLAIM，不新增 Redis ACL 或流。
+
+§1256 v4 F §14.1–14.3、H12。在 §1249 的独立离线双制品环境运行 test_framework_worker_retirement.py、test_framework_installed_application_inventory.py。保留单次交接并增加常驻双进程。重复投递同一终态原件，首个不兼容进程继续轮询，超过两倍原空闲阈值仍须保持原消费者、一次投递。兼容进程启动后核对双方各一次原任务开始、一次延后、一次只读 ACK、两进程仍在线、原流和数据库不变。父进程不接管或 ACK。保留 resident-worker-handoff.json 与既有单次交接、备份恢复证据，不据本机试验宣告生产全局排空。

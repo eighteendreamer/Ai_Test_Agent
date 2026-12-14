@@ -39,25 +39,83 @@ def require_late_terminal_ack(current,compatible,task_id):
 
     assert "framework_release_artifact_unavailable" in current
     assert "agent_case_delivery_acknowledged" not in current and "redis_task_deferred" not in compatible
+    original_event(current,"redis_task_started")
+    original_event(compatible,"redis_task_started")
     original_event(current,"redis_task_deferred")
     assert original_event(compatible,"agent_case_delivery_acknowledged")["automatic_replay"] is False
 
 
-@pytest.mark.parametrize("fault",["duplicate","foreign","different_line","wrong_worker","foreign_defer"])
+@pytest.mark.parametrize("fault",["duplicate","foreign","different_line","wrong_worker","foreign_defer",
+    "foreign_start","repeated_poll","no_compatible_start"])
 def test_late_terminal_ack_requires_one_compatible_event_for_original_task(fault):
+    started='redis_task_started {"task_id":"original"}\n'
     deferred='redis_task_deferred {"task_id":"original"}'
-    current="framework_release_artifact_unavailable\n"+deferred
-    ack='agent_case_delivery_acknowledged {"task_id":"original","automatic_replay":false}'
+    current=started+"framework_release_artifact_unavailable\n"+deferred
+    ack=started+'agent_case_delivery_acknowledged {"task_id":"original","automatic_replay":false}'
     require_late_terminal_ack(current,ack,"original")
     current,compatible={
-        "duplicate":(current,ack+"\n"+ack),
-        "foreign":(current,ack.replace("original","another")),
+        "duplicate":(current,ack+"\n"+ack.removeprefix(started)),
+        "foreign":(current,started+ack.removeprefix(started).replace("original","another")),
         "different_line":(current,ack.replace("false","true")+'\nother {"automatic_replay":false}'),
-        "wrong_worker":(current+"\n"+ack,ack),
-        "foreign_defer":(current.replace("original","another"),ack),
+        "wrong_worker":(current+"\n"+ack.removeprefix(started),ack),
+        "foreign_defer":(current.replace(deferred,deferred.replace("original","another")),ack),
+        "foreign_start":(current.replace("original","another",1),ack),
+        "repeated_poll":(started+current,ack),
+        "no_compatible_start":(current,ack.removeprefix(started)),
     }[fault]
     with pytest.raises(AssertionError):
         require_late_terminal_ack(current,compatible,"original")
+
+
+async def observe_resident_handoff(tmp_path,settings,queue,standby,processes,reference_path,delivery,before):
+    """Keep both installed CLIs polling. The parent never claims or ACKs."""
+    loop=asyncio.get_running_loop()
+    idle_ms=settings.orchestration.redis_task_reclaim_idle_ms
+    message_id=await queue.enqueue(delivery)
+    current_label,old_label="resident-current","resident-compatible"
+
+    def start(pool,label,reference):
+        return pool.start(label,"-m","src.cli.run_agent_v2_worker","--worker-id",label,
+            "--release-store",str(tmp_path/"releases"),"--release-reference",str(reference))
+
+    async with Redis.from_url(settings.database.redis_url,decode_responses=True) as observer:
+        entries=await observer.xrange(queue.stream)
+        assert len(entries)==2 and entries[-1][0]==message_id
+        assert all(json.loads(fields["payload"])==delivery for _,fields in entries)
+        current=start(standby,current_label,reference_path)
+        until=loop.time()+180
+        while True:
+            assert current.poll() is None and loop.time()<until
+            rows=await queue.pending()
+            if rows:
+                pending,=rows
+                assert pending["consumer"]==current_label and pending["message_id"]==message_id
+                assert pending["times_delivered"]==1
+                if pending["time_since_delivered"]>=2*idle_ms:
+                    consumers=await observer.xinfo_consumers(queue.stream,queue.group)
+                    active,=[row for row in consumers if row["name"]==current_label]
+                    if active["idle"]<idle_ms and active["pending"]==1:
+                        break
+            await asyncio.sleep(.1)
+        assert database_originals(settings)==before
+        old=start(processes,old_label,settings.deep_agents.release_reference)
+        until=loop.time()+180
+        while await queue.pending():
+            assert current.poll() is None and old.poll() is None and loop.time()<until
+            await asyncio.sleep(.1)
+        assert current.poll() is None and old.poll() is None
+        assert await observer.xrange(queue.stream)==entries
+        assert await observer.xlen(queue.stream+":dead_letter")==0
+        logs=[]
+        for label in (current_label,old_label):
+            log=(tmp_path/(label+".stderr")).read_text(encoding="utf-8")
+            assert "framework_release_preflight_verified" in log and "Traceback" not in log
+            logs.append(log)
+        require_late_terminal_ack(*logs,delivery["task_id"])
+        assert database_originals(settings)==before
+        return {"message_id":message_id,"task_id":delivery["task_id"],"pending_before":pending,
+            "polling_consumer":active,"reclaim_idle_ms":idle_ms,"pending_after_ack":0,
+            "both_alive_after_ack":True,"original_entries_retained":True,"original_pg_rows_unchanged":True}
 
 
 @pytest.mark.asyncio
@@ -270,6 +328,8 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             assert await redis.xrange(stream)==entries and await redis.xlen(stream+":dead_letter")==0
             stderr=(tmp_path/"retired-late-compatible.stderr").read_text(encoding="utf-8")
             require_late_terminal_ack(current_stderr,stderr,approval_task.task_id)
+            overlap=await observe_resident_handoff(tmp_path,settings,queue,standby,processes,
+                reference_path,delivery,before)
         finally:
             await standby.close()
             await processes.close()
@@ -277,6 +337,20 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             await redis.delete(stream,stream+":dead_letter")
             await redis.aclose()
         assert all(child.poll() is not None for child,*_ in (*processes.children,*standby.children))
+        assert database_originals(settings)==before
+        for label,number in (("resident-current",1),("resident-compatible",0)):
+            # Resident CLI processes have no --once exit. Only stop our two
+            # test processes after observing the ACK and both live consumers.
+            proof=json.loads((tmp_path/(label+".release.json")).read_bytes())
+            assert proof["phase"]=="imports_checked" and proof["release_reference"]==references[number]
+            assert proof["source_root"]==str(current_source if number else processes.source)
+            assert proof["prefix"]==str(prefixes[number]) and proof["src_module_count"]>100
+            assert proof["dependency_count"]==len(material["observations"][number]["dependencies"])
+            assert not any(proof[key] for key in ("new_turns_enabled","case_policy_configured","message_policy_configured"))
+            log=(tmp_path/(label+".stderr")).read_text(encoding="utf-8")
+            assert references[number]["source_revision"] in log and references[number]["archive_sha256"] in log
+            overlap[label]=proof
+        (tmp_path/"resident-worker-handoff.json").write_text(json.dumps(overlap,indent=2),encoding="utf-8")
         late_proofs={}
         for label,number in (("retired-late-current",1),("retired-late-compatible",0)):
             proof=json.loads((tmp_path/(label+".release.json")).read_bytes())
