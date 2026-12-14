@@ -43078,3 +43078,15 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3、H06/H07 | §946、§948、§1267–1269 | live_vector_rebuild_task_pipeline、live_test_case_embedding_pipeline | 9 过，真实 PG19 和 RediSearch | 外部 embedding 实测仍待环境，保留实际供应商质量门 | 受测 b9b7aed30，记录见本节提交 |
+
+## 1270. v4 E §12.1–12.2、§13.3、H04/H05/H06 固定 API 和冒烟的本机端到端复验（2026-12-14）
+
+§1269 提交 `b04444c3f`。复用已知的 compatibility API、受控冒烟图、实际 Main API 和独立 CLI Worker。在 Agent_Server 按 §1267 的 PG/Redis/RustFS 隔离方式，设置 RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_HTTP_ORIGIN_PRODUCTION 为 1。运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_compatibility_api_controlled_case.py tests/test_smoke_controlled_case.py tests/test_smoke_controlled_worker_cli.py tests/test_api_http_origin_production.py -v -rs --tb=short --basetemp=C:/qa-1270-e --junitxml=.codex-logs/f1270-e.xml`。**34 过／2605.39s，0 skip、0 deselect**。JUnit SHA256 aa549d049a68a5a2cff68881e264738bf6bc3bf64a8fbc24a60b74732f4f40ac。私有 f1270-evidence.json 包含 35 份结果的 SHA256，清单摘要 f9630616cec3fc6d4237e727971db9fa0e7501a0e927ce593af2582eddf09172。
+
+- 12 个正式兼容性 API 场。HTTP 200 的 4 场单项断言通过，正式状态保持 blocked。HTTP 503 的 8 场正式失败，其中四场还预填通过断言，原服务端证据仍决定结果。16 个冒烟图场覆盖批准目标 200、500、拒批和目标定义漂移。四个正常场正式通过，其余十二场保留 blocked。四种模型协议均为本机 HTTP 夹具。
+- 5 个独立冒烟 Worker 场覆盖批准、拒批、目标 500、结算前强杀和失败后新回归。原回归失败条目 blocked，新 Run 与新绑定实际 passed，原业务和原生数据保留。另 1 个独立 API 重启后验证已固定目标与历史原件。临时 PG 已清理，DB12 唯一原流摘要不变。保留 25 条中继上行断连和 2 条 WinError 10054，以及 1 条 Starlette/AnyIO 弃用警告。
+- 测试进程退出后 DB10 仍有 12 个键且无活动连接。5 组命名空间能和独立冒烟日志中的测试库后缀对应，余下 1 个 quota 键尚未独立归属。原 isolated_runtime 的清理只删除任务流及死信，未覆盖自己配置的租约命名空间和清理流。记录为测试清理缺陷，§1271 复现并修复，暂不将本组标记为完整资源清理验收。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E、H04/H05/H06 | §657、§1043、§1267、§1270 | API/冒烟受控链、独立 Main/CLI 和测试资源 | 34 过，DB10 清理验收未通过 | §1271，真实供应商、其他模式 E3 及跨机／生产发布另验 | 受测 b04444c3f，记录见本节提交 |
