@@ -1,4 +1,4 @@
-"""Finish the original bound workload before stopping its owned old processes."""
+"""Finish the original bound workload across an upgrade or rollback."""
 import asyncio
 from contextlib import AsyncExitStack,asynccontextmanager
 from datetime import datetime
@@ -18,7 +18,7 @@ from src.schemas.runtime_binding import RuntimeBinding
 from tests.framework_manifest_trial import remove_trial_redis_state,trial_redis_state
 from tests.test_execution_worker_cli import child_environment,isolated_runtime,wait_api
 from tests.test_framework_installed_approval import (
-    ReleaseProcesses,database_originals,
+    ReleaseProcesses,build_installed_release_pair,database_originals,
     test_new_independent_release_defers_old_approval_and_bound_release_finishes as run_original_handoff,
 )
 from tests.test_rustfs_installed_sdk import scoped_installed_releases
@@ -119,7 +119,9 @@ async def observe_resident_handoff(tmp_path,settings,queue,standby,processes,ref
 
 
 @pytest.mark.asyncio
-async def test_bound_old_workload_finishes_before_owned_process_retirement_and_current_standby(tmp_path,scoped_installed_releases):
+@pytest.mark.parametrize("direction",["upgrade","rollback"])
+async def test_bound_old_workload_finishes_before_owned_process_retirement_and_current_standby(
+        tmp_path,scoped_installed_releases,direction):
     ports={}
     checkpoints={}
     async with AsyncExitStack() as stack:
@@ -151,10 +153,17 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             checkpoints["pending"]=facts.model_dump(mode="json")
             (tmp_path/"retirement-pending-inventory.json").write_text(facts.model_dump_json(indent=2),encoding="utf-8")
 
-        # Reuse every original mismatch/no-mutation/native/Runner/replay and
-        # seven-process source assertion before adding the standby phase.
+        # Both directions must run the same two immutable runtime revisions,
+        # even if HEAD has advanced with documentation or tests only.
+        _,material,pythons,prefixes=scoped_installed_releases
+        store,archives,sources=await build_installed_release_pair(tmp_path,scoped_installed_releases,
+            revision=material["references"][1]["source_revision"])
+        assert archives==material["references"]
+        if direction=="rollback":
+            archives,sources=archives[::-1],sources[::-1]
         await run_original_handoff(tmp_path,scoped_installed_releases,runtime_factory=runtime,
-            before_worker_probe=pending_probe,submission_deadline_seconds=900)
+            before_worker_probe=pending_probe,submission_deadline_seconds=900,
+            release_pair=(store,archives,sources))
         settings,processes=ports["settings"],ports["processes"]
         assert checkpoints and all(child.poll() is not None for child,*_ in processes.children)
         detail=json.loads((tmp_path/"sdk-main-result.json").read_bytes())
@@ -200,7 +209,7 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
         api,=[child for child,out,_ in processes.children if out.name.endswith("sdk-main-api.stdout")]
         port=api.args[api.args.index("--port")+1]
         references=original["references"]
-        current_source=tmp_path/"newer-source"
+        current_source=sources[1]
         current=settings.model_copy(deep=True)
         current.deep_agents.new_turns_enabled=False
         current.deep_agents.message_submission_policy=None
@@ -208,7 +217,6 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
         reference_path=tmp_path/"standby-reference.json"
         reference_path.write_text(json.dumps(references[1]),encoding="utf-8")
         current.deep_agents.release_reference=reference_path
-        _,material,pythons,prefixes=scoped_installed_releases
         standby=ReleaseProcesses(tmp_path,current,python=pythons[1],source=current_source,
             store=tmp_path/"releases",reference=references[1])
         before=database_originals(settings)
@@ -264,17 +272,18 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             assert references[1]["source_revision"] in stderr and references[1]["archive_sha256"] in stderr
             proofs[label]=proof
         (tmp_path/"owned-worker-retirement-result.json").write_text(json.dumps({
+            "direction":direction,"bound_release":references[0],"standby_release":references[1],
             "references":references,"old_owned_processes":[{"pid":child.pid,"returncode":child.poll()}
                 for child,*_ in processes.children],
             "pending_approval_before_original_completion":True,"model_attempts_completed":5,
             "historical_wait_markers_retained":True,"current_standby":proofs,
             "all_original_pg_rows_preserved_after_standby":True,"standby_initial_pending_deliveries":0,
             "original_helper_owned_stream_cleanup_verified":True,
-            "production_routing_changed":False,"scope":"owned local old workload and processes only",
+            "production_routing_changed":False,"scope":"owned local bound workload and processes only",
             "production_wide_retirement_proven":False},indent=2),encoding="utf-8")
 
-        # A zero-work standby does not prove that a delayed old outbox delivery
-        # can be consumed by this newer artifact. Publish the exact original,
+        # A zero-work standby does not prove that a delayed outbox delivery
+        # can be consumed by this standby artifact. Publish the exact original,
         # then retain the compatible artifact for its read-only terminal ACK.
         approval_task,=[value for value in facts.task_references if value.operation=="case_approval"]
         with postgres_connect(settings) as connection,connection.cursor() as cursor:
@@ -350,6 +359,7 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             log=(tmp_path/(label+".stderr")).read_text(encoding="utf-8")
             assert references[number]["source_revision"] in log and references[number]["archive_sha256"] in log
             overlap[label]=proof
+        overlap["direction"]=direction
         (tmp_path/"resident-worker-handoff.json").write_text(json.dumps(overlap,indent=2),encoding="utf-8")
         late_proofs={}
         for label,number in (("retired-late-current",1),("retired-late-compatible",0)):
@@ -369,6 +379,7 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             removed=await remove_trial_redis_state(redis,settings,facts.session_ids)
             assert removed==5
         (tmp_path/"owned-worker-late-delivery-result.json").write_text(json.dumps({
+            "direction":direction,"bound_release":references[0],"standby_release":references[1],
             "references":references,"delivery_message_id":message_id,"task_id":approval_task.task_id,
             "original_task_defer_count":1,"compatible_terminal_ack_count":1,"redis_trial_keys_removed":removed,
             "current_artifact_deferred":True,"compatible_artifact_terminal_acknowledged":True,
@@ -376,3 +387,11 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             "no_new_execution_attempt_or_model_call":True,"pending_after_ack":0,"processes":late_proofs,
             "automatic_compatibility_routing_proven":False,"production_wide_retirement_proven":False},
             indent=2),encoding="utf-8")
+        # Compare the actual binding and live processes to the original offline
+        # archives, independently of how the handoff assigned their roles.
+        previous,candidate=material["references"]
+        bound,standby_ref=(previous,candidate) if direction=="upgrade" else (candidate,previous)
+        assert detail["binding"]["release_reference"]==bound
+        assert overlap["resident-compatible"]["release_reference"]==bound
+        assert overlap["resident-current"]["release_reference"]==standby_ref
+        assert references==[bound,standby_ref]

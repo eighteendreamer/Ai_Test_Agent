@@ -43018,3 +43018,20 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14、P0/H12 | §1256、§1262–1264 | worker_retirement、installed_application_inventory、原强杀、Delta、严格终态、Saver | 两版独立安装，52 过 | 反向交接、跨机、旧队列和未决效果排空尚须独立证明。D/E 真实质量和逐模式门保留 | 受测 4447eb1a0、400614886，记录见本节提交 |
+
+## 1265. v4 F §14.1–14.3、§17.2、H07/H11/H12 同一对制品的升级和回滚双向交接（2026-12-14）
+
+§1264 已提交 `3c7407c25`。§1096–1097 针对同一制品停止新接入，§1256 和 §1264 演练旧绑定与新版待命，不能证明新版绑定遇到回滚后的旧 Worker。复用 test_framework_installed_approval 的原审批执行和 test_framework_worker_retirement 的常驻消费者。红测先把实际绑定及两份常驻进程证明对照独立离线安装的制品。沿 §1264 同环境，选 `'tests/test_framework_worker_retirement.py::test_bound_old_workload_finishes_before_owned_process_retirement_and_current_standby[rollback]'`，1265-red **1 败／916.37s**，实际绑定 4447eb1a0，预期 400614886，JUnit SHA256 9014302e0fccbb8facd600cae49fbc872cf84cf9b62b8297e015fd15bee5de4e。原测试固定第一个归档作原绑定，另一个按 HEAD 重新构建。现交接入口明确选择原两份运行时代码，重建后须逐项等于离线清单，绑定与待命的引用、源码目录一同交换。保留其他调用者原 HEAD 选择及全部原流程断言。生产代码无改动。
+
+在 Agent_Server 执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_framework_saver_conformance.py -v -rs --tb=short --basetemp=C:/qa-1265-wide --junitxml=.codex-logs/f1265-wide.xml`。**53 过／2402.61s，0 skip、0 deselect**，JUnit SHA256 43b763f32ef06a6d814a42d47ade0ccf5cc4340d673b06ce7aca0a5c20b760f5。两组 4 份离线安装 pip check、117 项、锁哈希与归档 CRC/SHA256 复核。双向使用 §1264 完全相同的 4447eb1a0 和 400614886 归档。下表引用实际绑定和进程，resident-current 表示待命一方，resident-compatible 表示原绑定一方。
+
+| 场景 | 原绑定 → 待命 | 轮询空闲／消息空闲／阈值 ms | resident-worker-handoff.json SHA256 |
+| --- | --- | --- | --- |
+| upgrade | 4447eb1a0 → 400614886 | 107／2088／1000 | be8a39962a43ed12d83f1a3d8d23cfb2a2ad45b1ad9c8095306c0ad7110b08c8 |
+| rollback | 400614886 → 4447eb1a0 | 108／2069／1000 | c3828042c0e1b8074a67483b29e9d41547340852c1b8d1f0c3128c51fbcbe575 |
+
+两方向各 13 份真实独立进程证明、6 份相同的收尾后 PG 快照，原投递次数 1，已确认后双方仍在线，PEL 和死信均 0。每场正式条目 passed，6 次本地受控请求、4 条原生消息。四存储回归沿原入口使用 3c7407c25 的 HEAD 归档，另计 18 进程，保留 complete，目标 PG 原表一致、Redis 6 键、RustFS 4 对象，两数据库目标无连接后已移除，manifest-restore-evidence.json SHA256 99a70e6527c46a9495f9ecf0b3b22816ef4e572d3e383b1e2f04e19f77c97187。§53 强杀、严格终态与 Delta、官方 Saver 结果同 §1264 范围，三个非实现扩展仍各一项未运行。保留红测 9、扩大 34 条中继断连。临时 PG 已清理，DB10 空无其它连接、DB12 原流摘要未变。两测试文件 compileall、限定 diff --check、调用处检查通过，独立 lint／类型检查工具未安装。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、§17.2、H07/H11/H12 | §1256、§1264–1265 | framework_installed_approval、framework_worker_retirement、质量门 | 方向错误 1 红后双向及扩大 53 过 | 本机两版既有任务及只读确认。跨机、生产灰度和未结存量、外部供应商及逐模式 E3 未验 | 本节同提交，见 git log |

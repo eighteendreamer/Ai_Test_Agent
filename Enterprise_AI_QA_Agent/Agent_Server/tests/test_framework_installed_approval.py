@@ -116,13 +116,14 @@ def database_originals(settings):
         return result
 
 
-async def build_installed_release_pair(tmp_path, installed_releases):
+async def build_installed_release_pair(tmp_path, installed_releases, *, revision=None):
     evidence, material, pythons, prefixes = installed_releases
     # §522 found a real formatter omission in both immutable historical
     # releases. Build this committed fix in the independently installed
     # producer, then let the other unchanged dependency environment consume it.
-    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
-        capture_output=True, check=True, text=True).stdout.strip()
+    if revision is None:
+        revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
+            capture_output=True, check=True, text=True).stdout.strip()
     store, newer_source = tmp_path / "releases", tmp_path / "newer-source"
     store.mkdir()
     old = material["references"][0]
@@ -154,9 +155,11 @@ print(json.dumps({'reference': reference.model_dump(mode='json'),
 @pytest.mark.asyncio
 async def test_new_independent_release_defers_old_approval_and_bound_release_finishes(
         tmp_path,installed_releases,*,runtime_factory=isolated_runtime,before_worker_probe=None,
-        submission_deadline_seconds=300):
+        submission_deadline_seconds=300,release_pair=None):
     evidence, material, pythons, prefixes = installed_releases
-    store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
+    if release_pair is None:
+        release_pair = await build_installed_release_pair(tmp_path, installed_releases)
+    store, references, sources = release_pair
     observations = []
     selected = []
 
@@ -209,6 +212,7 @@ async def test_new_independent_release_defers_old_approval_and_bound_release_fin
         stderr = (tmp_path / "sdk-v2-incompatible.stderr").read_text(encoding="utf-8")
         assert "framework_release_artifact_unavailable" in stderr and "redis_task_deferred" in stderr
         observations.append({"step": "old_approval_deferred", "unchanged_table_count": len(before),
+            "bound_revision": references[0]["source_revision"], "deferred_by_revision": references[1]["source_revision"],
             "provider_requests": requests, "pending": 1,
             "reason": "framework_release_artifact_unavailable"})
         if before_worker_probe is not None:
