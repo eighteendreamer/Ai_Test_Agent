@@ -146,7 +146,9 @@ async def test_pause_object_io_releases_locks_and_rechecks_the_same_artifact_row
 @pytest.mark.parametrize("paused_application_material", [
     {"approved_object": True, "final_tool": True},
 ], indirect=True)
-@pytest.mark.parametrize("boundary", ["admission", "missing_slots", "concurrent", "begin", "graph_input", "intact"])
+@pytest.mark.parametrize("boundary", [
+    "admission", "missing_slots", "later_copy", "concurrent", "begin", "graph_input", "intact",
+])
 async def test_public_resume_verifies_objects_before_each_new_grant(
     paused_application_material, boundary, monkeypatch,
 ):
@@ -165,9 +167,14 @@ async def test_public_resume_verifies_objects_before_each_new_grant(
     assert snapshot.graph_state["pending_turn"]["native_pause"]["boundary"] == "before_model"
     path, payload = f"/sessions/{h.session_id}/resume", {"client_request_id": "bound-object-resume"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-        if boundary in {"admission", "missing_slots"}:
+        if boundary in {"admission", "missing_slots", "later_copy"}:
             if boundary == "admission":
                 await change_original_bytes(h, h.ordinary_jobs[0])
+            elif boundary == "later_copy":
+                await h.store.save_snapshot(h.session_id, snapshot.model_copy(update={
+                    "id": str(uuid4()), "version": snapshot.version + 1}))
+                latest = await h.store.get_latest_snapshot(h.session_id)
+                assert latest.id != snapshot.id and latest.graph_state == snapshot.graph_state
             else:
                 from src.infrastructure.postgres_runtime import postgres_connect
 

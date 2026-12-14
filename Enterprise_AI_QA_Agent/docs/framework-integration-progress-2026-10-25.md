@@ -42950,3 +42950,13 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C、H05/H07/H10/H11 | §1257–1258 | postgres_agent_task_store、framework_message_stages、framework_tool_materials、terminal_objects、质量门 | 4 个红样本，最终 265 过 | 后插快照身份、审批继续、正式用例和跨存储并发边界仍需核验。未重新构建 F 制品 | 本节同提交，见 git log |
+
+## 1259. v4 A2-2、C §9–11、H07/H11 继续请求只能引用原暂停提交的快照（2026-12-14）
+
+§1258 已提交 `369fef190`。原提交读者按 proof.snapshot_id 查证原行，派发却按版本取最新行。通过原 save_snapshot 保存另一 ID、版本加一、graph_state 完全相同的副本，再请求 /resume。1259-red **1 败／26.13s**，预期 409 实得 202，JUnit SHA256 0314dd4140f69481ae1564bd4a7a181c52221b07569f878e28889952630c1406。现将原凭证的 snapshot_id 与命令 reference_id 绑定，沿用已存在的最新行检查、原冲突响应和已有回执路径，不修改存量快照。
+
+沿 §1258 环境，在 Agent_Server 执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_terminal_objects.py::test_public_resume_verifies_objects_before_each_new_grant tests/test_framework_graph_input_asset.py::test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_task tests/test_framework_pause_requests.py tests/test_framework_approval_pause_lifecycle.py::test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph tests/test_framework_approval_pause_lifecycle.py::test_public_pause_keeps_sibling_approval_pending_after_inflight_tool tests/test_agent_task_dispatch.py::test_resume_receipt_miss_does_not_lose_a_concurrently_completed_request tests/test_agent_task_dispatch.py::test_http_resume_is_atomic_idempotent_and_runs_only_in_worker -v -rs --tb=short --basetemp=C:/qa-1259-green --junitxml=.codex-logs/f1259-green.xml`，**39 过／593.56s，0 skip、0 deselect**，JUnit SHA256 fd94b87f9eed4f79d1770345ba03279f0e39fd6d8dce47832fd04f2a31857761。覆盖正常与后插副本、同键并发、原生审批暂停强杀与直接准入。官方框架、隔离 PG19、Redis、真实 RustFS、部分独立 Worker，模型与业务工具为测试实现。保留 18 条中继断连，独占资源已清理，DB10 空、DB12 原流摘要不变。两文件 compileall、限定 diff --check 通过，独立 lint 和类型检查未安装。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2、C、H07/H11 | §1258–1259 | postgres_agent_task_store、terminal_objects、质量门 | 1 红后 39 过 | 限有提交证明的暂停。审批继续、正式用例另验，未重跑全仓或 F 制品 | 本节同提交，见 git log |

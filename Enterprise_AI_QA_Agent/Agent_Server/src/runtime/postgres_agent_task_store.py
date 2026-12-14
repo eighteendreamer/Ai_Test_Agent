@@ -1148,7 +1148,9 @@ class PostgresAgentTaskStore:
                     from src.runtime.framework_application_projection import require_paused_application_commit
 
                     # Authenticate the published snapshot before using its tool slots to select objects.
-                    require_paused_application_commit(cur, self._settings, session, binding, stage)
+                    proof = require_paused_application_commit(cur, self._settings, session, binding, stage)
+                    if proof.snapshot_id != command.reference_id:
+                        raise AgentSubmissionConflict("Framework resume requires the committed pause snapshot")
             except (KeyError, TypeError, ValueError, ValidationError, FrameworkMessageStageRecoveryRequired) as exc:
                 raise AgentSubmissionConflict("Framework pause snapshot or frozen input requires reconciliation") from exc
             pause_wire = pause.model_dump(mode="json")
