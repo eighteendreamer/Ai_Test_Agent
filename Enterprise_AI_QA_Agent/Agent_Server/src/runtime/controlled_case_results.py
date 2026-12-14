@@ -14,6 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 from src.application.testing.verification_service import VerificationService
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.controlled_case_result_reader import ControlledCaseResultReader, _require
+from src.runtime.framework_tool_materials import OriginalToolInputs, with_verified_tool_objects
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
 from src.runtime.framework_application_projection import _model_hash, _tool_hash
 from src.schemas.controlled_case_admission import (
@@ -79,6 +80,9 @@ class ControlledCaseResults:
         return asset
 
     def _material(self, owner, native, supplied):
+        return with_verified_tool_objects(self._tasks._settings, self._material_transaction, owner, native, supplied)
+
+    def _material_transaction(self, owner, native, supplied, *, verified_tools):
         _require(owner is not None and owner.controlled_case_lease is not None,
             "Controlled result asset requires its original live dual owner")
         tasks, binding = self._tasks, owner.binding
@@ -91,9 +95,10 @@ class ControlledCaseResults:
                 "Controlled result asset has no original retention/Verification preparation")
             # This transaction already holds the source and full approval
             # history locks. Reuse those originals, keeping the fresh fence.
-            result = self._reader._read_resolved_originals_in_transaction(
-                cur, owner, original, native, locked, task, resolved)
-            assert_runtime_owner(cur, settings, owner)
+            result = self._reader.read_live_originals_in_transaction(
+                cur, owner, original, native, locked, task, resolved, verified_tools=verified_tools)
+            if isinstance(result, OriginalToolInputs):
+                return result
             material = FrameworkRuntimeResult.from_result(result).model_dump(mode="json")
             _require(supplied is None or supplied == material,
                 "Controlled result asset differs from its deterministic original projection")

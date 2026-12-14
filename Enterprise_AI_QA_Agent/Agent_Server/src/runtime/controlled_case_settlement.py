@@ -392,7 +392,7 @@ class ControlledCaseSettlements:
 
             proof = checkpoint.runtime_result_asset.runtime_result.state["model_response_summary"]["native_terminal"]
             native = read_native_terminal_original(cur, self._tasks._settings, owner, proof, original.graph_input)
-        result = reader._read_resolved_originals_in_transaction(
+        result, _ = reader._read_resolved_originals_in_transaction(
             cur, owner, original, native, case, task, resolved)
         require_retained_case_asset(cur, self._tasks._settings, owner, original, checkpoint,
             FrameworkRuntimeResult.from_result(result).model_dump(mode="json"))

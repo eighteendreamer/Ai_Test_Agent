@@ -230,6 +230,12 @@ class OriginalToolInputs:
         # The next transaction rechecks this exact input including references.
         _verify_external_artifacts(settings, self.external_artifacts)
 
+    def pending_verification(self, verified_tools):
+        if verified_tools is not None:
+            _require(self == verified_tools, "Original tool materials changed during object verification")
+            return None
+        return self if self.external_artifacts else None
+
 
 def read_original_tool_inputs(cur, settings, jobs, applied=()):
     outputs, artifacts, references = _read_job_materials(cur, settings, jobs,
@@ -265,11 +271,7 @@ def invocation_objects_to_verify(cur, settings, binding, state, verified_tools):
     if not any(row.get("job_id") for row in state.get("tool_results", [])):
         _require(verified_tools is None, "Tool references disappeared during object verification")
         return None
-    current = read_turn_tool_inputs(cur, settings, binding)
-    if verified_tools is not None:
-        _require(current == verified_tools, "Original tool materials changed during object verification")
-        return None
-    return current if current.external_artifacts else None
+    return read_turn_tool_inputs(cur, settings, binding).pending_verification(verified_tools)
 
 
 def with_verified_tool_objects(settings, transaction, *args):

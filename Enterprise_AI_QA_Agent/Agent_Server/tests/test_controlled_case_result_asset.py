@@ -2,9 +2,11 @@
 from copy import deepcopy
 import asyncio
 import json
+import os
 from threading import Event
 
 import pytest
+import pytest_asyncio
 
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.framework_runtime_results import FrameworkRuntimeResults
@@ -23,6 +25,135 @@ from tests.test_controlled_case_execution_lease import delivery
 from tests.test_controlled_case_graph import business_bridge
 from tests.test_controlled_case_runtime import prepare, assembly, implementation, full_input
 from tests.test_framework_chat_models import _provider, _config, _tool_reply
+
+
+@pytest_asyncio.fixture
+async def formal_object_execution(formal_case, tmp_path, monkeypatch):
+    from tests.test_framework_terminal_objects import terminal_bucket
+
+    s = formal_case
+    with _provider("openai_chat_completions", first_reply=_tool_reply("openai_chat_completions")) as (url, requests):
+        async def prepare_input(models):
+            return await prepare(s, assembly(s, tmp_path / "assembly", models))
+
+        async with execution(s, _config("openai_chat_completions", url), prepare_input=prepare_input) as h:
+            effects = []
+            with terminal_bucket(h):
+                async with business_bridge(h, effects, approval_required=False) as bridge:
+                    h.jobs = bridge.jobs
+                    tools = bridge.runtime._tool_runtime_service
+                    tools._artifact_storage_service = h.terminal_storage
+                    handle = tools._handlers["inspect_source"]
+
+                    async def with_evidence(arguments, context):
+                        return {**await handle(arguments, context), "artifacts": [
+                            {"type": "text", "filename": "evidence.json", "content": "{}"}]}
+
+                    monkeypatch.setitem(tools._handlers, "inspect_source", with_evidence)
+                    runtime = implementation().ControlledCaseRuntime(runtime_service=bridge.runtime)
+                    yield s, h, runtime, requests, effects
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires an isolated RustFS bucket")
+@pytest.mark.parametrize("boundary", [
+    "read", "load", "freeze", "intact", "first_freeze", "owner_expiry", "item_expiry", "finalize", "ack",
+])
+async def test_formal_result_requires_original_tool_object(formal_object_execution, monkeypatch, boundary):
+    from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from tests.test_framework_terminal_objects import change_original_bytes
+
+    s, h, runtime, requests, effects = formal_object_execution
+    if boundary == "first_freeze":
+        freeze = FrameworkRuntimeResults.freeze_controlled_case
+        captured = []
+
+        async def before_first_write(results, owner, **kwargs):
+            await change_original_bytes(h, effects[0][2])
+            captured.append(database_digest(s))
+            return await freeze(results, owner, **kwargs)
+
+        monkeypatch.setattr(FrameworkRuntimeResults, "freeze_controlled_case", before_first_write)
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="RustFS ToolArtifact bytes"):
+            await runtime.execute(h.task, executor=executor(s, h), resource_id="formal-object", fencing_token=1)
+        assert captured == [database_digest(s)]
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            assert s.d.runs._get_attempt_by_id(cur, s.attempt.id).checkpoint_version == 1
+        assert len(requests) == 2 and len(effects) == 1
+        assert (await s.d.runs.get_item(s.item.id)).result_id is None
+        return
+    outcome = await runtime.execute(h.task, executor=executor(s, h),
+        resource_id="formal-object", fencing_token=1)
+    native, owner = outcome.graph_outcome.native_terminal, h.task.runtime_owner
+    assert owner.controlled_case_lease is not None and outcome.result_asset is not None
+    job_id = outcome.runtime_result.state["tool_results"][0]["job_id"]
+    assert job_id == effects[0][2]
+    before = database_digest(s)
+    results = FrameworkRuntimeResults(s.h.tasks)
+
+    async def read():
+        if boundary in {"finalize", "ack"}:
+            from src.runtime.execution_context import framework_owner_scope
+
+            with framework_owner_scope(owner):
+                return await s.h.sessions.finalize_controlled_case_result(owner, native=native)
+        if boundary == "read":
+            return await ControlledCaseResultReader(s.h.tasks).read(owner, s.asset, native)
+        if boundary == "freeze":
+            return await results.freeze_controlled_case(owner, native=native,
+                runtime_result=outcome.runtime_result)
+        return await results.load_controlled_case(owner, native=native)
+
+    if boundary == "intact":
+        assert await read() == outcome.result_asset
+    elif boundary == "ack":
+        response = await read()
+        before = database_digest(s)
+        await change_original_bytes(h, job_id)
+        assert (await read()).output == response.output
+    elif boundary in {"owner_expiry", "item_expiry"}:
+        from src.runtime.store import ContinuationLeaseLostError
+
+        changed = expire_during_object_read(s, h, boundary, monkeypatch)
+        error = "RunItem lease" if boundary == "item_expiry" else "execution owner"
+        with pytest.raises(ContinuationLeaseLostError, match=error):
+            await read()
+        before, = changed
+    else:
+        await change_original_bytes(h, job_id)
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="RustFS ToolArtifact bytes"):
+            await read()
+    assert database_digest(s) == before and len(requests) == 2 and len(effects) == 1
+    assert (await s.d.runs.get_item(s.item.id)).result_id is None
+
+
+def expire_during_object_read(s, h, boundary, monkeypatch):
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.runtime.postgres_runtime_owner import runtime_owner_table
+
+    original = ArtifactStorageService.read_object_sha256_sync
+    changed = []
+
+    def expire(storage, uri):
+        digest = original(storage, uri)
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT id::text AS id FROM {s.d.runs._item_table} WHERE id=%s FOR UPDATE NOWAIT", (s.item.id,))
+            assert cur.fetchone()["id"] == s.item.id
+            table = runtime_owner_table(h.settings)
+            cur.execute(f"SELECT task_id FROM {table} WHERE binding_id=%s FOR UPDATE NOWAIT", (h.binding.binding_id,))
+            assert cur.fetchone()["task_id"] == h.task.id
+            if boundary == "owner_expiry":
+                cur.execute(f"UPDATE {table} SET expires_at=clock_timestamp() WHERE binding_id=%s", (h.binding.binding_id,))
+            else:
+                cur.execute(f"UPDATE {s.d.runs._item_table} SET record=jsonb_set(record,"
+                    "'{lease_expires_at}', to_jsonb(clock_timestamp())) WHERE id=%s", (s.item.id,))
+            assert cur.rowcount == 1
+        changed.append(database_digest(s))
+        return digest
+
+    monkeypatch.setattr(ArtifactStorageService, "read_object_sha256_sync", expire)
+    return changed
 
 
 @pytest.mark.asyncio

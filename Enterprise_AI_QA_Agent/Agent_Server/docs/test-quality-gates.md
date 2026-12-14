@@ -2170,3 +2170,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1260 双审批和人工继续在图输入冻结之前共用对象核验。运行 test_framework_terminal_objects.py::test_approval_reentry_authenticates_objects_before_graph，核对普通工具、已完成 B、真实读取时另一连接变动工件行、完整原件四场。检查实际心跳、即时取锁、B 回执、A 执行次数和图请求次数。按 §1260 复验六个原强杀窗口、原生终态及 Delta。
 
 §1261 原应用提交的 ACK 验证。首次收尾与重入要逐字段比较助手消息及 JSON，核对相同 ID、正文、原时间和元数据，已有阶段、Memory 和调用次数都不变。普通消息 ACK 后继仍不可重新获得结果写权限。见 test_controlled_case_finalization.py 与 test_framework_finalization_projection.py。
+
+§1262 正式用例结果依赖真实 ToolArtifact。开启 QA_RUN_LIVE_RUSTFS_TESTS，按 §1262 运行 test_controlled_case_result_asset.py::test_formal_result_requires_original_tool_object 九场及跨层回归。替换对象不得通过活跃读取、首次封存、再封存、加载或新收尾。对象读取期间另一连接能即时锁定双租约，任一失效均须按原异常拒绝。已有应用提交仍可只读确认原助手消息，模型和工具调用数、原数据库事实和正式结果不变。

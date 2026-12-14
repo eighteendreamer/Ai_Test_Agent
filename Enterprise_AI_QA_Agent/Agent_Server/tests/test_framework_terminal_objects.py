@@ -1,5 +1,6 @@
 """ToolJob descriptors and database rows cannot stand in for original RustFS bytes."""
 import asyncio
+from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
 import os
@@ -27,7 +28,12 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("QA_RUN_LIVE_RUS
 
 @pytest.fixture(autouse=True)
 def terminal_storage(fresh_runtime_harness):
-    h = fresh_runtime_harness
+    with terminal_bucket(fresh_runtime_harness):
+        yield
+
+
+@contextmanager
+def terminal_bucket(h):
     bucket = "terminal-" + uuid4().hex
     h.settings.storage.rustfs_bucket = bucket
     h.terminal_storage = ArtifactStorageService(h.settings)

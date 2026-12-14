@@ -11,7 +11,9 @@ from src.application.runtime.controlled_case_projection import project_controlle
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.framework_event_completion import _event_references, _require_ordered_log, read_completion
 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
-from src.runtime.framework_tool_materials import read_unapproved_tool_materials, read_projected_job_outputs
+from src.runtime.framework_tool_materials import (
+    read_original_tool_inputs, read_unapproved_tool_materials, read_projected_job_outputs, with_verified_tool_objects,
+)
 from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
 from src.runtime.postgres_tool_job_store import _job_from_row
@@ -143,7 +145,8 @@ class ControlledCaseResultReader:
         owner, original, native, event_log, root_model_budget = deepcopy((owner, original, native, event_log, root_model_budget))
         scope = {"task_id": getattr(owner, "task_id", None), "binding_id": getattr(getattr(owner, "binding", None), "binding_id", None)}
         try:
-            result = await asyncio.to_thread(self._read, owner, original, native, event_log, root_model_budget)
+            result = await asyncio.to_thread(with_verified_tool_objects, self._tasks._settings,
+                self._read, owner, original, native, event_log, root_model_budget)
         except (Exception, asyncio.CancelledError) as exc:
             logger.warning("controlled_case_result_read_rejected", extra={**scope, "error_type": type(exc).__name__,
                 "recovery_reason": "original_materials_unsettled", "automatic_replay": False})
@@ -153,24 +156,21 @@ class ControlledCaseResultReader:
             "application_finalized": False})
         return result
 
-    def _read(self, owner, original, native, event_log, root_model_budget):
+    def _read(self, owner, original, native, event_log, root_model_budget, *, verified_tools):
         with postgres_connect(self._tasks._settings) as connection, connection.cursor() as cur:
             return self.read_in_transaction(cur, owner, original, native,
-                event_log=event_log, root_model_budget=root_model_budget)
+                event_log=event_log, root_model_budget=root_model_budget, verified_tools=verified_tools)
 
-    def read_in_transaction(self, cur, owner, original, native, *, event_log=None, root_model_budget=None):
+    def read_in_transaction(self, cur, owner, original, native, *, verified_tools, event_log=None, root_model_budget=None):
         """Same original checks for readers and the existing owner's asset write."""
         original = parse_controlled_case_task_input(original)
         _require(owner is not None and owner.controlled_case_lease is not None
             and isinstance(original, ControlledCaseResultTaskInputAsset) and owner.binding == original.graph_input.binding,
             "Controlled result requires its original selected preparation and dual owner")
-        settings = self._tasks._settings
         locked, task = self._lock_running_source(cur, owner)
-        result = self._read_originals_in_transaction(cur, owner, original, native, locked, task,
-            event_log=event_log, root_model_budget=root_model_budget)
-        # Live readers still require both live leases, including after waiting reads.
-        assert_runtime_owner(cur, settings, owner)
-        return result
+        resolved = self.original_input_in_transaction(cur, owner, locked, task)
+        return self.read_live_originals_in_transaction(cur, owner, original, native, locked, task, resolved,
+            event_log=event_log, root_model_budget=root_model_budget, verified_tools=verified_tools)
 
     def _lock_running_source(self, cur, owner):
         tasks, settings = self._tasks, self._tasks._settings
@@ -203,22 +203,23 @@ class ControlledCaseResultReader:
         original = parse_controlled_case_task_input(resolved[0])
         _require(isinstance(original, ControlledCaseResultTaskInputAsset) and owner.binding == original.graph_input.binding,
             "Controlled projection differs from its original selected preparation")
-        result = self._read_resolved_originals_in_transaction(cur, owner, original, native, locked, task, resolved)
+        result, _ = self._read_resolved_originals_in_transaction(cur, owner, original, native, locked, task, resolved)
         assert_runtime_owner(cur, self._tasks._settings, owner)
         return original, result, locked, task
 
-    def _read_originals_in_transaction(self, cur, owner, original, native, locked, task, *,
-            event_log=None, root_model_budget=None):
-        """Shared facts only, not authority. Terminal ACK calls this only AFTER
-        validating the complete atomic settlement proof and actual terminal rows.
-        No public skip-owner flag, writes, graph invocation or response import.
-        """
-        resolved = self.original_input_in_transaction(cur, owner, locked, task)
-        return self._read_resolved_originals_in_transaction(cur, owner, original, native, locked, task, resolved,
-            event_log=event_log, root_model_budget=root_model_budget)
+    def read_live_originals_in_transaction(self, cur, owner, original, native, locked, task, resolved, *,
+            verified_tools, event_log=None, root_model_budget=None):
+        """Live reads and retention need original bytes. A settled ACK has its own proof."""
+        result, inputs = self._read_resolved_originals_in_transaction(cur, owner, original, native, locked, task, resolved,
+            event_log=event_log, root_model_budget=root_model_budget, collect_tool_inputs=True)
+        pending = inputs.pending_verification(verified_tools)
+        if pending is not None:
+            return pending
+        assert_runtime_owner(cur, self._tasks._settings, owner)
+        return result
 
     def _read_resolved_originals_in_transaction(self, cur, owner, original, native, locked, task, resolved, *,
-            event_log=None, root_model_budget=None):
+            event_log=None, root_model_budget=None, collect_tool_inputs=False):
         tasks, binding, settings = self._tasks, owner.binding, self._tasks._settings
         _require(task is not None and task["operation"] in {"case_execute", "case_approval"}
             and task["attempt_id"] == owner.attempt_id and task["worker_id"] == owner.worker_id
@@ -262,11 +263,13 @@ class ControlledCaseResultReader:
             jobs = [_job_from_row(row) for row in cur.fetchall()]
         _require(all(job.status.value in {"completed", "partial", "failed", "denied"} for job in jobs),
             "Controlled result has unsettled business ToolJobs")
-        outputs = read_projected_job_outputs(cur, settings, jobs)
+        # Use the same locked rows for the projection and its external object references.
+        inputs = read_original_tool_inputs(cur, settings, jobs, applied) if collect_tool_inputs else None
+        outputs = inputs.outputs if inputs is not None else read_projected_job_outputs(cur, settings, jobs)
         materials = read_unapproved_tool_materials(original.graph_input, binding,
             native.values.get("messages", []), jobs, event_log=event_log, projected_outputs=outputs,
             applied_materials=applied)
         result = project_controlled_case_result(original, native, root_model_budget, event_log, materials, parent=parent)
         _require(not sealed or result.state["event_log"] == read.event_log,
             "Controlled result completion differs from its frozen deterministic projection")
-        return result
+        return result, inputs
