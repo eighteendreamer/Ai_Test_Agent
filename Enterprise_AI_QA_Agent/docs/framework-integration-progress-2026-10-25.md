@@ -42926,3 +42926,16 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/H12、F §14 | §52–54、§1249、§1255–1256 | worker_retirement、installed_application_inventory、官方套件、质量门 | 3 红后 52 过，双制品本机旧终态自动交接 | 不代表反向竞争、任意格式自动分配、跨机和生产排空。D/E 供应商与逐模式仍待验 | 受测 13a4c5c3f，记录见本节 git log |
+
+## 1257. v4 A2-2 §9–10、C §11、H05/H10/H11 暂停原件的对象校验和并发复核（2026-12-14）
+
+§1256 提交 b14427cf2。§1254 的终态校验未覆盖审批暂停。通过原 paused_application_material 与自有 RustFS 桶，在工具安全点暂停，保留已批准工具和此前普通工具。对每类原件先证明完整读取、再原址等长替换 `{}` 为 `[]`，Job 和工件行不变。read_paused_original、freeze_paused、load_paused 六场均错误接受（DID NOT RAISE）。暂停读取仅核 Job、普通行和应用回执，无法证明链接背后的字节。
+
+参考 §1254 framework_tool_materials 的工件匹配、流式摘要和终态事务对照，在同一模块提取 OriginalToolInputs、read_original_tool_inputs 和 verify_turn_tool_objects。先锁定数据库绑定及该 Turn 的 Job／工件，再释放事务读取对象。三个入口在原事务内核对同批 Job、投影、行摘要及引用，沿用同一原生、审批与普通消息规则。第二连接在对象读取时通过 FOR UPDATE NOWAIT 取得 owner 与工件锁，仅将工件创建时间移动一秒，封存仍明确拒绝。无新资产格式、调度或恢复权限。数据库事务内部调用仍仅核数据库原件，最后读后对象并发变化不具备跨存储原子保证。
+
+- 在 Agent_Server 设 QA_RUN_LIVE_RUSTFS_TESTS=1、RUN_LIVE_RUSTFS_TESTS=1、QA_ISOLATED_RUNTIME_REDIS_URL 指向原本机 DB10，执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py <选择> -v -rs --tb=short --basetemp=C:/qa-<标签> --junitxml=.codex-logs/f<标签>.xml`。1257-red 和 1257-target 选择 `tests/test_framework_terminal_objects.py::test_paused_material_rechecks_original_object_bytes`。**6 败／56.42s → 6 过／51.61s**，JUnit SHA256 89b1531e10d561659d663dccf195f7deba1b1e72cc61c41142cb9f44cb705751、bd9402c0151e9677b2300fa42ea5de997738477045cce5b4ca394ec1b6e25777。
+- 1257-wide 选择 `tests/test_framework_terminal_objects.py tests/test_framework_approval_pause_lifecycle.py tests/test_framework_message_result_reconstruction.py tests/test_framework_approval_result_reconstruction.py tests/test_artifact_storage_service.py tests/test_framework_message_pending_recovery.py::test_real_rustfs_artifact_byte_drift_blocks_pending_recovery tests/test_framework_message_pending_recovery.py::test_pending_recovery_claim_rejects_rustfs_byte_drift_after_admission tests/test_framework_message_pending_recovery.py::test_pending_recovery_admission_rejects_rustfs_artifact_byte_drift tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]'`。**210 过／2081.49s**，JUnit SHA256 f450e0a454e1459b8b76884c344ab6baab2872effbd9c0c8c57a47371f3fcf22。含第二连接反例、82 项暂停生命周期、§53 原强杀、32 严格原生终态与 7 Delta。三组均 0 skip、0 deselect。真实框架、隔离 PG19、Redis、部分独立 Worker、真实 RustFS，测试模型和工具。保留 50 条中继断连。四文件 compileall、限定 diff --check 通过，未跑独立 lint／类型检查。随机测试桶已清理，临时 PG 已停机清理，DB10 空无其它连接，DB12 原流摘要不变。未触碰共享 PG、未拉镜像或新增外部调用。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2、C、H05/H10/H11 | §1251、§1254、§1257 | framework_runtime_results、framework_tool_materials、暂停夹具、terminal_objects、质量门 | 6 红后 210 过，包含对象 I/O 期间并发变更 | 已发布暂停后重入、正式用例、跨存储边界仍需验证。F 受测制品仍为 13a4c5c3f | 本节同提交，见 git log |

@@ -47,7 +47,10 @@ async def paused_application_material(prepared_approval_runtime, monkeypatch, re
 
     async def pause_during_tool(arguments, context):
         assert await h.tasks.pause(h.session_id, reason="original application pause material", source="test")
-        return await original_handle(arguments, context)
+        output = await original_handle(arguments, context)
+        if isinstance(selected, dict) and selected.get("approved_object"):
+            output["artifacts"] = [{"type": "text", "filename": "approved.txt", "content": "{}"}]
+        return output
 
     async def probe():
         return await h.tasks.pause_request(task.id)

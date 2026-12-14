@@ -307,7 +307,7 @@ def _freeze_runtime_result(cur, settings, binding, stage, task, *, owner_epoch, 
     return asset
 
 
-def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *, continuation):
+def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *, continuation, verified_tools=None):
     """Authenticate original approval-pause material on the caller's cursor.
 
     No upstream counterpart (checked: completed original reader, applied tool
@@ -317,7 +317,9 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
     """
     from src.application.deep_agents.native_pause import require_native_pause_original
     from src.application.deep_agents.framework_transcript import deserialize_messages
-    from src.runtime.framework_tool_materials import read_ordinary_slot_materials, read_prepared_approval_materials
+    from src.runtime.framework_tool_materials import (
+        read_original_tool_inputs, read_unapproved_tool_materials, read_prepared_approval_materials,
+    )
     from src.application.runtime.tool_messages import waiting_tool_record
     from src.application.runtime.turn_projection import project_runtime_snapshot
     from src.application.testing.verification_service import VerificationService
@@ -393,6 +395,9 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
     jobs = [_job_from_row(item) for item in cur.fetchall()]
     _require(asset.tool_jobs_sha256 == approval_value_hash([job.model_dump(mode="json") for job in jobs]),
         "Paused result original ToolJobs changed")
+    tools = read_original_tool_inputs(cur, settings, jobs)
+    _require(verified_tools is None or verified_tools == tools,
+        "Paused original tool materials changed during object verification")
     result = asset.runtime_result
     from src.schemas.framework_verification_projection import VERIFICATION_PREPARATION_KEY
     from src.application.models.framework_model_budget_projection import read_model_budget_material
@@ -459,8 +464,9 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
     _require(matched_pending == set(native_by_id), "Paused native approval batch differs from original business waiting state")
     materials = list(read_prepared_approval_materials(cur, binding,
         stage.source_manifest.get("approval_graph_inputs", {}), settled_approvals, continuation=continuation).values())
-    materials.extend(read_ordinary_slot_materials(cur, settings, preparation.graph_input_asset, binding,
-        deserialize_messages(result.state["framework_messages"]), ordinary_jobs, slots, result.state["event_log"]))
+    materials.extend(read_unapproved_tool_materials(preparation.graph_input_asset, binding,
+        deserialize_messages(result.state["framework_messages"]), ordinary_jobs, ordinary_slots=slots,
+        event_log=result.state["event_log"], projected_outputs=tools.outputs))
     original_messages = {item.message.id: item.message.model_dump(mode="json") for item in materials}
     _require(len(result.tool_messages) == len(original_messages) == len(materials)
         and {item.id: item.model_dump(mode="json") for item in result.tool_messages} == original_messages,
@@ -485,14 +491,16 @@ class FrameworkRuntimeResults:
         def read():
             from src.runtime.framework_finalization_projection import require_partial_finalization
             from src.runtime.framework_projection_source import PausedProjectionSource
+            from src.runtime.framework_tool_materials import verify_turn_tool_objects
 
+            verified = verify_turn_tool_objects(self._settings, owner.binding)
             with postgres_connect(self._settings) as connection, connection.cursor() as cur:
                 session = self._tasks._lock_session(cur, owner.binding.session_id)
                 stage, task = lock_runtime_result_stage(cur, self._settings, owner)
                 raw = (stage.source_manifest or {}).get(PAUSED_RESULT_KEY)
                 _require(raw is not None, "Original paused material is missing")
                 asset = require_paused_original_in_transaction(cur, self._tasks, owner.binding, raw.get("task_id"), raw,
-                    continuation=continuation)
+                    continuation=continuation, verified_tools=verified)
                 require_partial_finalization(cur, self._settings, session["metadata"] or {},
                     PausedProjectionSource(stage, owner, asset), asset)
                 return asset
@@ -500,27 +508,26 @@ class FrameworkRuntimeResults:
 
     async def freeze_paused(self, owner, *, runtime_result, assistant_message_id, user_message,
                             verification_results, continuation):
-        """Explicit original-owner freeze; normal execution does not select it yet."""
+        """Freeze the original approval pause after verifying the retained tool objects."""
         result = FrameworkRuntimeResult.from_result(runtime_result).model_dump(mode="json")
         verifications = [item.model_dump(mode="json") for item in verification_results]
 
         def write():
             from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
+            from src.runtime.framework_tool_materials import verify_turn_tool_objects
             from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
-            from src.runtime.postgres_tool_job_store import _job_from_row
             from src.schemas.framework_runtime_result import FrameworkPausedRuntimeResultAsset
 
             _require(isinstance(continuation, FrameworkApprovalContinuation)
                 and continuation._settings == self._settings, "Pause freeze requires its original approval material reader")
+            verified = verify_turn_tool_objects(self._settings, owner.binding)
             with postgres_connect(self._settings) as connection, connection.cursor() as cur:
                 self._tasks._lock_session(cur, owner.binding.session_id)
                 stage, task = lock_runtime_result_stage(cur, self._settings, owner)
                 _require(task["operation"] in APPROVAL_TASK_OPERATIONS
                     and RESULT_KEY not in stage.source_manifest and COMMIT_KEY not in stage.source_manifest,
                     "Pause freeze requires an uncompleted original approval invocation")
-                cur.execute(f"SELECT * FROM {self._settings.database.postgres_tool_job_table} "
-                    "WHERE session_id=%s AND turn_id=%s ORDER BY id FOR SHARE", (owner.binding.session_id, owner.binding.turn_id))
-                jobs = [_job_from_row(item).model_dump(mode="json") for item in cur.fetchall()]
+                jobs = [job.model_dump(mode="json") for job in verified.jobs]
                 budget = PostgresFrameworkModelCalls(self._settings)._snapshot(cur, owner.binding)
                 values = dict(schema_version=3, scope="paused_turn_finalization_input",
                     binding=owner.binding.model_dump(mode="json"), task_id=owner.task_id, attempt_id=owner.attempt_id,
@@ -531,7 +538,7 @@ class FrameworkRuntimeResults:
                     verification_results=verifications, projection_at=result["events"][-1]["timestamp"])
                 raw = {**values, "asset_sha256": approval_value_hash(values)}
                 asset = require_paused_original_in_transaction(cur, self._tasks, owner.binding, owner.task_id, raw,
-                    continuation=continuation)
+                    continuation=continuation, verified_tools=verified)
                 manifest = dict(stage.source_manifest)
                 if PAUSED_RESULT_KEY in manifest:
                     existing = FrameworkPausedRuntimeResultAsset.model_validate(manifest[PAUSED_RESULT_KEY])
@@ -557,10 +564,13 @@ class FrameworkRuntimeResults:
     async def read_paused_original(self, binding, task_id, raw, *, continuation):
         """Read and authenticate original pause material; never seal or dispatch."""
         def read():
+            from src.runtime.framework_tool_materials import verify_turn_tool_objects
+
+            verified = verify_turn_tool_objects(self._settings, binding)
             with postgres_connect(self._settings) as connection, connection.cursor() as cur:
                 configure_runtime_owner_transaction(cur, self._settings)
                 return require_paused_original_in_transaction(cur, self._tasks, binding, task_id, raw,
-                    continuation=continuation)
+                    continuation=continuation, verified_tools=verified)
         try:
             result = await asyncio.to_thread(read)
         except Exception as exc:

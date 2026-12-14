@@ -214,7 +214,7 @@ def read_prepared_ordinary_materials(cur, settings, source, asset, *, checkpoint
 
 
 @dataclass(frozen=True)
-class TerminalToolInputs:
+class OriginalToolInputs:
     jobs: tuple
     applied: tuple
     outputs: dict
@@ -227,18 +227,40 @@ class TerminalToolInputs:
         _verify_external_artifacts(settings, self.external_artifacts)
 
 
+def read_original_tool_inputs(cur, settings, jobs, applied=()):
+    outputs, artifacts, references = _read_job_materials(cur, settings, jobs,
+        include_artifact_digest=True, collect_external=True)
+    return OriginalToolInputs(tuple(jobs), tuple(applied), outputs, approval_value_hash(artifacts), references)
+
+
+def verify_turn_tool_objects(settings, binding):
+    """Read only durable references, release locks for I/O, then let the caller recheck the inputs."""
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, lock_owner_row
+    from src.runtime.postgres_tool_job_store import _job_from_row
+
+    with postgres_connect(settings) as connection, connection.cursor() as cur:
+        configure_runtime_owner_transaction(cur, settings)
+        lock_owner_row(cur, settings, binding)
+        cur.execute(f"SELECT * FROM {settings.database.postgres_tool_job_table} "
+            "WHERE session_id=%s AND turn_id=%s ORDER BY id FOR SHARE", (binding.session_id, binding.turn_id))
+        jobs = [_job_from_row(row) for row in cur.fetchall()]
+        inputs = read_original_tool_inputs(cur, settings, jobs)
+    inputs.verify_objects(settings)
+    return inputs
+
+
 def read_terminal_tool_inputs(cur, settings, source, asset, jobs, applied, sealed):
     """Lock business originals. A refusal may have no Job at all."""
     from src.application.deep_agents.native_terminal import read_native_terminal_original
 
     approved_ids = {item.record.job_id for item in applied}
     ordinary = any(job.id not in approved_ids for job in jobs)
-    outputs, artifacts, references = _read_job_materials(cur, settings, jobs,
-        include_artifact_digest=True, collect_external=True)
+    inputs = read_original_tool_inputs(cur, settings, jobs, applied)
     # Unsealed admission already verifies this exact state with its ACK prefix.
     if sealed is not None and (ordinary or _refusal_events(sealed.event_log)):
         read_native_terminal_original(cur, settings, source, sealed.completion.native_terminal, asset)
-    return TerminalToolInputs(tuple(jobs), tuple(applied), outputs, approval_value_hash(artifacts), references)
+    return inputs
 
 
 def project_terminal_tool_materials(asset, binding, native, events, inputs):
