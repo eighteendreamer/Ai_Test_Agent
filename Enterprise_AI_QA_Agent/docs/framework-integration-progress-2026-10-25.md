@@ -43045,3 +43045,15 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3、E/F、H06/H11/H12 | §1264–1266 | framework_database_backup_inventory 与同名测试、质量门 | 两类路径及两种读取各复现，扩大 231 过 | 只保证打开指定文件，未证明不同清点操作之间跨库一致或外部效果已结清。§1265 制品早于本次修复 | 本节同提交，见 git log |
+
+## 1267. v4 A3、B/C、E §4–6、§10–13、H06/H08/H09/H10 兼容性双引擎与公共契约续验（2026-12-14）
+
+§1266 已提交 `a7037f689`。本节复用既有浏览器矩阵、正式用例和 A3 公共测试，无源码改动。Agent_Server 下设置 RUN_LIVE_BROWSER_TESTS、RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS、QA_RUN_LIVE_RUSTFS_TESTS 为 1，QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/10。命令 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_compatibility_browser_controlled_case.py tests/test_compatibility_query_controlled_case.py tests/test_controlled_case_memory_reconciliation.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_model_calls.py tests/test_framework_model_budget_projection.py tests/test_framework_assistant_stream.py tests/test_session_event_delivery.py -v -rs --tb=short --basetemp=C:/qa-1267-wide --junitxml=.codex-logs/f1267-wide.xml`。270 项收集，目标暂停后原进程终止，未生成 JUnit。日志明确记录 41 项通过、首场未返回的 Memory 项及随后 228 项无终态，原日志 SHA256 840eb7f662c28a6564cac20dd46092ceb3d5d9cfcf7a78c0e23c10491e3e6bc9。保留证据，不把终止解释为整个运行成功。
+
+- 原日志及 32 份结果文件一致。单引擎 8 场，共 8 个 Runner 任务、8 个浏览器 Job、8 次本机 HTTP 及 48 个工件引用，4 场正式通过、4 场预期正式失败。双引擎 8 场覆盖四种本地 SDK 传输，16 个 Runner 任务、32 个浏览器 Job、32 次本机 HTTP 及 192 个工件引用，4 场正式通过、4 场 Firefox 故障保留正式失败。审批回边的 16 场保留原派发及 blocked 裁决。私有 f1267-browser-evidence.json SHA256 ad38e7ff3b50f4ab797dd14335681d8932c0bfbd7ab50d9a3c538641d0a918ac。真实 Chromium、Firefox、PG19、Redis、MySQL 与 RustFS，模型 HTTP 和业务目标是本机受控夹具。
+- 续验执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_controlled_case_memory_reconciliation.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_model_calls.py tests/test_framework_model_budget_projection.py tests/test_framework_assistant_stream.py tests/test_session_event_delivery.py -v -rs --tb=short --basetemp=C:/qa-1267-resumed --junitxml=.codex-logs/f1267-resumed.xml`，**236 过、2 skip、0 deselect／594.08s**，JUnit SHA256 b2eb98c53f7274262a3e6ace58209ba815817caa56aa92b6a2c0bd58a3b4a21b。跳过事务排序和跨进程投递的内存参数，对应 PostgreSQL 参数均通过。重跑覆盖首轮 9 项 Memory 已通过场景，计数不重复累加。含原用例结算和投影后的 Memory 丢失、不同来源漂移、独立进程只读查询，以及上下文、原生消息、预算和 SSE。
+- 对照残留进程参数、目录、PG 日志及临时库目录中的测试表标识，停掉 55440 独立测试实例，清理两次测试库及中断夹具的两个确切 Redis 键。DB10 空无其它连接，DB12 唯一原流 SHA256 未变。共享 5432 未参与验收。RediSearch 2.10.20 在现有容器已加载，原向量重建和真实 embedding 按各自验收，§1078 供应商门保留。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3、B/C、E、H06/H08/H09/H10 | §1196、§1217、§1266–1267 | browser/query controlled case、Memory、上下文六模块与原框架 | 32 项详单及 236 过、2 内存参数跳过 | 所用模型为本地受控服务。真实供应商、其他模式 E3、跨机及生产验收未核销 | 受测 a7037f689，记录见本节提交 |
