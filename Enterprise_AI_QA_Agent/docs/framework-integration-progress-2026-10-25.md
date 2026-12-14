@@ -43005,3 +43005,16 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2-2、C、E、H02/H03/H04/H07/H11 | §1260、§1262–1263 | controlled_case_approval_continuation、postgres_agent_task_store、controlled_case_approval_successor、controlled_case_result_asset、质量门 | 5 个真实反例，扩大 376 过 | 不提供跨存储原子性。供应商、逐模式 E3、候选制品及跨机发布仍须分别验收 | 本节同提交，见 git log |
+
+## 1264. v4 F §14、§17.2、P0/H12 最新制品常驻交接与四存储恢复（2026-12-14）
+
+§1263 已提交 `400614886`。保持该 HEAD 不变，复用 §1201、§1247、§1256 的原环境和只读安装缓存，FRAMEWORK_BACKUP_POSTGRES_CONTAINER 与 FRAMEWORK_BACKUP_MYSQL_CONTAINER 均为 bigdata-major，FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=55440，宿主仅连 55439 独立 PG19。Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_framework_saver_conformance.py -v -rs --tb=short --basetemp=C:/qa-1264-installed --junitxml=.codex-logs/f1264-installed.xml`。**52 过／1920.71s，0 skip、0 deselect**。JUnit SHA256 ec6a149083745160f9e534d88891d3be21d7ae1f211eee9bd3662c6d2fe2cc19。§53 原独立强杀、32 严格终态、7 Delta 以及固定官方 Saver 套件和负对照通过。官方内部 66 过，未提供的 delete_for_runs、copy_thread、prune 各一项未运行，不扩大运行时权限。
+
+- 两组独立安装均以原锁和 115 个缓存文件离线执行，4 份 pip check 全部通过，各 117 项。根锁、ZIP CRC 与 SHA256 复核。旧 4447eb1a0 的 3738186 字节归档 a8d6356536c07e1d206ff1ed981702b9b4c2d9ab6cd313abd8810b067cbc6cd3，新 400614886 的 3738474 字节归档 7b34c7feecd1f18aa9824d681e337a903d47306ea6152c3215a346d240d9c2cc。
+- 13 进程正向交接。迟到投递证据 SHA256 3510dc108f0250b94a219c78a396f1dc291bdd538419db90f55dc4dfd39b1457，常驻交接 407bdec2a91ad57ad24fead5615bf2bf3cf7b398a92b3787cfbc2644dd05f708。新版消费者空闲 105ms，原消息空闲 2045ms、阈值 1000ms，投递一次。兼容旧版只读确认后双方仍活跃，无待确认和死信，原流和数据库不变。
+- 18 进程恢复。installed-application-inventory-result.json SHA256 bce3d07065bec30d96cb8939887c8cfee4f255a6a03f36fc62cfc32fe6ac6fdd，manifest-restore-evidence.json 7c1d1f8692a9d89ca7aa23494478660ee097874d2dd9dc54d1b89f30c20701bb。保留报告 complete，pending 至 approved、delivered 且 applied_at 非空，审批和绑定 ID 未变，模型账本 1→5。首次人工取证直接索引待批记录的可选 applied_at 字段报 KeyError，按原件缺省与完成后实值重新核对。PG 表一致，MySQL 与 PG 源未变，目标无连接后释放。Redis 恢复 6 键、RustFS 4 对象。两场正式条目均 passed，各 6 次本地合成模型请求、4 条原生消息。子进程 stderr 无 traceback，保留中继断连 22 条。临时 PG 已清理，DB10 空无其它连接，DB12 唯一原流摘要未变。
+- 用户确认 §1078 供应商暂未修复，保留 D 的真实验收门。未再调用供应商、变更生产路由、拉镜像、创建容器或操作共享开发库。未用本机同宿主验证替代跨机灰度和回滚。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、P0/H12 | §1256、§1262–1264 | worker_retirement、installed_application_inventory、原强杀、Delta、严格终态、Saver | 两版独立安装，52 过 | 反向交接、跨机、旧队列和未决效果排空尚须独立证明。D/E 真实质量和逐模式门保留 | 受测 4447eb1a0、400614886，记录见本节提交 |
