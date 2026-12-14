@@ -43035,3 +43035,13 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14、§17.2、H07/H11/H12 | §1256、§1264–1265 | framework_installed_approval、framework_worker_retirement、质量门 | 方向错误 1 红后双向及扩大 53 过 | 本机两版既有任务及只读确认。跨机、生产灰度和未结存量、外部供应商及逐模式 E3 未验 | 本节同提交，见 git log |
+
+## 1266. v4 A3、E/F §10、§12.2、§14.3、H06/H11/H12 原 Runner 日志文件名与清点来源一致（2026-12-14）
+
+§1265 已提交 `e10e94604`。按 framework_runner_backup._read_journal_snapshot 与其已有的含 # 文件名用例，分别创建两本内容不同的真实 RunnerJournal。目标名 runner.sqlite3#审批 和 runner%20journal.sqlite3 分别有同目录的 runner.sqlite3 和 runner journal.sqlite3。原两个清点函数直接拼 file: URI，SQLite 将 # 之后当片段、将 %20 解码为空格。报告的 source_path 仍是目标，Runner ID 与任务却都是 neighbor。Agent_Server 下 `& $py -X utf8 -m pytest tests/test_framework_database_backup_inventory.py::test_runner_inventory_reads_exact_journal_filename -v -rs --tb=short --basetemp=C:/qa-1266-red --junitxml=.codex-logs/f1266-red.xml`，**4 败／10.81s**，SHA256 85451f976fa8c10840b7ffc54d1dcfde3f4469631b07156f4ebd5c29f70bd1d9。两处改用同一个 _runner_journal_rows，沿用备份器 Path.as_uri、mode=ro、query_only、只读事务和 closing，身份与对应条目在同一事务内读取，保留两类原日志和异常。1266-target **4 过／10.20s**，两本日志和目录内文件摘要不变。
+
+沿 §1264 隔离环境，`& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_framework_database_backup_inventory.py tests/test_framework_runner_backup.py tests/test_compatibility_runner_reconciliation.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_deployment_preflight.py -v -rs --tb=short --basetemp=C:/qa-1266-wide --junitxml=.codex-logs/f1266-wide.xml`。**231 过／317.11s，0 skip、0 deselect**，JUnit SHA256 03daaeb81187fbf521ee17d55ebe430e6d3e7d1731a09308b8033036e9a8a871。1 条 Starlette TestClient 使用 AnyIO BlockingPortal 旧别名的弃用警告，未升级。含 SQLite 真实日志、WAL、独立 PG19、Redis、RustFS、配对导出、清单及部署预检。临时 PG 已清理，DB10 空无其它连接、DB12 唯一原流摘要未变。两文件 compileall、限定 diff --check 和调用方复查通过，独立 lint／类型检查工具未安装。未改业务状态、公开格式和调度。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3、E/F、H06/H11/H12 | §1264–1266 | framework_database_backup_inventory 与同名测试、质量门 | 两类路径及两种读取各复现，扩大 231 过 | 只保证打开指定文件，未证明不同清点操作之间跨库一致或外部效果已结清。§1265 制品早于本次修复 | 本节同提交，见 git log |

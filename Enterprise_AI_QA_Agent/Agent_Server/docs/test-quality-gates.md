@@ -2176,3 +2176,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1263 正式后继继续前的原件审计。按 §1263 运行 test_controlled_case_approval_successor.py，B 工件等长替换后，A 的领取、运行准备、开始、首次发送与原图执行均须拒绝。保留历史停车回执，Redis 仍待确认，原生检查点、调用数和租约外业务事实不变。对象读取期间另一个连接变动工件行、owner 或 RunItem 租约须拒绝。原件完整时 B 再 A 各执行一次，并复验真实 Dispatcher、强杀及回执丢失窗口。
 
 §1265 在 §1264 环境运行完整 test_framework_worker_retirement.py。upgrade 与 rollback 必须使用同一对固定源码归档，独立核对原绑定、两个常驻进程的 release_reference 及实际源码。证据的 direction、bound_release、standby_release 标识角色，原有 old_owned_processes 是交接前原绑定进程，resident-current 为待命制品，版本以归档为准。每方向验收审批前延后、实际完成、关闭新接入、迟到投递只读 ACK 与双进程并存。四存储入口仍按 HEAD 单独出具证明。
+
+§1266 清点 Runner 日志和计算备份引用时保持 SQLite 实际文件身份。按 §1266 运行 test_runner_inventory_reads_exact_journal_filename 的四个组合，刻意让同目录存在另一份合法日志，分别核对含 # 和字面 %20 路径的任务、分派、工件及目录摘要。不得写入源文件或把另一日志的事实标为指定来源。

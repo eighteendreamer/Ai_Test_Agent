@@ -954,6 +954,44 @@ def test_runner_artifact_references_read_json_state_and_sqlite_journal_without_p
     assert "do-not-export" not in json.dumps([item.model_dump(mode="json") for item in references])
 
 
+@pytest.mark.parametrize("filename,neighbor", [
+    ("runner.sqlite3#审批", "runner.sqlite3"),
+    ("runner%20journal.sqlite3", "runner journal.sqlite3"),
+])
+@pytest.mark.parametrize("kind", ["artifacts", "reconciliation"])
+def test_runner_inventory_reads_exact_journal_filename(tmp_path, filename, neighbor, kind):
+    from src.application.compatibility.runner_journal import RunnerJournal
+    from src.runtime.framework_database_backup_inventory import (
+        capture_runner_artifact_references, capture_runner_reconciliation_references,
+    )
+
+    target = tmp_path / filename
+    for path, identity in ((target, "selected"), (tmp_path / neighbor, "neighbor")):
+        journal = RunnerJournal(path, base_url="http://runner", runner_id=identity)
+        try:
+            journal.enqueue([{
+                "task_id": identity + "-task", "assigned_runner_id": identity,
+                "dispatch_id": "dispatch", "plan_id": "plan", "environment_id": "env",
+                "metadata": {"assignment_id": identity + "-assignment"},
+                "artifacts": [{"artifact_id": identity + "-evidence", "type": "runner_log",
+                    "uri": f"rustfs://runner-bucket/{identity}/evidence.json",
+                    "metadata": {"sha256": "a" * 64, "size_bytes": 17}}],
+            }])
+        finally:
+            journal.close()
+    before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in tmp_path.iterdir()}
+    capture = capture_runner_artifact_references if kind == "artifacts" else capture_runner_reconciliation_references
+    reference, = capture(journal_paths=(target,))
+    assert reference.source_path == str(target.resolve())
+    assert (reference.runner_id, reference.task_id) == ("selected", "selected-task")
+    if kind == "artifacts":
+        assert reference.artifact_id == "selected-evidence"
+        assert reference.storage_uri == "rustfs://runner-bucket/selected/evidence.json"
+    else:
+        assert reference.assignment_id == "selected-assignment" and reference.status == "unknown"
+    assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in tmp_path.iterdir()} == before
+
+
 def test_runner_rustfs_reference_is_shared_with_object_projection():
     from types import SimpleNamespace
     from src.runtime.framework_consistent_backup import backup_external_object_uris, backup_object_references

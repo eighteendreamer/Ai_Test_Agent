@@ -7,6 +7,7 @@ it keeps forks, child namespaces, queued bindings and unbound checkpoint records
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 from datetime import datetime
 import hashlib
 import json
@@ -260,25 +261,30 @@ def _read_runner_state_artifacts(path: Path, local_roots: Sequence[Path]) -> tup
         for item, runner_id, task_id in candidates)
 
 
-def _read_runner_journal_artifacts(path: Path, local_roots: Sequence[Path]) -> tuple[FrameworkRunnerArtifactReference, ...]:
+def _runner_journal_rows(path: Path, purpose: Literal["reference", "reconciliation"]) -> tuple[str | None, list[sqlite3.Row]]:
+    """Use the same literal filename and read-only snapshot rules as the Runner backup."""
     if not path.is_file():
-        raise BackupClosureError("Runner journal reference file does not exist")
+        raise BackupClosureError(f"Runner journal {purpose} file does not exist")
+    query = {
+        "reference": "SELECT task,payload FROM entries ORDER BY rowid",
+        "reconciliation": "SELECT assignment,task,phase FROM entries ORDER BY rowid",
+    }[purpose]
     try:
-        database = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
-        database.row_factory = sqlite3.Row
-        database.execute("PRAGMA query_only = ON")
-        identity_row = database.execute("SELECT value FROM identity LIMIT 1").fetchone()
-        identity = json.loads(identity_row["value"]) if identity_row else []
-        runner_id = str(identity[2]) if isinstance(identity, list) and len(identity) >= 3 and identity[2] else None
-        rows = database.execute("SELECT task,payload FROM entries ORDER BY rowid").fetchall()
-    except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
-        LOGGER.error("framework_runner_journal_reference_read_failed", extra={"error_type": type(exc).__name__})
-        raise BackupClosureError("Runner journal reference file could not be read safely") from None
-    finally:
-        try:
-            database.close()
-        except UnboundLocalError:
-            pass
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as database:
+            database.row_factory = sqlite3.Row
+            database.execute("PRAGMA query_only = ON")
+            database.execute("BEGIN")
+            identity_row = database.execute("SELECT value FROM identity LIMIT 1").fetchone()
+            identity = json.loads(identity_row["value"]) if identity_row else []
+            runner_id = str(identity[2]) if isinstance(identity, list) and len(identity) >= 3 and identity[2] else None
+            return runner_id, database.execute(query).fetchall()
+    except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+        LOGGER.error(f"framework_runner_journal_{purpose}_read_failed", extra={"error_type": type(exc).__name__})
+        raise BackupClosureError(f"Runner journal {purpose} file could not be read safely") from None
+
+
+def _read_runner_journal_artifacts(path: Path, local_roots: Sequence[Path]) -> tuple[FrameworkRunnerArtifactReference, ...]:
+    runner_id, rows = _runner_journal_rows(path, "reference")
     candidates: list[tuple[Mapping[str, object], str | None]] = []
     for row in rows:
         try:
@@ -367,23 +373,7 @@ def _runner_state_retention_references(path: Path) -> tuple[FrameworkRunnerRecon
 
 
 def _runner_journal_retention_references(path: Path) -> tuple[FrameworkRunnerReconciliationReference, ...]:
-    if not path.is_file():
-        raise BackupClosureError("Runner journal reconciliation file does not exist")
-    database = None
-    try:
-        database = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
-        database.row_factory = sqlite3.Row
-        database.execute("PRAGMA query_only = ON")
-        identity_row = database.execute("SELECT value FROM identity LIMIT 1").fetchone()
-        identity = json.loads(identity_row["value"]) if identity_row else []
-        runner_id = str(identity[2]) if isinstance(identity, list) and len(identity) >= 3 and identity[2] else None
-        rows = database.execute("SELECT assignment,task,phase FROM entries ORDER BY rowid").fetchall()
-    except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
-        LOGGER.error("framework_runner_journal_reconciliation_read_failed", extra={"error_type": type(exc).__name__})
-        raise BackupClosureError("Runner journal reconciliation file could not be read safely") from None
-    finally:
-        if database is not None:
-            database.close()
+    runner_id, rows = _runner_journal_rows(path, "reconciliation")
     references = []
     for row in rows:
         try:
