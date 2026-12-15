@@ -43103,3 +43103,14 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/C/E、H06/H07 | §1270–1271 | test_execution_worker_cli 的隔离夹具和到期回归，质量门 | 一红、扩大 81 过 | 旧残留和 TTL Session 事件得单独归属，正式外部清理与跨机部署验收保留 | 本节同提交，见 git log |
+
+## 1272. v4 E/F §12.1–12.2、§14.3、H04/H05/H07/H12 正式 API Main 和独立 CLI 七个边界复验（2026-12-15）
+
+§1271 已提交 `0224e6749`。复用 §440 的正式 Main 和 Agent v2 CLI、§1264 的容器备份命令。bigdata-major 的 PG19 仅连接 55439／55440 的独立实例，另选空闲且无连接的 Redis DB7，RustFS 和 MySQL 限自有测试资产。沿 §1270 环境，另设 RUN_LIVE_MYSQL_BACKUP_TESTS=1、FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major、FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major、FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=55440。Agent_Server 下运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_controlled_case_execution_cli.py -v -rs --tb=short --basetemp=C:/qa-1272-formal-api --junitxml=.codex-logs/f1272-formal-api.xml`，**7 过／2956.35s，0 skip、0 deselect**，JUnit SHA256 d697847c3cf6735da7ed3885ebe9fc29af575ca6396285bfbde4a6652326f18b。
+
+- complete、settlement_rollback、stop_before_admission、database_restore、completed_database_restore、redis_database_restore、mysql_redis_database_restore 均通过。六个完成场每场 5 次本机模型请求、3 次业务 HTTP 效果，终态再投递新增请求和效果均 0。停止场原用例未结算，无新模型或目标动作，保留两条 pending 和原停止证据。四存储为 PG、MySQL、Redis、RustFS，另核对本地原附件。初次证据汇总假定同一文件名，校验数量失败，第二次同时纳入 formal-stop-evidence.json 后核对全部七份，f1272-evidence.json SHA256 5a1f06aa2e2bb037d18b6a4b3aef88387bef7b75005791c42602c78e6483db7b。
+- 临时 PG 已停机清理，DB12 唯一原流摘要未变，日志保留 53 条中继上行断连和 5 条 WinError 10054。DB7 无活动连接，六个 TTL 父 Session 事件缓存及五个停止场 lease 命名空间元数据未清理。按原子进程运行证据核对归属。停止场遗留的是已过期的逻辑 Agent，无外部资源、allocation 或实存储锁键。至此行为回归通过，资源收尾仍留出口。无生产代码修改。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F、H04/H05/H07/H12 | §440、§1271–1272 | test_controlled_case_execution_cli、独立 Worker、原四存储恢复 | 7 过，保留停止和残留证据 | 过期逻辑租约及父 Session 派生缓存、外部供应商、跨机和生产验收待处理 | 受测 0224e6749，记录见本节提交 |
