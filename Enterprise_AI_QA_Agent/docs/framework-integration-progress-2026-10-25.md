@@ -43164,3 +43164,27 @@ Agent_Server 下沿 §1275 的 live 标志，定向绿测使用原 f1201_isolate
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/C/E、H06/H07/H10 | §1275–1276 | test_live_browser_leases、test_recording_replay_worker_product、质量门 | 2 红 → 2 过，扩展 55 过，隔离库回到基线 | Memgraph 产品报表、真实领域 Worker、逐模式 E3 和发布验收 | 本节同提交，见 git log |
+
+## 1277. v4 E §12.2、§13.4、§17.2 与 A3 流式性能审批、正式结果和浏览器历史复验（2026-12-15）
+
+§1276 提交 `0cf5d0cd0`。沿 §1232 复用正式 Main、原审批、独立运行与 ACK CLI、固定 SDK、本机受控 OpenAI Chat 和构建版 App。依赖使用 bigdata-major 的 MySQL、RustFS、空闲 Redis DB6 与临时隔离 PG19（宿主 55439、容器 55440）。此轮为当前源码复验，无新增行为或红测，不累计原 §1232 的测试结果。
+
+Agent_Server 下以 E:\MiniConda3\envs\Agent\python.exe 运行。QA_ISOLATED_RUNTIME_REDIS_URL 为 redis://127.0.0.1:6379/6，RUN_LIVE_AI_STREAM_PRODUCTION_CLI、RUN_LIVE_EXECUTION_CLI_TESTS、QA_RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_PLAN_RUN_CREATION 置 1。
+
+```powershell
+& $py -X utf8 .codex-logs/f1276_isolated_pg_db6.py tests/test_ai_stream_windows_production_cli.py tests/test_framework_manifest_trial.py -v -rs --tb=short --basetemp=C:/qa-1277-perf --junitxml=.codex-logs/f1277-perf.xml
+```
+
+**16 过／766.21s，0 skip、0 deselect**，JUnit SHA256 63bd68a2e7172e8db65668991023679c10060f1fca3c70ee38424c50d630bc64。三场通过原正式审批、结算与重复 ACK、浏览器保存及历史读回，保存后复读 PG 中唯一指标行且 metrics_json 与 verdict 全等。另 13 项为恢复清理和备份契约测试。每场核对 3 个 Session 并清理 5 个 Redis 键，独立 CLI 日志无 traceback。保留 15 条 PostgreSQL 中继断连。DB6 复核为空且无其它客户端，DB12 原清理流 DUMP 摘要仍为 775f261afd635a130746526a50f1522d6f8bec308404851cfd12bcc2339c5b4f。独立 PG 显式确认停机后清理，只读查实主机 Redis 8.12.0 已加载 RediSearch 2.10.20，容器 PG19 可用的 vector 扩展版本是 0.8.7。本轮无向量查询验收，未拉镜像或修改共享 PG19/main。
+
+| 场景 | 制品与业务结果 | 本机调用、原生消息与原件 |
+| --- | --- | --- |
+| 足够窗口样本 | 当前源码隔离快照 144dadecb，归档 d88295e238834d8a8953ccab07ac3972b1b39b5dd7b1fe0290356a21ad47c377；Job completed、SLA pass、运行条目 passed | 6 次请求、5 条模型账本、4 条原生消息；结果 SHA256 a0bd41e142ba5f7dabebdc966e689889ef90d1cbd1a800432905a9a0cb2e7ff9 |
+| 窗口样本不足 | 同一隔离快照；Job completed、SLA inconclusive、条目 blocked，两个窗口均保留 measured_complete_count 缺口 | 6 次请求、5 条账本、4 条消息；a4ad68a95a192ab53235cbd7dd8e794bf30653d786dd95486dd9c1734c0877f8 |
+| 有文字和无文字混合 | 实际 Git 归档 0cf5d0cd0，SHA256 fe9e36d8387b480234e990e9434fa8772415028755bad7c7bdeee9c5e23844c2；Job completed、SLA inconclusive、条目 blocked，首阶段及其窗口各保留一个 TTFT 样本缺口 | 7 次请求、6 条账本、4 条消息；b4688607e1e62c854e2dadd2abfd7de778dbb91aaa35590a8a0a4a6fb6242879 |
+
+JMeter 5.6.3 当前标签及 §1044 历史 ID、justb4/jmeter 和 k6 都没有命中本地镜像，宿主及容器内常用路径也无对应可执行文件，本轮未执行其 live Harness。供应商网关依用户决定继续保留 §1078 质量门，无新增调用。本次没有代码变更，独立 Python lint／类型检查未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.2、§13.4、§17.2，A3 | §1232、§1277 | 原 AI stream Main/CLI/browser、manifest trial | 16 过，三场独立进程与数据库原件核对，DB6 清空 | 外部供应商、JMeter/k6 当前制品、逐模式 E3、跨主机及生产 E4 | 受测 0cf5d0cd0，本节同提交，见 git log |
