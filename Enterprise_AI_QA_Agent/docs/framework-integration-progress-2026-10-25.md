@@ -43267,3 +43267,22 @@ Agent_Server 下以 Agent Python 开启 RUN_LIVE_JMETER_563、RUN_LIVE_JMETER_RE
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/A3 §10.1、§12.2、§13.4 | §1044–1045、§1281 | 原 JMeter smoke／响应／依赖／报告，真实独立 API 与清理回执 | 4 过；正式 Runner 的 18 个执行容器和 1084 个下载证据核验 | 测试夹具自动收尾 Docker 派生键、k6 当前制品、外部 E3/F | 受测 c4c6dc00c，本节同提交，见 git log |
+
+## 1282. v4 A3/E §10.1、§12.2、H06/H11 已完成的 Docker 测试交付按原回执收尾（2026-12-15）
+
+基线 §1281 `e61459fd1`。重新核对 §52–54 的 task_path 顺序修复，§1280 JUnit 摘要一致，此步未重跑审批强杀。§1281 保留 12 键的原因是 isolated_runtime 只收尾逻辑 Agent，所有外部交付一律留存。沿用 §1281 自有键范围、run_resource_cleanup_worker 的两个消费组、PostgresResourceCleanupStore.reconcile 原始操作与结果提交校验，以及固定 redis-py Pipeline.watch 的读后事务。仅限停止自有进程后的 UUID 夹具。无活动租约、库存交付或配额占用，Docker 交付原任务逐条完成、原组无 pending／lag、附带浏览器流为空且已消费才回收。并发变化保留并记录原因。逻辑 Agent 仍经原 handler，Docker 不调用外部适配器。未改生产运行、公开契约或依赖。
+
+1. 原 JMeter 五变体增加退出断言，f1282red **1 失败／100.15s**，`assert 4 == 0`。原 5 条 PG 回执均 completed，逐条核对任务和所有租约字段、5 个容器 ID 均已不存在，WATCH 限定清理本场四键。合成外部身份搭配真实 PG／Redis 的 f1282contract **2 失败、5 过**，原夹具既未回收也未进入只读对账。
+2. f1282green **72 过、2 失败**，真实 JMeter 已过。运行时尚保留红测四键，两个要求起始空库的 Redis 保护用例报 `This fixture requires an empty isolated Redis database`。另加失败、跳过、缺表三场，f1282schema **9 过、1 失败**，真正缺表时 UndefinedTable 中断证据导出。核验缺表场合成任务和 UUID，补清自有五键与仅含两条初始配置的临时表。复用原 to_regclass 判断，缺表时保留交付并继续导出。
+3. 扩展命令在 Agent_Server，以 Agent Python、bigdata-major 内独立 PG19 55440／宿主 55439、Redis DB6、MySQL、RustFS 和缓存 alpine/jmeter:5.6.3 执行。RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_JMETER_RESPONSE 开启，QA_ISOLATED_RUNTIME_REDIS_URL 指向 DB6，QA_JMETER_RESPONSE_DIR 为 C:/f1282finalres。
+
+```powershell
+& $py -X utf8 .codex-logs/f1276_isolated_pg_db6.py tests/test_execution_cli_database_cleanup.py tests/test_execution_worker_cli.py::test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys tests/test_execution_worker_cli.py::test_isolated_runtime_releases_only_persisted_session_event_caches tests/test_performance_fixture_evidence.py tests/test_resource_cleanup_worker.py tests/test_performance_jmeter_live.py -v -rs --tb=short --basetemp=C:/f1282final --junitxml=.codex-logs/f1282final.xml
+```
+
+4. f1282final 从空 DB6 执行 **76 过、1 失败／113.28s**，前述空库和缺表用例全过。第 5 个变体的原 --once Worker 在库存 docker ps 退出 1，未进入第五条交付，断言 `assert 1 == 0`。5 个分配均能匹配原交付和已移除的执行容器，实际只有 4 个 completed 回执，最后一条 lag=1。保留 DB6 该场 6 键，未 ACK、未释放对应配额。C:/f1282finalres/postgres-finally.json SHA256 9c19ca1fe26a5cd2a99c3062eb8d8b94040c6e56bafb32ceb967c3dff1c6811c，redis-retained.json 0c553cb2cb84612eb0811f6160eaaa5f60ca300d06d39ced38c81d4eb96a4a0f。生产日志只提供操作和退出码，不能判断 stderr 原因。复用 §1045 tests.docker_inventory_observation 在相同 CLI 原参数运行时记录脱敏 stderr 和 stdout 摘要，逐个变体校验命令返回，仍要求原 Worker 退出 0。原失败场未追认通过。
+5. 观察组使用原入口仅改启动 Redis 为已核空闲的 DB5（f1282_isolated_pg_db5.py），QA_ISOLATED_RUNTIME_REDIS_URL 同指 DB5。QA_JMETER_RESPONSE_DIR=C:/f1282obsres，以上命令增加 tests/test_docker_inventory_observation.py，basetemp=C:/f1282obs、JUnit=.codex-logs/f1282obs.xml。 **82 过／116.70s，0 skip、0 deselect**，JUnit SHA256 6233e02e506d4307a80ed10adfd19845b1f566ecbb3a0171c341338670ba2979。10 次 docker ps 全部返回 0，5 条 completed，4 键自动回收，DB5 空且无其他客户端。DB6 六键 DUMP 摘要均未变，DB12 历史清理流摘要不变。保留两条中继断连，独立 PG 均停机后核验清理。三个测试文件 compileall、限定 diff --check 通过。Agent 环境无独立 Python lint／类型工具。未重新拉镜像、访问共享 PG 或调用供应商。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E §10.1、§12.2、H06/H11 | §1044–1045、§1281–1282 | test_execution_worker_cli、test_execution_cli_database_cleanup、test_performance_jmeter_live | 实际 JMeter 及原 Worker、十个边界与消费方 82 过 | 原 ps 退出 1 的首因和 DB6 未结交付、k6 当前制品、外部 E3/F | 本节同提交，见 git log |

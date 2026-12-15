@@ -26,7 +26,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from redis.asyncio import Redis
-from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ConnectionError as RedisConnectionError, WatchError
 
 from test_agent_case_assessment import receipt
 from test_case_planning import finish, item
@@ -121,17 +121,28 @@ class Processes:
             err.close()
 
 
-async def settle_owned_agent_lease_cleanup(settings, suffix, redis_url):
-    """Finish only the logical agent cleanups from this stopped test runtime."""
+async def settle_owned_lease_cleanup(settings, suffix, redis_url):
+    """Settle logical leases and retire only proven, ACKed Docker test state."""
     from src.infrastructure.redis_task_queue import QueuedTask
     from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
     from src.runtime.resource_cleanup_worker import ResourceCleanupTaskHandler
-    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+    from src.runtime.resource_lease_manager import ExpiredResourceLease, RedisResourceLeaseManager
 
     assert re.fullmatch("[0-9a-f]{16}", suffix)
     assert settings.database.postgres_database == f"up_execution_cli_{suffix}"
     namespace = f"qa:test:lease:{suffix}"
     stream = f"qa:test:{suffix}:cleanup"
+    browser = f"{stream}:browser:{settings.orchestration.resource_browser_host_id}"
+    group = f"qa:test:{suffix}:workers"
+
+    def retain(reason):
+        LOGGER.warning("test_owned_redis_lease_cleanup_retained",
+            extra={"namespace": namespace, "reason": reason})
+
+    async def drained(pipe, key, expected):
+        groups = await pipe.xinfo_groups(key)
+        return (len(groups) == 1 and groups[0]["name"] == expected
+            and groups[0]["pending"] == 0 and groups[0].get("lag") == 0)
 
     def is_owned_logical_agent(payload):
         return (payload.get("cleanup_stream") == stream
@@ -150,29 +161,62 @@ async def settle_owned_agent_lease_cleanup(settings, suffix, redis_url):
                 for key in registered)):
             # Redis TIME and the original reaper determine which leases expired.
             await manager.reap_expired(limit=len(registered))
-        active = await client.exists(*(namespace + ":" + key for key in (
-            "lease:metadata", "lease:registry", "cleanup:inventory_deliveries")))
-        usage = await client.hgetall(namespace + ":quota:usage")
-        deliveries = [QueuedTask(message_id=message_id, payload=json.loads(fields["payload"]))
-            for message_id, fields in await client.xrange(stream)]
-        needs_external_cleanup = any(
-            delivery.payload.get("task_type") != "cleanup_task"
-            or not is_owned_logical_agent(delivery.payload)
-            for delivery in deliveries
-        )
-        if active or any(int(value) for value in usage.values()) or needs_external_cleanup:
-            LOGGER.warning("test_owned_redis_lease_cleanup_retained",
-                extra={"namespace": namespace, "delivery_count": len(deliveries)})
-            return
-        if deliveries:
-            store = PostgresResourceCleanupStore(settings)
-            await store.initialize()
-            handle = ResourceCleanupTaskHandler(store, manager=manager)
+        active = tuple(namespace + ":" + key for key in (
+            "lease:metadata", "lease:registry", "cleanup:inventory_deliveries"))
+        usage = namespace + ":quota:usage"
+        owned = [stream, namespace + ":quota:limits", namespace + ":fencing:agent"]
+        docker_fence = namespace + ":fencing:docker"
+        async with client.pipeline() as pipe:
+            await pipe.watch(*owned, *active, usage, browser, docker_fence)
+            if await pipe.exists(*active) or any(int(v) for v in (await pipe.hgetall(usage)).values()):
+                return retain("active_leases")
+            deliveries = [QueuedTask(message_id=message_id, payload=json.loads(fields["payload"]))
+                for message_id, fields in await pipe.xrange(stream)]
+            agents, containers = [], []
             for delivery in deliveries:
-                await handle(delivery)
-        owned = (stream, namespace + ":quota:limits", namespace + ":fencing:agent")
-        await client.delete(*owned)
-        assert not await client.exists(*owned)
+                payload = delivery.payload
+                if payload.get("task_type") != "cleanup_task" or payload.get("cleanup_stream") != stream:
+                    return retain("foreign_delivery")
+                if is_owned_logical_agent(payload):
+                    agents.append(delivery)
+                elif payload.get("resource_type") == "docker" and payload.get("external_resource_id"):
+                    lease = ExpiredResourceLease.from_payload(payload)
+                    if payload.get("task_id") != "task_cleanup_" + lease.lease_token:
+                        return retain("docker_task_identity")
+                    containers.append((payload["task_id"], lease))
+                else:
+                    return retain("unverified_resource")
+            store = PostgresResourceCleanupStore(settings)
+            if containers:
+                if not await drained(pipe, stream, group + ":cleanup"):
+                    return retain("unsettled_cleanup_group")
+                if await pipe.exists(browser):
+                    if await pipe.xlen(browser) or not await drained(pipe, browser, group + ":browser-cleanup"):
+                        return retain("unsettled_browser_stream")
+                    owned.append(browser)
+                # Never dispatch an external adapter or turn a failed receipt into success.
+                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                    cur.execute("SELECT to_regclass(%s) AS existing",
+                        (settings.database.postgres_resource_cleanup_table,))
+                    if not cur.fetchone()["existing"]:
+                        return retain("missing_cleanup_table")
+                for task_id, lease in containers:
+                    proof = await store.reconcile(task_id, lease, namespace=namespace)
+                    if proof.receipt_task_id != task_id or proof.terminal_status != "completed":
+                        return retain("docker_receipt_unproven")
+                owned.append(docker_fence)
+            if agents:
+                await store.initialize()
+                handle = ResourceCleanupTaskHandler(store, manager=manager)
+                for delivery in agents:
+                    await handle(delivery)
+            pipe.multi()
+            pipe.delete(*owned)
+            try:
+                await pipe.execute()
+            except WatchError:
+                return retain("concurrent_redis_change")
+            assert not await client.exists(*owned)
 
 
 @asynccontextmanager
@@ -273,7 +317,7 @@ async def isolated_runtime(
         await processes.close()
         session_cache_keys = set()
         if created_database:
-            await settle_owned_agent_lease_cleanup(settings, suffix, redis_url)
+            await settle_owned_lease_cleanup(settings, suffix, redis_url)
             # Preserve actual failed state too, before this owned database is removed.
             with postgres_connect(settings) as conn, conn.cursor() as cur:
                 original_tables = {}

@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from redis.asyncio import Redis
 
 from src.application.performance.perf_runner_service import PerfRunnerService
 from src.core.request_context import bind_request_context
@@ -105,8 +106,12 @@ async def test_actual_jmeter_smoke_status_and_response_chain(tmp_path):
                         observations.append({"variant": variant, "passed": smoke.passed, "expected": expected,
                             "exit_code": runner.last.exit_code, "events": events, "request_count": len(events)})
                         write_json(evidence / "observations.json", observations)
-                        child = processes.start("jmeter-cleanup-" + variant, "-m", "src.cli.run_resource_cleanup_worker", "--once", "--worker-id", "jmeter-response-cleanup")
+                        inventory = evidence / (variant + "-cleanup-inventory.jsonl")
+                        child = processes.start("jmeter-cleanup-" + variant, "-m", "tests.docker_inventory_observation",
+                            str(inventory), "--once", "--worker-id", "jmeter-response-cleanup")
                         assert await processes.wait(child) == 0
+                        queries = [json.loads(line) for line in inventory.read_text(encoding="utf-8").splitlines()]
+                        assert queries and all(q["exit_code"] == 0 and not q["timed_out"] for q in queries)
                     assert [o["passed"] for o in observations] == [o["expected"] for o in observations], observations
                     assert [o["request_count"] for o in observations] == [3, 3, 3, 3, 6], observations
                     assert all(e["path"] == "/missing" for e in observations[3]["events"])
@@ -116,6 +121,11 @@ async def test_actual_jmeter_smoke_status_and_response_chain(tmp_path):
                         assert consumer["authorization_accepted"] and consumer["credential_sha256"] == source["issued_sha256"]
                     write_json(evidence / "facts.json", {"scope": "actual JMeter/owned HTTP/production runner and objects; no Agent/model",
                         "project_id": project["id"], "session_id": session["id"], "observations": observations})
+        orchestration = settings.orchestration
+        namespace = orchestration.resource_lease_namespace
+        async with Redis.from_url(settings.database.redis_url) as redis:
+            assert await redis.exists(orchestration.cleanup_task_stream, orchestration.browser_cleanup_task_stream,
+                namespace + ":quota:limits", namespace + ":fencing:docker") == 0
     finally:
         await target.close()
         write_json(evidence / "target-events.json", target.events)

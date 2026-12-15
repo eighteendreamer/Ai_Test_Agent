@@ -1,18 +1,85 @@
 """The CLI fixture must observe server disconnect after disposing its pool."""
+from dataclasses import asdict, replace
 import json
 import os
 from threading import Timer
+from uuid import uuid4
 
 import pytest
+from redis.asyncio import Redis
 
 from src.core.config import get_settings
 from src.infrastructure.sqlalchemy_runtime import postgres_engine
+from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
 from tests.test_execution_worker_cli import isolated_runtime
 from tests.test_case_plan_run_creation import _wait_for_postgres_backend_exit
+from tests.test_resource_cleanup_worker import expired_lease
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
     reason="requires the original isolated PostgreSQL/MySQL/RustFS fixture and explicit Redis")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", [
+    "completed", "missing", "no_table", "failed", "skipped", "drift", "pending", "lag", "browser", "race",
+])
+async def test_cli_docker_cleanup_requires_original_completion_and_drained_streams(tmp_path, state, monkeypatch):
+    # Synthetic external identity. Redis groups and the PG result commit are real.
+    async with Redis.from_url(os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"], decode_responses=True) as redis:
+        async with isolated_runtime(tmp_path) as (settings, _, _, _, _):
+            config = settings.orchestration
+            stream, browser = config.cleanup_task_stream, config.browser_cleanup_task_stream
+            group = config.redis_task_consumer_group + ":cleanup"
+            namespace = config.resource_lease_namespace
+            keys = (stream, browser, namespace + ":quota:limits", namespace + ":fencing:docker")
+            await redis.xgroup_create(stream, group, id="0", mkstream=True)
+            await redis.xgroup_create(browser, config.redis_task_consumer_group + ":browser-cleanup",
+                id="0", mkstream=True)
+            await redis.hset(keys[2], "global:all", "1")
+            await redis.set(keys[3], "7")
+            lease = replace(expired_lease("docker", "slot", "a" * 64),
+                lease_token=uuid4().hex, allocation_id=uuid4().hex)
+            task_id = "task_cleanup_" + lease.lease_token
+            payload = dict(asdict(lease), task_id=task_id, task_type="cleanup_task", cleanup_stream=stream)
+            if state == "drift":
+                payload["external_resource_id"] = "b" * 64
+            message_id = await redis.xadd(stream, {"payload": json.dumps(payload)})
+            if state != "lag":
+                assert await redis.xreadgroup(group, "worker", {stream: ">"})
+                if state != "pending":
+                    assert await redis.xack(stream, group, message_id) == 1
+            if state == "browser":
+                await redis.xadd(browser, {"payload": "{}"})
+            store = PostgresResourceCleanupStore(settings)
+            if state != "no_table":
+                await store.initialize()
+            status = state if state in {"failed", "skipped"} else "completed"
+            if state not in {"missing", "no_table"}:
+                await store.begin(task_id, lease, worker_id="worker", namespace=namespace)
+                await store.finish(task_id, worker_id="worker", status=status, lease=lease,
+                    error_type="DockerCommandError" if state == "failed" else None)
+            if state == "race":
+                reconcile = PostgresResourceCleanupStore.reconcile
+
+                async def concurrent_write(self, *args, **kwargs):
+                    result = await reconcile(self, *args, **kwargs)
+                    await redis.incr(keys[3])
+                    return result
+
+                monkeypatch.setattr(PostgresResourceCleanupStore, "reconcile", concurrent_write)
+            original = [await redis.dump(key) for key in keys]
+        try:
+            if state == "completed":
+                assert await redis.exists(*keys) == 0
+            else:
+                assert [await redis.dump(key) for key in keys[:3]] == original[:3]
+                assert await redis.get(keys[3]) == ("8" if state == "race" else "7")
+            records = json.loads((tmp_path / "postgres-finally.json").read_bytes())
+            assert [row["status"] for row in records.get("postgres_resource_cleanup_table", [])] == (
+                [] if state in {"missing", "no_table"} else [status])
+        finally:
+            await redis.delete(*keys)
 
 
 @pytest.mark.asyncio
