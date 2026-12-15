@@ -43226,3 +43226,23 @@ agent_web 实跑 `npm.cmd test -- src/views/KnowledgeView.projectSwitch.test.ts`
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.2–13.3、H10 | §1275、§1278–1279 | test_recording_knowledge_product、录制／图／资源消费者与前端项目切换 | 原 2 红 → 2 过，扩展 29 过，前端 4 过 | 其它项目目录消费者按真实失败续接，其它模式 E3、供应商与部署 E4 仍待验收 | 本节同提交，见 git log |
+
+## 1280. v4 P0/F §8.3、§14.3、§17.2、H03/H12 原审批强杀与当前制品四存储恢复（2026-12-15）
+
+基线 `ca4133d78`。沿 §52–54、§1264–1265 复验原审批样本，并复用原独立安装、正式 Main／CLI 与备份恢复入口验证 §1266、§1268 之后的当前运行制品。§1279 的重启读回证据指 API 进程重启及同一浏览器页面刷新。此次为当前代码验收，生产运行时无修改。
+
+Agent_Server 下以 Agent Python、空闲 Redis DB6、bigdata-major 自有临时 PG19（宿主 55439、容器 55440）运行。FRAMEWORK_BACKUP_POSTGRES_CONTAINER、FRAMEWORK_BACKUP_MYSQL_CONTAINER 均设 bigdata-major，FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=55440；QA_RELEASE_WHEELHOUSE 为 C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/f517-cache-wheels；FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=C:/qa-saver-conformance-20261208。RUN_OFFLINE_RELEASE_INSTALL、RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_BACKUP_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_RUSTFS_TESTS、QA_RUN_LIVE_RUSTFS_TESTS 置 1。
+
+```powershell
+& $py -X utf8 .codex-logs/f1276_isolated_pg_db6.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_framework_saver_conformance.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/qa-1280-e4 --junitxml=.codex-logs/f1280-e4.xml
+```
+
+**43 过／922.22s，0 skip、0 deselect**，JUnit SHA256 bfae2acccb51d388a0f39d60a1c2236ca0ff62658dc69b296fb3b97fed069610。7 项 Delta、32 项严格终态、§53 原拒绝审批强杀和两条固定官方 Saver 门。原生 messages 身份、顺序、内容块、签名和 metadata 继续严格比较。固定官方源为 fde3068970679184b68d3d068a92c83c966a4888；官方内部适用项 66 过，运行时未提供的 delete_for_runs、copy_thread、prune 三项未执行。
+
+两份隔离环境使用 115 个原锁 wheel、--no-index 和 --require-hashes，pip check 均通过。安装试验归档 a7037f689、b9b7aed30 的 CRC、长度和 SHA256 均复核。实际恢复场的同版本源归档 ca4133d78 为 3739220 字节，SHA256 942636b59c115e62ed890aec1d766d7e95f1283998ff3222b95e9397f28821f1，CRC 复核通过。18 个独立进程记录绑定该制品，严格预检通过、保留审计 complete。原审批从 pending 到 approved／delivered，获得原应用回执，模型账本从 1 到 5，正式条目 passed、6 次本机受控模型请求和 4 条原生消息。installed-application-inventory-result.json SHA256 acfbc445abf18b89eeeea2e26c578eb7f6aa4cf44cf86f75595f2c4b5a6ec2f3；manifest-restore-evidence.json SHA256 0d31c2dc9ec04178818ca480012dcf6d958cb6b5bdb389d6120693178b61848d。
+
+实际 PostgreSQL、MySQL、Redis、RustFS 恢复后，原数据清单复核一致。隔离 PG 和 MySQL 目标无连接后已释放，按 3 个原及恢复会话清理 5 个自有 Redis 键。DB6 空且无其他客户端、DB12 原清理流摘要仍为 775f261afd635a130746526a50f1522d6f8bec308404851cfd12bcc2339c5b4f。子进程 stderr 无 traceback，保留 14 条中继断连。独立 PG 显式停机并清理。此次使用同一宿主的测试进程和受控模型，正式生产灰度、跨主机回滚、存量排空及真实供应商门待验收。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/F §8.3、§14.3、§17.2、H03/H12 | §52–54、§1264–1268、§1280 | 原强杀、Delta、native terminal、固定 Saver、installed application inventory | 43 过，当前归档四存储／原审批通过 | 新旧制品跨机交接、生产灰度和存量排空、D/E 外部质量门 | 受测 ca4133d78，本节同提交，见 git log |
