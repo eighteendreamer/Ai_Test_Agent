@@ -39,24 +39,16 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_P
     reason="actual cached k6/JMeter, owned HTTP, isolated MySQL/PostgreSQL/RustFS and explicit Redis")]
 
 
-async def restore_redis_baseline(redis, baseline_keys, evidence):
-    after_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
-    created_keys = sorted(set(after_keys) - set(baseline_keys))
-    metadata_count = await redis.hlen("qa:lease:metadata")
-    usage = await redis.hgetall("qa:quota:usage")
-    if metadata_count or any(int(value) != 0 for value in usage.values()):
-        write_json(evidence / "redis-cleanup.json", {"created_keys": created_keys,
-            "remaining_keys": after_keys, "baseline_keys": baseline_keys, "restored": False,
-            "lease_metadata_count": metadata_count, "quota_usage": usage,
-            "retained_due_to": "unsettled_cleanup"})
-        raise AssertionError("unsettled cleanup: preserve original Redis keys for reconciliation")
-    if created_keys:
-        await redis.delete(*created_keys)
-    final_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
-    cleanup = {"created_keys": created_keys, "remaining_keys": final_keys,
-        "baseline_keys": baseline_keys, "restored": final_keys == baseline_keys}
+async def verify_redis_baseline(redis, baseline_keys, evidence):
+    # isolated_runtime already settles proven receipts and owned session keys.
+    # A key appearing after the initial SCAN is not proof of ownership.
+    remaining = sorted({str(key) async for key in redis.scan_iter(count=100)})
+    cleanup = {"created_keys": sorted(set(remaining) - set(baseline_keys)),
+        "remaining_keys": remaining, "baseline_keys": baseline_keys, "restored": remaining == baseline_keys}
+    if not cleanup["restored"]:
+        cleanup["retained_due_to"] = "unsettled_cleanup"
     write_json(evidence / "redis-cleanup.json", cleanup)
-    assert cleanup["restored"], cleanup
+    assert cleanup["restored"], "unsettled cleanup: preserve original Redis keys for reconciliation"
 
 
 @pytest.mark.parametrize("engine", ["k6", "jmeter"])
@@ -107,12 +99,14 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
 
         do_GET = do_POST = do_PUT = do_PATCH = receive
 
-    server = ThreadingHTTPServer(("0.0.0.0", 0), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
     class Docker(DockerResourceManager):
         async def _command(self, args, *, timeout):
+            if args[0] == "create":
+                args = [args[0], "--pull=never", *args[1:]]
             result = await super()._command(args, timeout=timeout)
             commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
             write_json(evidence / "docker-commands.json", commands)
@@ -245,6 +239,6 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
             if path.suffix in {".stdout", ".stderr"} or path.name == "postgres-finally.json":
                 shutil.copyfile(path, evidence / path.name)
         try:
-            await restore_redis_baseline(redis, baseline_keys, evidence)
+            await verify_redis_baseline(redis, baseline_keys, evidence)
         finally:
             await redis.aclose()

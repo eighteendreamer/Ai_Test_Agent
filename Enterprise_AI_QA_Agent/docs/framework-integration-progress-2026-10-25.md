@@ -43357,3 +43357,17 @@ Agent_Server 以 §1284 同一隔离入口，QA_ISOLATED_RUNTIME_REDIS_URL 指�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§16、§17.2.3、H05/H11 | §1283–1284、§1286 | TestCaseContentDialog、TestCaseAuthoring、test_case_version_reviews_product | 77 前端、22 服务及产品通过 | 完整导入、领域 E3、真实供应商与跨机 F | 本节同提交，见 git log |
+
+## 1287. v4 A3/E §10.1、§12.2、H06/H11 公共性能测试不得按 Redis 扫描差集删键（2026-12-15）
+
+基线 a5af37113。§1282 的 DB6 有 6 个保留键，原 Docker 测试退出前缺 1 次消费。旧公共 HTTP 测试额外检查无命名空间的 qa:lease:metadata / qa:quota:usage，然后删除 SCAN 差集。按原 6 键形状和同期写入的外部会话键分别复现，两项均 **DID NOT RAISE**，仅在替身中观察误删。DB6 没有参与写测，前后只读比对 6 个 DUMP SHA256 全部一致。
+
+参考 §1282 的 isolated_runtime → settle_owned_lease_cleanup 已经根据原 PG 回执、消费组与 WATCH 处理自有资源。去掉第二条删除路径，verify_redis_baseline 只记录差异并失败，不改残留。原无租约／无配额但仍有三键的样本纳入 unproven 负例，真实已结算验证仍须回到空基线。真实 Redis 再覆盖非默认前缀、异任务、旧前缀租约／配额及 DUMP 原件不变。公共 HTTP 只监听回环，create 禁止拉取。
+
+Agent_Server 沿 §1286 DB5 隔离入口，RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS=1。执行 `& $py -X utf8 .codex-logs/f1282_isolated_pg_db5.py tests/test_performance_fixture_evidence.py tests/test_execution_cli_database_cleanup.py tests/test_resource_cleanup_worker.py -v -rs --tb=short --basetemp=C:/f1287live --junitxml=.codex-logs/f1287live.xml`，**78 过／22.37s**，JUnit SHA256 82a88e6e61642c4d8a944d0d5bd73d3581264b3d80c0b7c2164b5bfa35e68fbc。
+
+追加 RUN_LIVE_PERF_PUBLIC_HTTP=1、QA_PERF_PUBLIC_HTTP_DIR=C:/f1287publicev、ORCHESTRATION__K6_DOCKER_IMAGE=grafana/k6:2.2.0，同入口执行 test_performance_public_http_live.py::test_public_tool_preserves_http_request_and_restart 的 json-jmeter、json-k6 两参数，**1 过 1 败／129.67s**，JUnit SHA256 d2e5103035e2f363c5047e164d65c1a74d92775ec4dc7773670f9dad5765816b。两场清理核对均返回基线。JMeter 51 次 POST（3 冒烟、48 负载），恢复 0 新请求，独立 API 重启读回、2 张 completed 回执。facts.json SHA256 fe6456ae089dc2576a7046402a152a0637ee3a4b568a09d03e93210a186334a3。k6 在 image inspect 仍选 latest 而失败，未发目标请求，移交 §1288。两组 0 skip、0 deselect，未选 text 两场。保留 6 条中继断连。DB5 空、DB12 摘要不变，独立 PG 已停机清理。compileall 和限定 diff check 通过，未另跑 Python 静态检查。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E §10.1、§12.2、H06/H11 | §1282、§1287 | test_performance_public_http_live、test_performance_fixture_evidence | 2 红，扩大 78 过，公共 JMeter 过，k6 镜像选择失败 | 镜像配置跨层一致性与四场正式验收、DB6 原未结交付、外部 E3/F | 本节同提交，见 git log |

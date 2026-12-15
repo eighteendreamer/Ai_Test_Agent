@@ -17,12 +17,37 @@ from src.runtime.postgres_resource_allocation_store import PostgresResourceAlloc
 from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
 from src.schemas.resource_cleanup import DockerResourceAbsenceObservation, DockerResourceQueryObservation
 from test_execution_worker_cli import isolated_runtime
-from test_performance_public_http_live import restore_redis_baseline
+from test_performance_public_http_live import verify_redis_baseline
 from tests.test_resource_cleanup_worker import expired_lease
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("unsettled", ["lease", "quota", "settled"])
+@pytest.mark.parametrize("residual", ["retained", "foreign"])
+async def test_public_http_final_check_preserves_unowned_and_unsettled_keys(tmp_path, residual):
+    # §1282 retained one undelivered Docker cleanup. Preserve the captured
+    # six-key shape without connecting to its DB or copying lease contents.
+    prefix = "qa:test:lease:30f6a338ebdc4275:"
+    stream = "qa:test:30f6a338ebdc4275:cleanup"
+    keys = {prefix + tail for tail in ("fencing:docker", "lease:metadata", "quota:limits", "quota:usage")}
+    keys.update({stream, stream + ":browser:local-browser-host"})
+    if residual == "foreign":
+        keys = {"qa:session:another-test:events"}
+    original = keys.copy()
+
+    class Redis:
+        async def scan_iter(self, **kwargs):
+            for key in sorted(keys):
+                yield key
+
+    with pytest.raises(AssertionError, match="unsettled cleanup"):
+        await verify_redis_baseline(Redis(), [], tmp_path)
+    assert keys == original
+    evidence = json.loads((tmp_path / "redis-cleanup.json").read_text(encoding="utf-8"))
+    assert not evidence["restored"] and evidence["remaining_keys"] == sorted(original)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unsettled", ["lease", "quota", "unproven", "settled"])
 async def test_redis_baseline_never_erases_unsettled_cleanup(tmp_path, unsettled):
     # The actual inventory timeout left two retired allocations before finally
     # erased their registry. Keep the same keys/counts, without real capabilities.
@@ -31,26 +56,24 @@ async def test_redis_baseline_never_erases_unsettled_cleanup(tmp_path, unsettled
         keys.add("qa:lease:metadata")
     if unsettled == "quota":
         keys.add("qa:quota:usage")
+    if unsettled == "settled":
+        keys = set()  # The owning runtime has already removed the verified keys.
     original_keys = keys.copy()
     deleted = []
     class Redis:
         async def scan_iter(self, **_kwargs):
             for key in sorted(keys):
                 yield key
-        async def hlen(self, key):
-            return 2 if key == "qa:lease:metadata" and unsettled == "lease" else 0
-        async def hgetall(self, key):
-            return {"global:all": "2"} if key == "qa:quota:usage" and unsettled == "quota" else {}
         async def delete(self, *names):
             deleted.extend(names)
             keys.difference_update(names)
     if unsettled == "settled":
-        await restore_redis_baseline(Redis(), [], tmp_path)
-        assert not keys and set(deleted) == original_keys
+        await verify_redis_baseline(Redis(), [], tmp_path)
+        assert not keys and not deleted
         assert json.loads((tmp_path / "redis-cleanup.json").read_text(encoding="utf-8"))["restored"]
     else:
         with pytest.raises(AssertionError, match="unsettled cleanup"):
-            await restore_redis_baseline(Redis(), [], tmp_path)
+            await verify_redis_baseline(Redis(), [], tmp_path)
         assert not deleted and keys == original_keys
         evidence = json.loads((tmp_path / "redis-cleanup.json").read_text(encoding="utf-8"))
         assert evidence["restored"] is False and evidence["remaining_keys"] == sorted(original_keys)
@@ -58,12 +81,17 @@ async def test_redis_baseline_never_erases_unsettled_cleanup(tmp_path, unsettled
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.getenv("RUN_LIVE_REDIS_TESTS") != "1", reason="requires explicit isolated Redis")
-@pytest.mark.parametrize("unsettled", ["lease", "quota"])
+@pytest.mark.parametrize("unsettled", ["lease", "quota", "namespaced", "foreign"])
 async def test_actual_redis_retains_original_unsettled_keys(tmp_path, unsettled):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL")
     assert redis_url, "Explicit isolated Redis URL is required"
     redis = Redis.from_url(redis_url, decode_responses=False)
     owned_keys = ["qa:tasks:cleanup", "qa:lease:metadata" if unsettled == "lease" else "qa:quota:usage"]
+    if unsettled == "namespaced":
+        suffix = uuid4().hex[:16]
+        owned_keys = [f"qa:test:{suffix}:cleanup", f"qa:test:lease:{suffix}:lease:metadata"]
+    elif unsettled == "foreign":
+        owned_keys = ["qa:test:foreign:cleanup", "qa:test:other:quota:limits"]
     assert await redis.dbsize() == 0, "This fixture requires an empty isolated Redis database"
     try:
         await redis.xadd(owned_keys[0], {"payload": "owned-fixture-delivery"})
@@ -73,7 +101,7 @@ async def test_actual_redis_retains_original_unsettled_keys(tmp_path, unsettled)
         decoded = Redis.from_url(redis_url, decode_responses=True)
         try:
             with pytest.raises(AssertionError, match="unsettled cleanup"):
-                await restore_redis_baseline(decoded, [], tmp_path)
+                await verify_redis_baseline(decoded, [], tmp_path)
         finally:
             await decoded.aclose()
         assert {key: await redis.dump(key) for key in owned_keys} == originals
@@ -81,6 +109,9 @@ async def test_actual_redis_retains_original_unsettled_keys(tmp_path, unsettled)
         # Only synthetic keys created above; no resource or real lease is attached.
         await redis.delete(*owned_keys)
         await redis.aclose()
+    async with Redis.from_url(redis_url, decode_responses=True) as decoded:
+        await verify_redis_baseline(decoded, [], tmp_path)
+        assert await decoded.dbsize() == 0
 
 
 @pytest.mark.asyncio
