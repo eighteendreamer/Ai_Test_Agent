@@ -43188,3 +43188,23 @@ JMeter 5.6.3 当前标签及 §1044 历史 ID、justb4/jmeter 和 k6 都没有�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.2、§13.4、§17.2，A3 | §1232、§1277 | 原 AI stream Main/CLI/browser、manifest trial | 16 过，三场独立进程与数据库原件核对，DB6 清空 | 外部供应商、JMeter/k6 当前制品、逐模式 E3、跨主机及生产 E4 | 受测 0cf5d0cd0，本节同提交，见 git log |
+
+## 1278. v4 A3/C/E §10–13、H06/H10 录制图回归释放真实 Bolt 连接（2026-12-15）
+
+基线 `8b119617e`。复用本机现有 Memgraph 3.12.0 容器，起点为停止、Bolt 仅绑 127.0.0.1:7687。杀进程和改配置均未用于红绿测试。首次完整 UI 组使用独立 PG19／Redis DB6 和真实 Chromium、MySQL、RustFS、Memgraph，test_recording_replay_product、test_recording_knowledge_product、test_recording_graph_store、test_memgraph_resource_cleanup **15 过、8 败、0 skip、0 deselect／216.97s**，JUnit SHA256 a30a0ded5b1405046a927dcdea9268f919bd828a4db7202fe2921cbc91931af3。漂移回放、API 重启与真实报表通过。知识页面两个参数均因旧 .project-card 超时，留给下一步。六个真实 Bolt owner 在关闭前均得到 2 条连接，期望为 1。
+
+将原 live 图收敛场与原 recording owner 关闭场连续运行，在同进程复现 **1 过、1 败／6.10s**，JUnit SHA256 8108a9c8f2b361ebcbbc63445adf7062b15c14590795ec1e5442449257f10c4c。根因是 live 图用例在 finally 删除本场子图后未关闭它创建的 RecordingGraphStore。复用 RecordingGraphStore.close → MemgraphRuntimeProvider.close，在删除失败时也执行 owner 关闭。原六类 owner 的真实连接数、关闭后归零和幂等断言保持。
+
+Agent_Server，以 Agent Python运行。RUN_LIVE_RECORDING_MEMGRAPH=1、MEMGRAPH_CLEANUP_TEST_PORT=7687、DATABASE__MEMGRAPH_HOST=127.0.0.1、DATABASE__MEMGRAPH_PORT=7687。定向命令为 `& $py -X utf8 -m pytest tests/test_recording_graph_store.py::test_live_finalize_converges_element_and_keeps_action_stream 'tests/test_memgraph_resource_cleanup.py::test_normal_owner_shutdown_releases_real_memgraph_connection[recording]' -q -rs --tb=short`，**2 过／6.08s**，JUnit SHA256 85be2c9049283344f111ac94f1a196bac5e569a7cfd61da27197b4345c327cfe。
+
+扩展组首次 **26 过、12 败／8.62s**，JUnit SHA256 986610fe3f9e6f433e00b7cc720fc0df9b7269586e4682bfb7d552db43a5e566。12 个 payload 场都缺同一个工作树历史抓包 pg-events.json。保留已有删除状态，从 HEAD 读取同一 Git blob 到 C:/qa-1278-original 的原相对位置，SHA256 5d0df60b2c7b56533b956a52121ed58a95cd3623cc7861501547dad583084acb；拷贝该测试文件原字节，仍载入当前实际 src，原始回放正负例 12 过。联合复验命令如下，PYTHONPATH 指向当前 Agent_Server 和 tests。
+
+```powershell
+& $py -X utf8 -m pytest -c pyproject.toml tests/test_recording_graph_store.py tests/test_memgraph_resource_cleanup.py tests/test_knowledge_graph_service.py C:/qa-1278-original/Agent_Server/tests/test_recording_knowledge_payloads.py -q -rs --tb=short --basetemp=C:/qa-1278-bolt-final --junitxml=.codex-logs/f1278-bolt-final.xml
+```
+
+**38 过／7.53s，0 skip、0 deselect**，JUnit SHA256 5bc7862f839d6751dfeafd527a1fd9588d6942e57222a228654a2a66e40b8868。六类 owner 的真实 Bolt 连接完整通过，payload 使用同一历史原件与受控查询替身。限定 compileall、diff --check 通过，独立 lint／类型检查未跑。临时 PG 已确认停机清理，DB6 复查为空，Memgraph 已恢复停止（退出码 0）。无生产代码、依赖、镜像或共享 PG 配置变更。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/C/E、H06/H10 | §1002、§1275、§1278 | test_recording_graph_store、真实 owner 关闭与 payload 原件 | 最小组合 1 败 → 2 过；联合 38 过；真实回放报表通过 | 图知识浏览器两个参数、历史样本在常规工作树内的归属、逐模式 E3/F | 本节同提交，见 git log |

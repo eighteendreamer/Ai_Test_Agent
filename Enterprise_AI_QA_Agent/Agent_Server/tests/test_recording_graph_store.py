@@ -333,7 +333,10 @@ def test_live_finalize_converges_element_and_keeps_action_stream() -> None:
         assert count("MATCH (e:Element {project_id: $project_id}) RETURN count(e) AS cnt") == 1
         assert count("MATCH (p:Page {project_id: $project_id}) RETURN count(p) AS cnt") == 2
     finally:
-        store._provider.execute_write(
-            "MATCH (n {project_id: $project_id}) DETACH DELETE n",
-            {"project_id": project_id},
-        )
+        try:
+            store._provider.execute_write(
+                "MATCH (n {project_id: $project_id}) DETACH DELETE n",
+                {"project_id": project_id},
+            )
+        finally:
+            asyncio.run(store.close())
