@@ -6,10 +6,15 @@ catalog entry plus structured reasoning.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+import logging
 from typing import Any
 
 from src.application.images.image_catalog import CatalogImageEntry, ImageCatalog
+from src.core.config import Settings
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -130,6 +135,38 @@ class ImageResolver:
             scenario=scenario,
             engine=engine,
         )
+
+    def resolve_configured_engine(self, engine: str, settings: Settings | None) -> ImageResolutionResult:
+        """Apply the same server-side defaults as DockerManagementService._template_specs."""
+        if engine not in {"k6", "jmeter"}:
+            return ImageResolutionResult(ok=False, engine=engine, error_category="image_unavailable",
+                reason="unsupported performance engine")
+        if settings is None:
+            return self.resolve_for_engine(engine)
+
+        config = settings.orchestration
+        key = config.jmeter_docker_image_key if engine == "jmeter" else config.k6_docker_image_key
+        image = config.jmeter_docker_image if engine == "jmeter" else config.k6_docker_image
+        result = self.resolve_by_key(key) if key else self.resolve_for_engine(engine)
+        if not result.ok:
+            # A legacy local key may have no catalog entry (§472). Preserve
+            # the original configured-image path and expose it to selectors.
+            LOGGER.warning("performance_image_key_unavailable", extra={"engine": engine,
+                "error_category": result.error_category, "fallback_used": bool(image)})
+            if not image:
+                return result
+            return ImageResolutionResult(ok=True, engine=engine, domain="performance",
+                selected_image=image, selected_image_key=key, fallback_used=True,
+                reason="using configured engine image because the catalog key is unavailable")
+        if result.domain != "performance" or result.engine != engine:
+            LOGGER.error("performance_image_key_incompatible", extra={"engine": engine,
+                "catalog_engine": result.engine, "catalog_domain": result.domain})
+            raise ValueError("incompatible performance image key")
+        if result.selected_image_key == f"perf_{engine}_default" and image and image != result.selected_image:
+            LOGGER.info("performance_image_config_applied", extra={"engine": engine,
+                "image_key": result.selected_image_key})
+            return replace(result, selected_image=image, reason=f"configured image for {result.selected_image_key}")
+        return result
 
     def resolve_by_key(self, image_key: str) -> ImageResolutionResult:
         entry = self._catalog.get(image_key)

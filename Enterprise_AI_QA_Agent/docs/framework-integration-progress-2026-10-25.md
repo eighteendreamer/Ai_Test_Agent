@@ -43383,3 +43383,26 @@ Agent_Server 执行 `& $py -X utf8 -m pytest tests/test_performance_typed_respon
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.2、§13、H05/H11 | §1284、§1287–1288 | 51 份固定输入及来源、6 个性能测试模块 | 45 个历史路径失败消除，针对性 93 过 | 实际双引擎跨层配置及其余 E3/F | 本节同提交，见 git log |
+
+## 1289. v4 E §12.2、§16–17、H06/H11 性能引擎配置从选择到正式执行一致（2026-12-15）
+
+延续 ef38ea009 的失败，前置样本已提交 8227a9646。§1287 运行时实际读出 k6:2.2.0，管理清单一致，模式、编译器、容器、引擎选择工具和高层 Runner 仍为 latest。三个位置重复按静态目录键优先选择，另两处完全未读部署配置。两个引擎各测默认、空键及旧本机键，6 项失败，另有兼容专用键与误用 helper／异引擎的测试先红。参考 DockerManagementService._template_specs 的部署映射，改用既有 ImageResolver.resolve_configured_engine 统一选择。指定兼容目录项沿用自己的镜像，默认项读取服务端配置，保留原本机未登记键的配置路径并记录 fallback_used 与结构化日志。配置误指 helper 或异引擎拒绝。示例改用 Settings 实际读取的 ORCHESTRATION__ 前缀。未改代码默认版本、模型入参或生产路由。
+
+首组 28 过。扩大组 §1288 归档后过 188 项。原 test_image_catalog.py 为工作树忽略文件，未纳入提交，新增目录兼容负例放在受跟踪的 test_perf_high_level_runners.py。最终在 Agent_Server 运行 `& $py -X utf8 -m pytest tests/test_image_catalog.py tests/test_perf_high_level_runners.py tests/test_performance_request_forwarding.py tests/test_performance_runner.py tests/test_docker_route_error_status.py tests/test_tool_executor_safety_gate.py tests/test_performance_k6_adapter.py tests/test_performance_jmeter_adapter.py tests/test_performance_host_discovery.py tests/test_performance_guard.py tests/test_performance_request_body.py tests/test_performance_typed_response.py tests/test_performance_correlation_contract.py tests/test_performance_evidence_contract.py tests/test_performance_measurement_contract.py tests/test_performance_report_builder.py tests/test_performance_result_parser.py tests/test_performance_runtime_artifacts.py -q -rs --tb=short --basetemp=C:/f1289final --junitxml=.codex-logs/f1289final.xml`，**188 过／16.82s，0 skip、0 deselect**，JUnit SHA256 8b52fffb8ca1808ed93fc7c36e0207d70073f24523f883d79e22f4b1e09594ed。含本机原忽略文件的 8 项历史断言。
+
+首次四场公共测试 2 过 2 败／148.05s，k6 两场恢复，JMeter 两场在 inspect 明确报 No such image: justb4/jmeter:5.5。原开发 .env 的两个引用为 grafana/k6:latest、justb4/jmeter:5.5，实际都不在缓存。确认 APP_ENV=development 后仅将这两行改为本机已有 grafana/k6:2.2.0 及 alpine/jmeter:5.6.3，逐字节核对其他行不变。私有 .env 已忽略、不提交。未重启共享服务、拉新镜像或新增存储容器。
+
+沿 §1287 DB5 环境，RUN_LIVE_PERF_PUBLIC_HTTP=1、QA_PERF_PUBLIC_HTTP_DIR=C:/f1288devev，不再做镜像环境覆盖。执行 `& $py -X utf8 .codex-logs/f1282_isolated_pg_db5.py tests/test_performance_public_http_live.py -v -rs --tb=short --basetemp=C:/f1288dev --junitxml=.codex-logs/f1288dev.xml`，**4 过／270.18s，0 skip、0 deselect**。JUnit SHA256 bed3ad42fb4e8d0bca2e47ea7ee7189ae5153a9ae2f0e842b87c265eca8606bf。目录排序的四份 facts.json 拼接 SHA256 b9817ddb31828becf332c22ec9a64ddaec58e16029e8b1f25460466a42434cf4。
+
+| 引擎／输入 | 总请求／负载样本 | TPS | P50／P95／P99 ms |
+| --- | --- | --- | --- |
+| JMeter JSON POST | 54／51 | 37.611 | 25／26／65 |
+| JMeter 文本 PUT | 53／50 | 37.175 | 25／27／67 |
+| k6 JSON POST | 84／81 | 40.427 | 22.418／23.264／23.967 |
+| k6 文本 PUT | 87／84 | 41.811 | 21.927／22.405／22.814 |
+
+每场 3 次冒烟，负载错误率均为 0，正式 ToolRuntime 生成计划、直接走实际领域 Runner，未注入计划、未调用模型。按 556 个自有对象路径核对下载，PG 指标一致，独立 API 重启读回，终态重放新增请求 0。8 次 create 均带 --pull=never 且采用选定镜像，8 张 completed 回执，容器 ID 复查无剩余。保留两轮 12／16 条中继断连。独立 PG 停机清理，DB5 空、DB6 六个原件和 DB12 原摘要不变。定向 compileall、diff check 通过，未另跑 Python 静态检查。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.2、§16–17、H06/H11 | §1285、§1287–1289 | ImageResolver、ToolRuntime、性能模式、容器与高层 Runner、配置示例及测试 | 188 过，4 场真实本机双引擎及独立 API 通过 | 供应商驱动的 Agent 全链、外部 E3、当前制品及跨机 F | 本节同提交，见 git log |

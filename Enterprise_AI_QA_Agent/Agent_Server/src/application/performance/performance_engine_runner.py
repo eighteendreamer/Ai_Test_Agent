@@ -42,7 +42,7 @@ class PerformanceEngineRunner:
         engine: str,
         scenario: str = "api_baseline",
     ) -> PerfEngineRunnerResult:
-        resolution = self._resolver.resolve_for_engine(engine)
+        resolution = self._resolver.resolve_configured_engine(engine, self._settings)
         if not resolution.ok:
             return PerfEngineRunnerResult(
                 ok=False,
@@ -58,6 +58,7 @@ class PerformanceEngineRunner:
             selected_image_key=resolution.selected_image_key,
             selected_image=resolution.selected_image,
             reason=resolution.reason,
+            fallback_used=resolution.fallback_used,
         )
 
     def validate_plan_engine(self, plan: PerfPlan) -> PerfEngineRunnerResult:

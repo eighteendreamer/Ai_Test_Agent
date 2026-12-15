@@ -14,12 +14,11 @@ from src.application.performance.performance_engine_runner import (
     PerformanceEngineRunner,
     PerfEngineRunnerResult,
 )
+from src.core.config import OrchestrConfig
 
 
 class _Settings:
-    k6_docker_image = "grafana/k6:latest"
-    jmeter_docker_image = "alpine/jmeter:5.6.3"
-    performance_runner_docker_container_prefix = "qa-perf"
+    orchestration = OrchestrConfig()
 
 
 def test_http_probe_result_model_dump():
@@ -193,3 +192,57 @@ def test_performance_engine_runner_result_model_dump():
     assert payload["ok"] is True
     assert payload["engine"] == "k6"
     assert payload["selected_image_key"] == "perf_k6_default"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine,image", [
+    ("k6", "grafana/k6:2.2.0"),
+    ("jmeter", "sha256:b0b7e75baebd532ab3e6fa0aadb93d864e0c9e8f89c48b85ca1a6ecedc830d45"),
+])
+@pytest.mark.parametrize("key_mode", ["default", "empty", "legacy-local"])
+async def test_configured_engine_image_matches_inventory_and_execution(monkeypatch, engine, image, key_mode):
+    from src.application.docker_management_service import DockerManagementService
+    from src.application.performance.perf_container_manager import PerfContainerManager
+    from src.application.runtime.tool_runtime_service import ToolRuntimeService
+    from src.core.config import Settings
+
+    key = f"perf_{engine}_default"
+    name = f"ORCHESTRATION__{engine.upper()}_DOCKER_IMAGE"
+    monkeypatch.setenv(name, image)
+    monkeypatch.setenv(name + "_KEY", {"default": key, "empty": "", "legacy-local": "local_cached_" + engine}[key_mode])
+    settings = Settings()
+    inventory = DockerManagementService(settings)._required_image_specs()
+    assert [row["image"] for row in inventory if row["key"] == key] == [image]
+    tools = ToolRuntimeService(settings=settings)
+    selected = await tools._run_perf_engine_select({"user_requested_engine": engine}, None)
+    runner = PerformanceEngineRunner(settings).select_engine(engine=engine)
+    assert selected["ok"] and runner.ok
+    actual = {
+        "tool": selected["selected_image"],
+        "compiler": tools._resolve_perf_engine_image(engine),
+        "container": PerfContainerManager(settings)._image_for(engine),
+        "runner": runner.selected_image,
+        "mode": tools._performance_testing_mode_runtime._create_engine_adapter(engine)._image,
+    }
+    assert actual == dict.fromkeys(actual, image)
+    assert runner.fallback_used is (key_mode == "legacy-local")
+
+
+def test_configured_performance_image_respects_specific_catalog_entries():
+    from dataclasses import replace
+    from src.application.images.image_catalog import ImageCatalog
+    from src.application.images.image_resolver import ImageResolver
+    from src.core.config import Settings
+
+    settings = Settings()
+    original = ImageCatalog().get("perf_k6_default")
+    custom = replace(original, image_key="approved-k6", image="local/k6:approved")
+    settings.orchestration.k6_docker_image_key = custom.image_key
+    settings.orchestration.k6_docker_image = "grafana/k6:2.2.0"
+    result = ImageResolver(ImageCatalog([original, custom])).resolve_configured_engine("k6", settings)
+    assert result.ok and result.selected_image == custom.image and result.selected_image_key == custom.image_key
+    assert not result.fallback_used
+    for key in ("helper_http_probe", "perf_jmeter_default"):
+        settings.orchestration.k6_docker_image_key = key
+        with pytest.raises(ValueError, match="incompatible"):
+            ImageResolver().resolve_configured_engine("k6", settings)

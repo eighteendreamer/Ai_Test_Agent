@@ -181,6 +181,9 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
                     write_json(evidence / "owned-objects.json", sorted(set(owned)))
                     assert record.status == "completed" and record.output.get("verdict") == "pass", record.output.get("summary")
                     assert len(executions) == 2 and record.output["smoke_result"]["passed"]
+                    creates = [item["args"] for item in commands if item["args"][0] == "create"]
+                    assert len(creates) == 2
+                    assert all("--pull=never" in args and adapter._image in args for args in creates)
                     assert events and all(event["matched"] for event in events), events[:3]
                     target = record.output["performance_testing_state"]["plan"]["targets"][0]
                     assert target["method"] == method and target["headers"] == headers and target["body_template"] == body
@@ -206,7 +209,8 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
                     response.raise_for_status()
                     assert response.json()["output_payload"]["metrics"] == rows[0]["metrics_json"]
                     write_json(evidence / "facts.json", {"project_id": project["id"], "session_id": session["id"],
-                        "engine": engine, "kind": kind, "method": method, "requests": len(events),
+                        "engine": engine, "image": adapter._image, "image_id": image.strip(),
+                        "kind": kind, "method": method, "requests": len(events),
                         "smoke_requests": 3, "load_samples": rows[0]["metrics_json"]["samples"],
                         "verdict": record.output["verdict"], "terminal_replay_requests": len(events) - before,
                         "api_restart_readback": True, "model_calls": 0, "injected_plan": False})

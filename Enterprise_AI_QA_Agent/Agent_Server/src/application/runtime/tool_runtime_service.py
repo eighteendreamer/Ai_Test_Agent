@@ -4053,17 +4053,7 @@ class ToolRuntimeService:
     def _resolve_perf_engine_image(self, engine: str) -> str:
         from src.application.images.image_resolver import ImageResolver
 
-        normalized = (engine or "k6").lower().strip()
-        resolver = ImageResolver()
-        image_key = (
-            self._settings.orchestration.jmeter_docker_image_key
-            if normalized == "jmeter"
-            else self._settings.orchestration.k6_docker_image_key
-        )
-        resolution = resolver.resolve_by_key(image_key) if image_key else resolver.resolve_for_engine(normalized)
-        if resolution.ok:
-            return resolution.selected_image
-        return self._settings.orchestration.jmeter_docker_image if normalized == "jmeter" else self._settings.orchestration.k6_docker_image
+        return ImageResolver().resolve_configured_engine((engine or "k6").lower().strip(), self._settings).selected_image
 
     async def _run_perf_container_manager(
         self,
@@ -4197,7 +4187,7 @@ class ToolRuntimeService:
             reason = f"API 场景 ({scenario}) 默认使用 k6"
 
         resolver = ImageResolver()
-        resolution = resolver.resolve_for_engine(engine)
+        resolution = resolver.resolve_configured_engine(engine, self._settings)
         if not resolution.ok:
             return {
                 "ok": False,
