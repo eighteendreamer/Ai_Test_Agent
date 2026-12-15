@@ -131,7 +131,24 @@ async def settle_owned_agent_lease_cleanup(settings, suffix, redis_url):
     assert settings.database.postgres_database == f"up_execution_cli_{suffix}"
     namespace = f"qa:test:lease:{suffix}"
     stream = f"qa:test:{suffix}:cleanup"
+
+    def is_owned_logical_agent(payload):
+        return (payload.get("cleanup_stream") == stream
+            and payload.get("resource_type") == "agent"
+            and not any(payload.get(field) for field in (
+                "external_resource_id", "allocation_id", "browser_process")))
+
     async with Redis.from_url(redis_url, decode_responses=True) as client:
+        manager = RedisResourceLeaseManager(redis_url, key_prefix=namespace,
+            cleanup_stream=stream, client=client)
+        registered = await client.zrange(namespace + ":lease:registry", 0, -1)
+        metadata = await client.hgetall(namespace + ":lease:metadata")
+        if (registered and set(registered) == set(metadata)
+            and all(key.startswith(namespace + ":lease:agent:")
+                and is_owned_logical_agent(json.loads(metadata[key]).get("lease", {}))
+                for key in registered)):
+            # Redis TIME and the original reaper determine which leases expired.
+            await manager.reap_expired(limit=len(registered))
         active = await client.exists(*(namespace + ":" + key for key in (
             "lease:metadata", "lease:registry", "cleanup:inventory_deliveries")))
         usage = await client.hgetall(namespace + ":quota:usage")
@@ -139,11 +156,7 @@ async def settle_owned_agent_lease_cleanup(settings, suffix, redis_url):
             for message_id, fields in await client.xrange(stream)]
         needs_external_cleanup = any(
             delivery.payload.get("task_type") != "cleanup_task"
-            or delivery.payload.get("cleanup_stream") != stream
-            or delivery.payload.get("resource_type") != "agent"
-            or delivery.payload.get("external_resource_id")
-            or delivery.payload.get("allocation_id")
-            or delivery.payload.get("browser_process")
+            or not is_owned_logical_agent(delivery.payload)
             for delivery in deliveries
         )
         if active or any(int(value) for value in usage.values()) or needs_external_cleanup:
@@ -153,8 +166,6 @@ async def settle_owned_agent_lease_cleanup(settings, suffix, redis_url):
         if deliveries:
             store = PostgresResourceCleanupStore(settings)
             await store.initialize()
-            manager = RedisResourceLeaseManager(redis_url, key_prefix=namespace,
-                cleanup_stream=stream, client=client)
             handle = ResourceCleanupTaskHandler(store, manager=manager)
             for delivery in deliveries:
                 await handle(delivery)
@@ -322,7 +333,8 @@ async def isolated_runtime(
 
 
 @pytest.mark.asyncio
-async def test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys(tmp_path):
+@pytest.mark.parametrize("already_reaped", [True, False], ids=["delivered", "registered"])
+async def test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys(tmp_path, already_reaped):
     from src.runtime.resource_cleanup_worker import ResourceCleanupWorker
     from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 
@@ -340,11 +352,15 @@ async def test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys(
                 lease_seconds=1)
             # Reap only after the Redis lease actually expires.
             async with asyncio.timeout(10):
-                while not await ResourceCleanupWorker(manager, worker_id="fixture-reaper").run_once():
+                while await redis.exists(f"{namespace}:lease:agent:fixture-agent"):
                     await asyncio.sleep(.05)
-            assert await redis.xlen(cleanup_stream) == 1
+            assert await redis.zcard(f"{namespace}:lease:registry") == 1
+            if already_reaped:
+                assert await ResourceCleanupWorker(manager, worker_id="fixture-reaper").run_once() == 1
+            assert await redis.xlen(cleanup_stream) == int(already_reaped)
     async with Redis.from_url(settings.database.redis_url, decode_responses=True) as redis:
-        owned = (cleanup_stream, namespace + ":quota:limits", namespace + ":fencing:agent")
+        owned = (cleanup_stream, *(namespace + ":" + key for key in (
+            "quota:limits", "fencing:agent", "lease:registry", "lease:metadata", "quota:usage")))
         try:
             assert await redis.get(foreign) == "original"
             assert not await redis.exists(*owned)

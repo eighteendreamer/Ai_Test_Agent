@@ -2182,3 +2182,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1268 保留审计用真实 RunnerJournal 和服务端状态源生成未决条目。按 §1268 运行 test_retention_audit_requires_original_unfinished_runner_records。缺恢复文件报告 runner_recovery_files_unavailable，同名错误归档须验证失败，正确归档保持审计可读且不改源文件。严格恢复的负例都在接触目标前失败。
 
 §1271 按实施记录运行 test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys。待 Redis 自然到期，由原 reaper 交付，核对真实 skipped 回执与原任务身份。只清理已结清且归属本次夹具的逻辑 Agent 键，外部绑定和其他命名空间保留。冒烟强杀与共享夹具消费者须复验。
+
+§1273 在 §1271 的过期夹具验收增加 registered 对照，Redis 物理租约须自然失效，原登记须真实存在。停止自有进程后用现有 reaper 生成交付，校验原 skipped 回执与 Redis 键状态。复跑正式 API 的 stop_before_admission，保持原待处理任务和停止证据。

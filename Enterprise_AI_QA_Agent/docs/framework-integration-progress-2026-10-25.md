@@ -43114,3 +43114,15 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F、H04/H05/H07/H12 | §440、§1271–1272 | test_controlled_case_execution_cli、独立 Worker、原四存储恢复 | 7 过，保留停止和残留证据 | 过期逻辑租约及父 Session 派生缓存、外部供应商、跨机和生产验收待处理 | 受测 0224e6749，记录见本节提交 |
+
+## 1273. v4 A3/C/E §10.1、§11–12、H06/H07 停止后回收尚未交付的过期逻辑 Agent 租约（2026-12-15）
+
+§1272 提交 `406f61e44`。停止边界的物理租约键已经消失，登记、元数据与配额仍在，原夹具看到登记即保留，漏掉尚未进入流的逻辑 Agent。扩展 §1271 原 TTL 反例，保留同一条已投递对照。一场先让生产 reaper 交付，一场只等 Redis TTL 消失。Agent_Server 下使用 §1271 环境、空闲 DB8，执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_execution_worker_cli.py::test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys -v -rs --tb=short --basetemp=C:/qa-1273-red --junitxml=.codex-logs/f1273-red.xml`，**1 败 1 过／12.73s**，登记场预期清空却剩 5 个键。JUnit SHA256 211dd9ad18833e24eb80c4e9496d520e1c9654057e26d9dd7147070452d938ab。
+
+夹具在同一已停机的随机 PG／Redis 命名空间核对登记和元数据，确认每项是该流的无外部绑定逻辑 Agent 后调用原 reaper。实际过期由 Redis TIME 决定，仍活跃的租约和不明确的范围保留。沿 §1271 原处理器写清理回执，移除其自有测试键。生产代码无改动，未延长 TTL、改时钟或直接删除在途租约。
+
+在 Agent_Server 沿 §1271 环境执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_execution_worker_cli.py::test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[stop_before_admission]' tests/test_resource_cleanup_worker.py tests/test_resource_lease_manager.py tests/test_framework_manifest_trial.py -v -rs --tb=short --basetemp=C:/qa-1273-green --junitxml=.codex-logs/f1273-green.xml`。**79 过／467.12s，0 skip、0 deselect**，JUnit SHA256 0dae756932dc201070e6dbc3e1b803606ed046f93aa749e454a174f1dec7ac36。原停止强杀场和两个定向场均读到真实 skipped 回执，DB8 只剩一个带 TTL 的父 Session 事件列表，没有新增逻辑租约残留。保留 13 条上行断连及 3 条中继堆栈。临时 PG 已停机清理，DB12 原流摘要未变。限定 compileall、diff --check 通过，未执行独立 lint／类型检查。DB7 历史租约证据保留。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/C/E、H06/H07 | §1271–1273 | test_execution_worker_cli 与真实停止场、清理和备份消费者 | 1 红，扩展 79 过 | 父 Session 的派生缓存、历史残留及外部清理仍分开处理 | 本节同提交，见 git log |
