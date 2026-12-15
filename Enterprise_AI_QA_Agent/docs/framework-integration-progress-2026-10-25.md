@@ -43246,3 +43246,24 @@ Agent_Server 下以 Agent Python、空闲 Redis DB6、bigdata-major 自有临时
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/F §8.3、§14.3、§17.2、H03/H12 | §52–54、§1264–1268、§1280 | 原强杀、Delta、native terminal、固定 Saver、installed application inventory | 43 过，当前归档四存储／原审批通过 | 新旧制品跨机交接、生产灰度和存量排空、D/E 外部质量门 | 受测 ca4133d78，本节同提交，见 git log |
+
+## 1281. v4 E/A3 §10.1、§12.2、§13.4 固定 JMeter 逐级负载、正式报告和指标恢复复验（2026-12-15）
+
+基线 `c4c6dc00c`。沿 §1044–1045 复验当前源码。当前宿主已无 justb4/jmeter、原 alpine/jmeter 缓存 ID 和本机可执行文件。按已授权条件执行 `docker pull alpine/jmeter:5.6.3`，退出码 0，实际 linux/amd64 摘要 sha256:b0b7e75baebd532ab3e6fa0aadb93d864e0c9e8f89c48b85ca1a6ecedc830d45，161257625 字节。三正式 Runner 场的 18 次容器 create 都用本次镜像及 --pull=never，执行目标均为本机夹具。存储继续复用 bigdata-major 的隔离 PG19、Redis DB6、MySQL 和 RustFS。
+
+Agent_Server 下以 Agent Python 开启 RUN_LIVE_JMETER_563、RUN_LIVE_JMETER_RESPONSE、RUN_LIVE_JMETER_DEPENDENCIES、RUN_LIVE_JMETER_REPORT、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS。QA_ISOLATED_RUNTIME_REDIS_URL 指向 redis://127.0.0.1:6379/6，QA_JMETER_RESPONSE_DIR、QA_JMETER_DEPENDENCIES_DIR、QA_JMETER_REPORT_DIR 分别为 C:/j1281res、C:/j1281dep、C:/j1281report。
+
+```powershell
+& $py -X utf8 .codex-logs/f1276_isolated_pg_db6.py tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_image_runs_ramp_and_smoke_without_external_services tests/test_performance_jmeter_live.py tests/test_performance_jmeter_dependencies_live.py tests/test_performance_jmeter_report_live.py -v -rs --tb=short --basetemp=C:/j1281 --junitxml=.codex-logs/f1281-jmeter.xml
+```
+
+**4 过／470.11s，0 skip、0 deselect**，JUnit SHA256 6dbade41c9c18bf4322c2a38e6bed08c7c0130aee60ed0cd56ea7f936b2c9180。固定 1→2→3 VU，阶段 1／1／4 秒共 3286 个 HTTP 200，阶段样本 147／513／2626，吞吐 147／513／656.5 样本每秒，错误 0。P50 为 4／3／3ms，P95 为 6／5／5ms，P99 为 8／6／7ms；固定 smoke 3 样本。ramp facts SHA256 e31a7db6a6277bc7d2f2dabca29c3e3f3b57e8457a9b0d9334b3920ba03f0472。
+
+- 响应组 5 变体，真实状态、阴性与链式提取断言通过，facts SHA256 60dbac28620c5a9d1c0a8f68ff470de85e677cd404557384751ac05a393c94f2。依赖组 5 变体，缺上游时无下游请求，混合场只在合法样本调用后继，facts SHA256 a3c64f7ca49099f1e9d2ec05b0909ac6898d8b4b9e979fbef21074bc6403a00b。
+- 报告组真实 API 重启、PG 指标写入拒绝和 RustFS 原件。正常 completed/pass、SLA 负例 completed/fail、PG 拒写 partial 且起初无指标行。报告重放和指标恢复均新增 0 次引擎执行，1084 个下载的原件完成哈希与大小核对。facts SHA256 a91d3e3a2be9acb781c66165bda4ea7d057ca290c5b9728063f052aa34294e74。
+- 18 条正式 Docker 清理回执均 completed，18 个自有执行容器确认已不存在。当前隔离夹具只自动收尾逻辑 Agent，三个 JMeter 场保留 12 个自有 Docker 派生键。按原 PG 回执身份匹配 Redis 18 条交付，核对三组业务流和浏览器空流无 pending／lag，再用 Redis WATCH 限定移除这 12 个键。证据 f1281-cleanup-scope.json SHA256 bd83e6401ffa92204fa9e055e31eaad66f2ee0a682697e3292e32ad625a6ff64。DB6 复核为空，DB12 原清理流摘要一致，临时 PG 停机清理。保留 15 条 PostgreSQL 中继断连。
+- §1044 原 Docker 退出 1 的首因仍留证，当前 7 条依赖组正式回执均完成。此轮无代码改动，未运行独立 lint／类型检查。证据范围为授权的有界本机负载和领域 Runner，实际生产容量、k6 当前制品复验、供应商及跨机上线仍待验收。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/A3 §10.1、§12.2、§13.4 | §1044–1045、§1281 | 原 JMeter smoke／响应／依赖／报告，真实独立 API 与清理回执 | 4 过；正式 Runner 的 18 个执行容器和 1084 个下载证据核验 | 测试夹具自动收尾 Docker 派生键、k6 当前制品、外部 E3/F | 受测 c4c6dc00c，本节同提交，见 git log |
