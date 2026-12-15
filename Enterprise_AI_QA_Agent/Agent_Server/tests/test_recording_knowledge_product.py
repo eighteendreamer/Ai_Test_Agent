@@ -141,12 +141,19 @@ async def test_new_recording_steps_visible_in_project_knowledge(tmp_path, bind_l
                         await page.locator(".knowledge-kind-tabs button").filter(has_text="录制").click()
                         await expect(page.locator(".node-list .node-row").filter(has_text="两次真实点击")).to_be_visible()
                         await page.locator('.left-nav a[href="/projects"]').click()
-                        await page.locator(".project-card").filter(has_text="录制知识项目").click()
-                        await expect(page.locator(".stats")).to_contain_text("12")
+                        project_row = page.get_by_role("row").filter(
+                            has=page.get_by_text(overview["project"]["project_key"], exact=True))
+                        await project_row.get_by_role("button", name="详情", exact=True).click()
+                        await expect(page.get_by_role("heading", name="录制知识项目", exact=True)).to_be_visible()
+                        graph_node_count = sum(overview["graph"][field] for field in (
+                            "page_count", "element_count", "entity_count", "recording_count", "action_count"))
+                        graph_nodes = page.locator(".detail-stats .n-statistic").filter(
+                            has=page.get_by_text("图谱节点", exact=True))
+                        await expect(graph_nodes.locator(".n-statistic-value__content")).to_have_text(str(graph_node_count))
                         await page.locator('.left-nav a[href="/knowledge"]').click()
                         await page.locator(".knowledge-select").select_option(project_id)
                         await page.locator(".knowledge-kind-tabs button").filter(has_text="动作").click()
-                        assert await page.locator(".node-list .node-row").count() == len(detail["events"]) + 1
+                        await expect(page.locator(".node-list .node-row")).to_have_count(len(detail["events"]) + 1)
                         fill = next(event for event in detail["events"] if event["type"] == "fill")
                         await page.locator(".node-list .node-row").filter(has_text=f"fill #{fill['seq']}").click()
                         await expect(page.locator(".detail-drawer")).to_be_visible()

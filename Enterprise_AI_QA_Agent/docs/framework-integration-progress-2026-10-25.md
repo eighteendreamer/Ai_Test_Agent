@@ -43208,3 +43208,21 @@ Agent_Server，以 Agent Python运行。RUN_LIVE_RECORDING_MEMGRAPH=1、MEMGRAPH
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/C/E、H06/H10 | §1002、§1275、§1278 | test_recording_graph_store、真实 owner 关闭与 payload 原件 | 最小组合 1 败 → 2 过；联合 38 过；真实回放报表通过 | 图知识浏览器两个参数、历史样本在常规工作树内的归属、逐模式 E3/F | 本节同提交，见 git log |
+
+## 1279. v4 E §12.2–13.3、H10 图知识 UI 使用当前项目目录入口并读回原录制（2026-12-15）
+
+§1278 提交 `f001fbc7f`，同节原全链 f1278-ui 有两个真实知识场超时。现场 ARIA 快照与 ProjectCatalog.vue 的表格行、详情按钮及 ProjectsView.vue 的 detail-stats 相合。根因是测试仍点击旧目录的 .project-card，之后还使用旧统计选择器。按真实目录表格中的正式 project_key 定位该行并点击详情。引用项目概览已读回的各类节点数量核对具名「图谱节点」统计，动作列表仍严格核对原事件数加全局行，等待页面加载完成。生产页面、图查询、PG 事件原件和隔离断言无修改。
+
+沿 §1278 容器、独立 PG19、Redis DB6 和 Agent Python，启用 RUN_LIVE_RECORDING_REPLAY_PRODUCT、RUN_LIVE_RECORDING_KNOWLEDGE_PRODUCT、RUN_LIVE_RECORDING_MEMGRAPH、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS，两个隔离 Redis URL 指向 DB6。RECORDING_KNOWLEDGE_PRODUCT_EVIDENCE 分别为 C:/qa-1279-target-evidence、C:/qa-1279-wide-evidence。定向运行 test_recording_knowledge_product 两参数 **2 过／125.88s**，JUnit SHA256 9cc39a69913eb269264f2a18fb9fae3cefb71f54efac14c53a7092f9a9dbf2e4。扩展组命令如下。
+
+```powershell
+& $py -X utf8 .codex-logs/f1276_isolated_pg_db6.py tests/test_recording_replay_product.py tests/test_recording_knowledge_product.py tests/test_recording_graph_store.py tests/test_memgraph_resource_cleanup.py tests/test_knowledge_graph_service.py -v -rs --tb=short --basetemp=C:/qa-1279-wide --junitxml=.codex-logs/f1279-wide.xml
+```
+
+**29 过／187.31s，0 skip、0 deselect**，JUnit SHA256 e35113ab05a0ec8f092ddfb883cb5314ca5476228f542fe782d9cfb9ff152710。真实 Chromium 从录制读到图、目录详情、动作属性及重启浏览器读回，正式 ID／绑定旧 scope 各 8 条原事件，原 PostgreSQL 行保持一致。两场隔离项目 404，浏览器无异常及非预期 API 失败，自有子图各由 12 节点清到 0。事实文件 SHA256 分别 d16bd29a6264f538f339323a55653bc930003a8c5807a2f68a904bf611f6814a、1aeefa756905ca79eabd7124113a6033f617829ea4c6ae668696fed42f97b74f。真实漂移回放复验两条原结果、重复请求无额外效果、重启回读、构建版报表可见，事实文件 acc93b2cbd6faa0fce7b7cf31ea6a61dcf07c5fe2bebe9098af1c9f35d1d4f42。
+
+agent_web 实跑 `npm.cmd test -- src/views/KnowledgeView.projectSwitch.test.ts`，**4 过／2.29s**。真实产品组各运行含 vue-tsc 的 npm build。限定 Python compileall 与 Git diff --check 通过，独立 Python lint／类型检查未执行。保留定向／扩展的 22／33 条 PostgreSQL 中继断连。两个临时 PG 停机清理、Memgraph 恢复停止且退出码 0。DB6 空且无其他客户端，DB12 原清理流摘要未变。其它旧目录测试选择器和历史批量删除保持原归属，本次未改动。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.2–13.3、H10 | §1275、§1278–1279 | test_recording_knowledge_product、录制／图／资源消费者与前端项目切换 | 原 2 红 → 2 过，扩展 29 过，前端 4 过 | 其它项目目录消费者按真实失败续接，其它模式 E3、供应商与部署 E4 仍待验收 | 本节同提交，见 git log |

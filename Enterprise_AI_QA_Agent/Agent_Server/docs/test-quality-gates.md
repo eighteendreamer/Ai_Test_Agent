@@ -2190,3 +2190,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1276 v4 A3/C/E §10–13、H06/H07/H10。沿 §1275 的真实 Chromium 与 PG/Redis 回归，Main 生命周期场通过 isolated_runtime 注入同一测试 Settings，校验实际租约命名空间、浏览器资源连线、健康检查及关闭。执行前后默认 qa:quota:limits 的 DUMP 必须相同，夹具自己的配额键须清理。真实回放 Worker 的 Outbox、ReplayService 和消费队列应使用同一个本次专用流。保留终态重复投递断言，关闭消费者后核对本次流和死信键不存在。
 
 §1278 v4 A3/C/E H06/H10。将 test_recording_graph_store 放在 test_memgraph_resource_cleanup 之前执行。录制图 live 测试删除本场子图后必须经 RecordingGraphStore.close 关闭 Bolt driver，六类 owner 关闭场逐一核对实际连接一条、关闭归零和幂等。历史 nested-frame 原始抓包暂从 Git 取相同字节到独立目录复验，原工作树缺件须保留失败记录。
+
+§1279 v4 E 的图知识正式 ID／旧 scope 两场。用项目目录中正式 project_key 对应行的「详情」入口进入项目，核对该项目的具名图谱节点统计与原概览响应。动作筛选须显示原事件加全局行，维持原输入属性、正式项目隔离、API 重启与 PG 事件全等。测试结束确认每个自有子图节点为零。
