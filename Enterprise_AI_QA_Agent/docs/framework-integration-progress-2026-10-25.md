@@ -43146,3 +43146,21 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/A3/C、H06/H07/H10 | §289、§463、§1275 | live_browser_leases、native_browser_task、recording_scope/replay 入口 | 55 过，实际 Chromium 及存储 | 夹具收尾、Memgraph 产品渲染、供应商、跨机发布待处理 | 受测 5f87f718f，记录见本节提交 |
+
+## 1276. v4 A3/C/E §10–13、H06/H07/H10 隔离 UI 生命周期配额与录制回放测试流（2026-12-15）
+
+§1275 提交 `3ac58431e`。依据 §1275 实际写入，在 Main 生命周期场比对默认配额原字节，在可恢复回放 Worker 场校验退出后的流及死信键。原 Main 直接使用默认配置，启动时向默认 qa:quota:limits 写入三项。ReplayService、Outbox 和队列共用固定回放流，关闭消费者后仍保留该流。使用空闲 Redis DB6 和同一独立 PG19，临时引导器 f1276_isolated_pg_db6.py 只将原引导器的 Redis 默认选择从 DB12 改为 DB6，SHA256 7d1d326c05e65f85d33570093a915dfc6225f84402ce0b66c3b1422fd4a7d1d7。两个定向节点红测 **2 败／17.48s**，默认配额从不存在变为哈希、回放流退出后仍有一个键。JUnit SHA256 22ca2b095cac09b280eb18a45e0d501676a83aee08f19d46788b0e75676cbe26。
+
+复用 test_execution_worker_cli 的 isolated_runtime 与 AppContainer 已有 settings provider，同向限定 Main 和容器的配置，验证实际租约命名空间及浏览器资源连线、健康和关闭。只借助夹具原有范围清理本组配额。ReplayService、Outbox 与 Worker 使用同一随机专用流，关闭队列后删本组 stream/dead_letter，保留原恢复及终态重复投递断言。修改限测试，生产代码及共享 PG19/main 配置保持原样。
+
+Agent_Server 下沿 §1275 的 live 标志，定向绿测使用原 f1201_isolated_pg.py 配 DB5，运行 test_application_lifespan_wires_native_browser_harness 和 test_real_postgres_outbox_redis_worker_replay_is_recoverable_and_terminal_idempotent，**2 过／14.99s**，JUnit SHA256 34b7e416611be0d636e2e52beaf3dc59cf6fcb4cd956d5870a9be6631ff8642a。扩展组的两个专用 Redis URL 均指向 DB6，命令如下。
+
+```powershell
+& $py -X utf8 .codex-logs/f1276_isolated_pg_db6.py tests/test_live_browser_leases.py tests/test_native_browser_task.py tests/test_replay_live.py tests/test_recording_replay_worker_product.py tests/test_recording_scope_product.py::test_actual_browser_retains_operations_across_document_scopes tests/test_recording_scope_product.py::test_actual_browser_cache_return_retains_capture_state -v -rs --tb=short --basetemp=C:/qa-1276-wide --junitxml=.codex-logs/f1276-wide.xml
+```
+
+**55 过／138.65s，0 skip、0 deselect**，JUnit SHA256 8c337601006aa9a85efd8cd16f32a69a4cf206d422c88b39b145dfb4fa6b1cd0。实测 Chromium 与独立 PG/Redis，两个 Worker 场仍由可控执行器验证协议。保留六条中继断连和一条 Starlette/AnyIO 弃用警告。三个临时 PG 已确认停机后清理。DB5、6、9 复核为空且无其他客户端。DB6、9 有三个红测或前轮残留键经归属及 pending 核实后限定清理，证据 f1276-scoped-redis-residual.json SHA256 d38099c765480efdc5ea437a15ec14a244158a6ddfb566a4b570b70b98a2a4b3。DB12 原清理流及 §1275 默认配额哈希保留，DB7、8、10 历史证据保留。限定 compileall 和 diff --check 通过，独立 lint／类型检查未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/C/E、H06/H07/H10 | §1275–1276 | test_live_browser_leases、test_recording_replay_worker_product、质量门 | 2 红 → 2 过，扩展 55 过，隔离库回到基线 | Memgraph 产品报表、真实领域 Worker、逐模式 E3 和发布验收 | 本节同提交，见 git log |

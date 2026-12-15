@@ -2186,3 +2186,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1273 在 §1271 的过期夹具验收增加 registered 对照，Redis 物理租约须自然失效，原登记须真实存在。停止自有进程后用现有 reaper 生成交付，校验原 skipped 回执与 Redis 键状态。复跑正式 API 的 stop_before_admission，保持原待处理任务和停止证据。
 
 §1274 运行 test_isolated_runtime_releases_only_persisted_session_event_caches，使用真实独立 PG 建立两个 Session，在同一测试 Redis 生成两者及另一无归属 Session 的派生事件。夹具须按停机后持久化 ID 清理 events 与 event_seq，第三份原字节须不变。复跑正式 Main/CLI 的完成和停止场，验收库须回到基线。
+
+§1276 v4 A3/C/E §10–13、H06/H07/H10。沿 §1275 的真实 Chromium 与 PG/Redis 回归，Main 生命周期场通过 isolated_runtime 注入同一测试 Settings，校验实际租约命名空间、浏览器资源连线、健康检查及关闭。执行前后默认 qa:quota:limits 的 DUMP 必须相同，夹具自己的配额键须清理。真实回放 Worker 的 Outbox、ReplayService 和消费队列应使用同一个本次专用流。保留终态重复投递断言，关闭消费者后核对本次流和死信键不存在。

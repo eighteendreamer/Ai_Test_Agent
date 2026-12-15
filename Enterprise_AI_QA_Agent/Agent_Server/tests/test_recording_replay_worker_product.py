@@ -7,6 +7,7 @@ import os
 from uuid import uuid4
 
 import pytest
+from redis.asyncio import Redis
 
 from src.application.recorder.replay_executor import ReplayReport, ReplayStepResult
 from src.application.recorder.replay_service import RECORDING_REPLAY_STREAM, RecordingReplayService
@@ -72,8 +73,9 @@ class CrashAfterCheckpointExecutor:
 @pytest.mark.asyncio
 async def test_real_postgres_outbox_redis_worker_replay_is_recoverable_and_terminal_idempotent(tmp_path):
     shared_redis = os.getenv("QA_REPLAY_WORKER_SHARED_REDIS_URL", "redis://127.0.0.1:6379/15")
+    stream = f"qa:test:{uuid4().hex}:recording_replay"
     async with isolated_runtime(tmp_path, redis_url=shared_redis) as (settings, _processes, _queue, _objects, _owned):
-        settings.orchestration.redis_task_outbox_streams = RECORDING_REPLAY_STREAM
+        settings.orchestration.redis_task_outbox_streams = stream
         recording_store = PostgresRecordingStore(settings)
         await recording_store.initialize()
         recording_id = str(uuid4())
@@ -91,12 +93,12 @@ async def test_real_postgres_outbox_redis_worker_replay_is_recoverable_and_termi
         await outbox.initialize()
         Executor.calls = 0
         service = RecordingReplayService(recordings=recording_store, projects=Projects(), store=replay_store,
-            executor_factory=Executor, dispatch_stream=RECORDING_REPLAY_STREAM)
+            executor_factory=Executor, dispatch_stream=stream)
         request = RecordingReplayRequest(request_id="worker-request", project_id="project-replay-worker")
         submitted = await service.run(recording_id, request)
         assert submitted.status == "running"
 
-        queue = RedisTaskQueue(settings.database.redis_url, stream=RECORDING_REPLAY_STREAM,
+        queue = RedisTaskQueue(settings.database.redis_url, stream=stream,
             group=f"{settings.orchestration.redis_task_consumer_group}:recording_replay", socket_timeout_seconds=1)
         await queue.connect()
         try:
@@ -121,6 +123,10 @@ async def test_real_postgres_outbox_redis_worker_replay_is_recoverable_and_termi
             assert (await replay_store.list(recording_id))[0].status == "completed"
         finally:
             await queue.close()
+            async with Redis.from_url(shared_redis) as client:
+                await client.delete(stream, stream + ":dead_letter")
+    async with Redis.from_url(shared_redis) as client:
+        assert not await client.exists(stream, stream + ":dead_letter")
 
 
 @pytest.mark.asyncio

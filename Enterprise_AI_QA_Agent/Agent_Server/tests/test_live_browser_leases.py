@@ -630,27 +630,42 @@ async def test_cleanup_receipt_updates_only_matching_session_allocation(harness)
 
 
 @pytest.mark.asyncio
-async def test_application_lifespan_wires_native_browser_harness():
+async def test_application_lifespan_wires_native_browser_harness(tmp_path, monkeypatch):
     import httpx
-    from src.main import app
+    from redis.asyncio import Redis
+    from src import main
+    from tests.test_execution_worker_cli import isolated_runtime
 
-    async with app.router.lifespan_context(app):
-        mcp = app.state.mcp_runtime_service
-        explorer = app.state.tool_runtime_service._ui_exploration_service
-        assert mcp.browser_resources is not None
-        assert explorer._playwright_runtime._resource_manager is mcp.browser_resources
-        from src.schemas.recording import RecordingDriverConfig, RecordingDriverKind
-        managed = app.state.recorder_service._registry.create(
-            RecordingDriverConfig(kind=RecordingDriverKind.playwright_managed), recording_id="wiring-check")
-        assert managed._runtime._resource_manager is mcp.browser_resources
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
-            response = await client.get("/api/v1/health")
-            assert response.status_code == 200
-            postgres_ok = response.json().get("postgres_ok")
-            assert postgres_ok is True
-    assert mcp._playwright_cli._closed
-    assert explorer._playwright_runtime._closed
-    assert app.state.recorder_service._closed
+    redis_url = os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"]
+    async with Redis.from_url(redis_url) as client:
+        default_quota = await client.dump("qa:quota:limits")
+    app = main.app
+    async with isolated_runtime(tmp_path, redis_url=redis_url) as (settings, _, _, _, _):
+        container = main.AppContainer()
+        container.settings.override(settings)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(main, "get_settings", lambda: settings)
+            scoped.setattr(main, "AppContainer", lambda: container)
+            async with app.router.lifespan_context(app):
+                mcp = app.state.mcp_runtime_service
+                explorer = app.state.tool_runtime_service._ui_exploration_service
+                assert mcp.browser_resources is not None
+                assert explorer._playwright_runtime._resource_manager is mcp.browser_resources
+                from src.schemas.recording import RecordingDriverConfig, RecordingDriverKind
+                managed = app.state.recorder_service._registry.create(
+                    RecordingDriverConfig(kind=RecordingDriverKind.playwright_managed), recording_id="wiring-check")
+                assert managed._runtime._resource_manager is mcp.browser_resources
+                assert app.state.resource_lease_manager.namespace == settings.orchestration.resource_lease_namespace
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+                    response = await client.get("/api/v1/health")
+                    assert response.status_code == 200
+                    assert response.json().get("postgres_ok") is True
+        assert mcp._playwright_cli._closed
+        assert explorer._playwright_runtime._closed
+        assert app.state.recorder_service._closed
+    async with Redis.from_url(redis_url) as client:
+        assert await client.dump("qa:quota:limits") == default_quota
+        assert not await client.exists(settings.orchestration.resource_lease_namespace + ":quota:limits")
 
 
 @pytest.mark.asyncio
