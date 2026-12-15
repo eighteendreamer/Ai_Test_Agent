@@ -4,6 +4,9 @@ These fixtures preserve the records consumed by the legacy planning/hash and
 case-action wire tests. The recording plan retains the exact request and
 decision that omitted an explicitly requested source. The tests replay that
 decision and verify that the planner requests and cites the required source.
+The retention sample freezes the original title, case key and seven version
+fields used by the review, restricted database and browser tests. Its source
+keys are JSON pointers into the historical input, including the parse snapshot.
 The source Git objects and SHA256 values are recorded
 in `provenance.json`; the original historical reports remain untouched.
 

@@ -43306,3 +43306,15 @@ Agent_Server 下以 Agent Python 开启 RUN_LIVE_JMETER_563、RUN_LIVE_JMETER_RE
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§16–17、H07/H11 | §1222–1223、§1283 | RunPlanRevisionPanel.vue 及其测试、test_run_plan_revision_product.py | 141 前端、66 服务和产品测试，原套件及检查点不变 | 用例版本评审产品链、真实模型规划及外部 E3/F | 本节同提交，见 git log |
+
+## 1284. v4 E §12.1、§16、§17.2、H05/H11 用例版本评审与冻结来源当前复验（2026-12-15）
+
+基线 `51fc9ad4c`。当前工作区已删除历史 `docs/upgrade_2026-10-03/p4-impact-input-final/md/input.json`，三个服务／产品测试直接读取该路径而失败。依据既有 `legacy_case_contracts` 的抽取方式，从基线 Git 对象提取 retention 样本使用的标题、用例标识和 7 个版本字段，新增 `Agent_Server/tests/fixtures/legacy_case_contracts/retention.json`，并在 provenance 记录原 revision、blob、源 SHA256、字段 JSON 指针和 fixture SHA256。逐字段核对通过，保留 12 个 steps 以及 null／0／false／未知字段，未写入密钥或租约。同步测试改为读取固定样本，未恢复或覆盖历史删除目录。
+
+TDD 先复现 **3 失败／25.60s**，全部为 FileNotFoundError。修复样本归属后，Agent_Server 以 DB5 隔离入口运行版本评审、schema 受限账号和真实产品组，**22 过／88.97s，0 skip、0 deselect**，JUnit SHA256 32a12e160301e7b16c9e1b2bbe461c7c02169d5f2c4d33ebf37cc0a525354c35。真实 Chromium 版本评审中，提交后丢响应、后续版本启用、API 重启读回均通过；result.json SHA256 e4d6a23b88245c0cb27b2739bfe0df111c905fe1f0721afc966ed65b3c22b294，active version 为 v3，冻结运行仍引用 v1，embedding jobs 为 3，browser errors/model calls 为 0。当前项目目录测试改用正式 project_key 行和“详情”按钮。DB5 空、DB12 摘要 775f261afd635a130746526a50f1522d6f8bec308404851cfd12bcc2339c5b4f 不变，独立 PG 停机后清理。保留 12 条 relay 断连及预期唯一约束／Outbox 注入错误，未将其改写为成功。
+
+前端 TestCaseAuthoring 与 CaseImportDialog **13 过／7.15s**。限定 compileall、diff check 通过，未运行独立 Python lint／类型工具。该步骤未调用供应商、不改共享 PG、不拉镜像。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16、§17.2、H05/H11 | §1222–1223、§1284 | retention 固定证据、版本评审服务／产品与前端测试 | 22 服务／产品过、13 前端过，旧运行仍冻结 v1 | 真实模型规划、逐模式 E3、k6 当前制品、跨机 F、供应商质量门 | 本节同提交，见 git log |

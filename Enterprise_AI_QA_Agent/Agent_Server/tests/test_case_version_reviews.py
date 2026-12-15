@@ -29,9 +29,9 @@ FIELDS = {"content_json", "execution_notes", "generation_metadata", "source_refs
 
 
 async def create(env):
-    source = Path(__file__).resolve().parents[2]/"docs/upgrade_2026-10-03/p4-impact-input-final/md/input.json"
-    captured = next(entry for entry in json.loads(source.read_text(encoding="utf-8"))["input"]["cases"]
-        if entry["case"]["case_key"] == "retention")
+    source = Path(__file__).parent / "fixtures/legacy_case_contracts/retention.json"
+    captured = json.loads(source.read_bytes())
+    assert captured["case"]["case_key"] == "retention"
     payload = {key: captured["version"][key] for key in FIELDS}
     payload["source_refs"] = [{"source_type": "manual", "source_id": "captured-retention"}]
     project = await env.projects.create(ProjectCreateRequest(project_key="retention", name="真实保留期限样本"))

@@ -77,9 +77,9 @@ def physical_cases(p):
 
 
 def captured_draft(p, *, project=None, key="retention"):
-    source = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p4-impact-input-final/md/input.json"
-    captured = next(entry for entry in json.loads(source.read_text(encoding="utf-8"))["input"]["cases"]
-        if entry["case"]["case_key"] == "retention")
+    source = Path(__file__).parent / "fixtures/legacy_case_contracts/retention.json"
+    captured = json.loads(source.read_bytes())
+    assert captured["case"]["case_key"] == "retention"
     fields = {"content_json", "execution_notes", "generation_metadata", "source_refs",
         "model_key", "prompt_version", "skill_versions"}
     payload = Draft(case_key=key, title=captured["case"]["title"], mode_key="api_testing", case_type="json",

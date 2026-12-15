@@ -54,9 +54,10 @@ async def test_formal_project_version_review_lost_reply_later_active_and_restart
                         assert response.status_code == 200, response.text
                         return response.json()
                     project = await post("/projects", {"project_key": "review-"+uuid4().hex, "name": "版本评审实际验收"}, 201)
-                    source = Path(__file__).resolve().parents[2]/"docs/upgrade_2026-10-03/p4-impact-input-final/md/input.json"
-                    original = next(v["version"]["content_json"] for v in json.loads(source.read_text(encoding="utf-8"))["input"]["cases"]
-                        if v["case"]["case_key"] == "retention")
+                    source = Path(__file__).parent / "fixtures/legacy_case_contracts/retention.json"
+                    captured_case = json.loads(source.read_bytes())
+                    assert captured_case["case"]["case_key"] == "retention"
+                    original = captured_case["version"]["content_json"]
                     draft_path = tmp_path/"retention.json"
                     draft_path.write_text(json.dumps(original, ensure_ascii=False), encoding="utf-8")
                     bundle = await post(f"/projects/{project['id']}/test-cases", _draft(case_key="retention",
@@ -68,19 +69,22 @@ async def test_formal_project_version_review_lost_reply_later_active_and_restart
                     version_payload = {key: v1[key] for key in ("content_json", "execution_notes", "generation_metadata", "source_refs", "model_key", "prompt_version", "skill_versions")}
                     async with product_browser(tmp_path, port, folder) as (page, errors, network):
                         await page.locator('.left-nav a[href="/projects"]').click()
-                        await page.locator(".project-card").filter(has_text=project["name"]).click()
+                        project_row = page.get_by_role("row").filter(has=page.get_by_text(project["project_key"], exact=True))
+                        await project_row.get_by_role("button", name="详情", exact=True).click()
+                        await expect(page.get_by_role("heading", name=project["name"], exact=True)).to_be_visible()
                         row = page.locator("tbody tr").filter(has_text="保留期限版本治理")
                         await row.get_by_role("button", name="评审与启用", exact=True).click()
                         dialog = page.get_by_role("dialog", name="测试用例内容")
                         await expect(dialog).to_contain_text("当前启用")
-                        await dialog.get_by_role("button", name="编辑新版本", exact=True).click()
+                        await dialog.get_by_text("编辑新版本", exact=True).click()
                         updated = {**original, "目标": "验证订单保留9天"}
-                        await dialog.get_by_label("完整 JSON", exact=True).fill(json.dumps(updated, ensure_ascii=False))
+                        await dialog.locator(".json-editor textarea").fill(json.dumps(updated, ensure_ascii=False))
                         async with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith(base+"/versions")) as saved:
                             await dialog.get_by_role("button", name="保存新草稿版本", exact=True).click()
                         reply = await saved.value
                         assert reply.status == 201, await reply.text()
                         v2 = await reply.json()
+                        assert v2["content_json"] == updated
                         await expect(dialog.get_by_role("button", name="提交当前版本评审", exact=True)).to_be_visible()
                         assert (await get(base))["active_version_id"] == v1["id"]
                         candidates = await get(f"/projects/{project['id']}/test-cases?status=active")
@@ -108,14 +112,15 @@ async def test_formal_project_version_review_lost_reply_later_active_and_restart
                         await page.route("**"+base+"/activate", lose_reply)
                         await dialog.get_by_role("button", name="启用当前版本", exact=True).click()
                         await asyncio.wait_for(lost_reply.wait(), timeout=20)
-                        await expect(dialog.get_by_role("alert")).to_be_visible()
+                        await expect(dialog.get_by_role("alert").filter(has_text="尚待核对")).to_be_visible()
                         await expect(dialog).to_contain_text("尚待核对")
                         await page.reload()
                         row = page.locator("tbody tr").filter(has_text="保留期限版本治理")
                         await row.get_by_role("button", name="评审与启用", exact=True).click()
                         dialog = page.get_by_role("dialog", name="测试用例内容")
                         await expect(dialog).not_to_contain_text("尚待核对")
-                        await expect(dialog.locator("select option").filter(has_text="v3")).to_contain_text("已启用")
+                        await dialog.locator(".version-form .n-select").click()
+                        await expect(page.get_by_text("v3 · 已确认（已启用）", exact=True)).to_be_visible()
                         assert len(captured) == 1
                         assert await page.evaluate("Object.keys(sessionStorage).filter(k=>k.startsWith('case-version-review:')).length") == 0
                         await page.unroute("**"+base+"/activate", lose_reply)
