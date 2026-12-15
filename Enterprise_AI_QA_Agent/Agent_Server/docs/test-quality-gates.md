@@ -2180,3 +2180,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1266 清点 Runner 日志和计算备份引用时保持 SQLite 实际文件身份。按 §1266 运行 test_runner_inventory_reads_exact_journal_filename 的四个组合，刻意让同目录存在另一份合法日志，分别核对含 # 和字面 %20 路径的任务、分派、工件及目录摘要。不得写入源文件或把另一日志的事实标为指定来源。
 
 §1268 保留审计用真实 RunnerJournal 和服务端状态源生成未决条目。按 §1268 运行 test_retention_audit_requires_original_unfinished_runner_records。缺恢复文件报告 runner_recovery_files_unavailable，同名错误归档须验证失败，正确归档保持审计可读且不改源文件。严格恢复的负例都在接触目标前失败。
+
+§1271 按实施记录运行 test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys。待 Redis 自然到期，由原 reaper 交付，核对真实 skipped 回执与原任务身份。只清理已结清且归属本次夹具的逻辑 Agent 键，外部绑定和其他命名空间保留。冒烟强杀与共享夹具消费者须复验。

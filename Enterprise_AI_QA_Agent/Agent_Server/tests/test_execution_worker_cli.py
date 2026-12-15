@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -49,6 +50,7 @@ from tests.postgres_test_database import create_postgres_test_database, _postgre
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
     reason="requires isolated PostgreSQL database, MySQL, RustFS and explicitly configured Redis")
 SERVER_ROOT = Path(__file__).resolve().parents[1]
+LOGGER = logging.getLogger(__name__)
 
 
 def free_port():
@@ -116,6 +118,49 @@ class Processes:
             await self.stop(child)
             out.close()
             err.close()
+
+
+async def settle_owned_agent_lease_cleanup(settings, suffix, redis_url):
+    """Finish only the logical agent cleanups from this stopped test runtime."""
+    from src.infrastructure.redis_task_queue import QueuedTask
+    from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
+    from src.runtime.resource_cleanup_worker import ResourceCleanupTaskHandler
+    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+
+    assert re.fullmatch("[0-9a-f]{16}", suffix)
+    assert settings.database.postgres_database == f"up_execution_cli_{suffix}"
+    namespace = f"qa:test:lease:{suffix}"
+    stream = f"qa:test:{suffix}:cleanup"
+    async with Redis.from_url(redis_url, decode_responses=True) as client:
+        active = await client.exists(*(namespace + ":" + key for key in (
+            "lease:metadata", "lease:registry", "cleanup:inventory_deliveries")))
+        usage = await client.hgetall(namespace + ":quota:usage")
+        deliveries = [QueuedTask(message_id=message_id, payload=json.loads(fields["payload"]))
+            for message_id, fields in await client.xrange(stream)]
+        needs_external_cleanup = any(
+            delivery.payload.get("task_type") != "cleanup_task"
+            or delivery.payload.get("cleanup_stream") != stream
+            or delivery.payload.get("resource_type") != "agent"
+            or delivery.payload.get("external_resource_id")
+            or delivery.payload.get("allocation_id")
+            or delivery.payload.get("browser_process")
+            for delivery in deliveries
+        )
+        if active or any(int(value) for value in usage.values()) or needs_external_cleanup:
+            LOGGER.warning("test_owned_redis_lease_cleanup_retained",
+                extra={"namespace": namespace, "delivery_count": len(deliveries)})
+            return
+        if deliveries:
+            store = PostgresResourceCleanupStore(settings)
+            await store.initialize()
+            manager = RedisResourceLeaseManager(redis_url, key_prefix=namespace,
+                cleanup_stream=stream, client=client)
+            handle = ResourceCleanupTaskHandler(store, manager=manager)
+            for delivery in deliveries:
+                await handle(delivery)
+        owned = (stream, namespace + ":quota:limits", namespace + ":fencing:agent")
+        await client.delete(*owned)
+        assert not await client.exists(*owned)
 
 
 @asynccontextmanager
@@ -215,6 +260,7 @@ async def isolated_runtime(
     finally:
         await processes.close()
         if created_database:
+            await settle_owned_agent_lease_cleanup(settings, suffix, redis_url)
             # Preserve actual failed state too, before this owned database is removed.
             with postgres_connect(settings) as conn, conn.cursor() as cur:
                 original_tables = {}
@@ -273,6 +319,41 @@ async def isolated_runtime(
                     {"waiting.json", "requirements.md", "postgres-execution.json", "postgres-finally.json", "completed.json"}
                     or path.name.startswith(("model-", "receipt-"))):
                     shutil.copyfile(path, evidence / path.name)
+
+
+@pytest.mark.asyncio
+async def test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys(tmp_path):
+    from src.runtime.resource_cleanup_worker import ResourceCleanupWorker
+    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+
+    async with isolated_runtime(tmp_path) as (settings, _, _, _, _):
+        namespace = settings.orchestration.resource_lease_namespace
+        cleanup_stream, = [s for s in settings.orchestration.redis_task_outbox_streams.split(",")
+            if s.endswith(":cleanup")]
+        foreign = f"qa:test:foreign:{uuid4().hex}"
+        async with Redis.from_url(settings.database.redis_url, decode_responses=True) as redis:
+            manager = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=namespace,
+                cleanup_stream=cleanup_stream, client=redis)
+            await manager.configure_quota(scope="global", identifier="all", limit=1)
+            await redis.set(foreign, "original")
+            lease = await manager.acquire(resource_type="agent", resource_id="fixture-agent", worker_id="fixture-worker",
+                lease_seconds=1)
+            # Reap only after the Redis lease actually expires.
+            async with asyncio.timeout(10):
+                while not await ResourceCleanupWorker(manager, worker_id="fixture-reaper").run_once():
+                    await asyncio.sleep(.05)
+            assert await redis.xlen(cleanup_stream) == 1
+    async with Redis.from_url(settings.database.redis_url, decode_responses=True) as redis:
+        owned = (cleanup_stream, namespace + ":quota:limits", namespace + ":fencing:agent")
+        try:
+            assert await redis.get(foreign) == "original"
+            assert not await redis.exists(*owned)
+            recorded = json.loads((tmp_path / "postgres-finally.json").read_bytes())
+            receipt, = recorded["postgres_resource_cleanup_table"]
+            assert receipt["task_id"] == f"task_cleanup_{lease.lease_token}"
+            assert receipt["status"] == "skipped"
+        finally:
+            await redis.delete(foreign, *owned)
 
 
 @asynccontextmanager

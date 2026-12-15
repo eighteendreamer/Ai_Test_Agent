@@ -43090,3 +43090,16 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E、H04/H05/H06 | §657、§1043、§1267、§1270 | API/冒烟受控链、独立 Main/CLI 和测试资源 | 34 过，DB10 清理验收未通过 | §1271，真实供应商、其他模式 E3 及跨机／生产发布另验 | 受测 b04444c3f，记录见本节提交 |
+
+## 1271. v4 A3、C/E §10.1、§11–12、H06/H07 逻辑 Agent 测试租约到期后的清理回执（2026-12-15）
+
+§1270 提交 `482b6c792`。真实冒烟 Worker 强杀后，独立 PG 内未生成清理回执，Redis 保留了无外部资源绑定的逻辑 Agent 到期交付。根因是共用 isolated_runtime 只处理自己创建的任务流，未收尾自己创建的逻辑 Agent 租约。用 Redis 实际 TTL、原 ResourceCleanupWorker 与短租约复现。Agent_Server 下执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_execution_worker_cli.py::test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys -v -rs --tb=short --basetemp=C:/qa-1271-red --junitxml=.codex-logs/f1271-red.xml`，**1 败／11.76s**，原断言检测到 3 个键仍存在，JUnit SHA256 0cc8e430e394a88aeacf266d7d8b5f8b1529294c534079fe75d19628d16866ff。
+
+夹具停止自有进程后按 PG 库的随机后缀绑定 Redis URL、租约命名空间与清理流。作用域只有已到期、无外部绑定的逻辑 Agent 交付。沿真实 ResourceCleanupTaskHandler 写入 skipped 回执并留在 PostgreSQL 证据中，随后移除自有流和两个计数键。活跃租约、外部清理或其它未知交付记录日志并保留。正常运行及备份演练读取这些键时仍保有原始证据。生产服务代码无改动。
+
+- 1271-green **3 过／370.95s**，短测与冒烟强杀都读到原 skipped 回执，API 重启对照通过。固定原 Redis URL 和 PG 后缀后，沿 §1270 环境执行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_execution_worker_cli.py::test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys tests/test_execution_worker_cli.py::test_postgres_sql_literal_escapes_catalog_text 'tests/test_execution_worker_cli.py::test_production_api_and_execution_cli_preserve_approval_then_complete_and_ignore_terminal_replay[complete]' tests/test_api_http_origin_production.py tests/test_smoke_controlled_worker_cli.py::test_killed_smoke_approval_only_settles_original_assessment tests/test_framework_manifest_trial.py tests/test_resource_cleanup_worker.py tests/test_resource_lease_manager.py -v -rs --tb=short --basetemp=C:/qa-1271-wide --junitxml=.codex-logs/f1271-wide.xml`，**81 过／437.45s，0 skip、0 deselect**。JUnit SHA256 63ff3b376ec6bc274690aa1d27fb9dc0452de08e6c275d21800240497155e2b7。含真实 PG19、Redis、CLI Worker 强杀，模型替身只走本机。保留 27 条中继上行断连。临时 PG 已停机清理，DB12 原流摘要不变。
+- §1270 的 10 个确证归属测试计数键已保存摘要并移除。旧测试清理流和未能独立归属的 quota 键保留。扩大组退出时 DB10 另有两个有 TTL 的 Session 事件列表，属于独立的派生缓存，尚未完成该组全 Redis 键清理。限定 diff --check 和 compileall 通过，未另跑 lint 和类型检查。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/C/E、H06/H07 | §1270–1271 | test_execution_worker_cli 的隔离夹具和到期回归，质量门 | 一红、扩大 81 过 | 旧残留和 TTL Session 事件得单独归属，正式外部清理与跨机部署验收保留 | 本节同提交，见 git log |
