@@ -43136,3 +43136,13 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/C/E、H06 | §1271–1274 | test_execution_worker_cli、正式 API 两边界、事件和清理消费者 | 原 4 键红，106 过、2 内存参数 skip，DB9 已清 | 历史取证及真实外部清理、其它模式和发布待验 | 本节同提交，见 git log |
+
+## 1275. v4 E/A3/C §10–13、H06/H07/H10 UI 浏览器租约、录制与回放复验（2026-12-15）
+
+§1274 提交 `5f87f718f`。使用当前缓存 Chromium、独立 PG19 和既有 bigdata-major，DB9 起点为空且无活动连接。设置 RUN_LIVE_BROWSER_TESTS、RUN_LIVE_REPLAY、RUN_LIVE_RECORDING_REPLAY_WORKER、RUN_LIVE_CDP_RECORDING、RUN_LIVE_RECORDING_BFCACHE、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS 为 1，QA_ISOLATED_RUNTIME_REDIS_URL 与 QA_REPLAY_WORKER_SHARED_REDIS_URL 均指向 DB9。Agent_Server 下运行 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_live_browser_leases.py tests/test_native_browser_task.py tests/test_replay_live.py tests/test_recording_replay_worker_product.py tests/test_recording_scope_product.py::test_actual_browser_retains_operations_across_document_scopes tests/test_recording_scope_product.py::test_actual_browser_cache_return_retains_capture_state -v -rs --tb=short --basetemp=C:/qa-1275-ui --junitxml=.codex-logs/f1275-ui.xml`。**55 过／146.65s，0 skip、0 deselect**，JUnit SHA256 db28b528a04e4201bc614a40a3862454c587fc8839f70fe6135f51b89aa1c18c。包含浏览器租约 38 项、跨文档及 BFCache 9 项、原生浏览器任务 5 项、真实 Chromium 回放 1 项、真实 PG/Redis 回放 Worker 2 项。Worker 两项使用可控执行器验证任务协议，不计为真实浏览器 Worker。保留 6 条中继上行断连和一条 Starlette/AnyIO 弃用警告。临时 PG 已停机清理。
+
+环境检查确认已有 Memgraph 容器已停止、无内存上限，bigdata-major 内无 Memgraph 可执行文件，实际 UI 报表渲染场及图知识存储场未运行，未启动该容器。当前测试保留两个隔离缺口，DB9 有一个固定回放流，两条原始消息已交付无 pending 和 lag。DB12 的原清理流摘要不变，Main 生命周期验证新增默认 qa:quota:limits 三个字段。保留原状态和结果，§1276 复现并修复写入范围。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/A3/C、H06/H07/H10 | §289、§463、§1275 | live_browser_leases、native_browser_task、recording_scope/replay 入口 | 55 过，实际 Chromium 及存储 | 夹具收尾、Memgraph 产品渲染、供应商、跨机发布待处理 | 受测 5f87f718f，记录见本节提交 |
