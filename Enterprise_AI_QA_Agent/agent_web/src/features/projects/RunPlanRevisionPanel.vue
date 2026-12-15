@@ -94,16 +94,30 @@ function restorePending() {
   }
 }
 
+function matchesRequest(record: TestRunPlanRevisionRecord, request: RunPlanRevisionRequest) {
+  return record.run_id === props.runId && record.idempotency_key === request.idempotency_key
+    && record.revision === request.expected_revision + 1 && record.candidate_plan_id === request.plan_id
+    && record.reason === request.reason;
+}
+
+function reportConflict() {
+  notice.value = "";
+  historyError.value = "修订记录与待确认请求不一致。已保留原请求，请刷新历史核对。";
+}
+
 async function loadHistory() {
   historyLoading.value = true;
   historyError.value = "";
   try {
     history.value = await api.listTestRunPlanRevisions(props.projectId, props.runId);
-    const confirmed = pendingRequest.value
-      ? history.value.find(item => item.idempotency_key === pendingRequest.value?.idempotency_key)
-      : undefined;
-    if (confirmed) {
+    const request = pendingRequest.value;
+    if (!request) return;
+    const matches = history.value.filter(item => item.idempotency_key === request.idempotency_key);
+    if (matches.length) {
+      const [confirmed] = matches;
+      if (matches.length !== 1 || !matchesRequest(confirmed, request)) return reportConflict();
       removePending();
+      error.value = "";
       candidatePlanId.value = "";
       reason.value = "";
       notice.value = `修订 ${confirmed.revision} 已在历史记录中确认。`;
@@ -150,6 +164,7 @@ async function submitRevision() {
   busy.value = true;
   try {
     const record = await api.reviseTestRunPlan(props.projectId, props.runId, request);
+    if (!matchesRequest(record, request)) return reportConflict();
     removePending();
     candidatePlanId.value = "";
     reason.value = "";
@@ -184,7 +199,7 @@ onMounted(() => {
         <h3>执行计划修订</h3>
         <p class="dialog-hint">当前修订号 {{ expectedRevision }}。先在当前项目生成并评审候选计划，再提交；已领取或已执行条目会保留原快照。</p>
       </div>
-      <NButton size="small" :loading="historyLoading" @click="loadHistory">刷新历史</NButton>
+      <NButton size="small" :loading="historyLoading" :disabled="busy" @click="loadHistory">刷新历史</NButton>
     </header>
 
     <NAlert v-if="!canRevise" type="info" :bordered="false" style="margin: 12px 0">此运行当前不支持修订。</NAlert>
@@ -233,7 +248,7 @@ onMounted(() => {
         <NButton type="primary" :loading="busy" :disabled="!canSubmit" @click="submitRevision">
           {{ busy ? "提交中…" : pendingRequest ? "重试原修订" : "提交计划修订" }}
         </NButton>
-        <NButton v-if="pendingRequest" :disabled="busy" @click="loadHistory">先核对修订历史</NButton>
+        <NButton v-if="pendingRequest" :disabled="busy || historyLoading" @click="loadHistory">先核对修订历史</NButton>
       </div>
     </NForm>
 

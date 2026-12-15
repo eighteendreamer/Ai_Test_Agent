@@ -43286,3 +43286,23 @@ Agent_Server 下以 Agent Python 开启 RUN_LIVE_JMETER_563、RUN_LIVE_JMETER_RE
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E §10.1、§12.2、H06/H11 | §1044–1045、§1281–1282 | test_execution_worker_cli、test_execution_cli_database_cleanup、test_performance_jmeter_live | 实际 JMeter 及原 Worker、十个边界与消费方 82 过 | 原 ps 退出 1 的首因和 DB6 未结交付、k6 当前制品、外部 E3/F | 本节同提交，见 git log |
+
+## 1283. v4 E §12.1、§16、§17.2.3、H07/H11 运行计划修订的响应与历史核对（2026-12-15）
+
+基线 §1282 `400bd033f`。对照 §1222–1223、CasePlanRunService.revise、RunRevisionPlanningService.finalize 的原输入核对与 RunStore 的同键异请求拒绝。RunPlanRevisionPanel 原先仅凭历史中的幂等键清除 sessionStorage，直接成功响应也未经核对。按原产品测试中后端返回 409 的「同键异请求」和相邻反例，复现误清。提交响应与历史恢复共用运行 ID、幂等键、原修订号加一、候选计划 ID 和原因校验。历史同键要求唯一，冲突保留原请求、明确提示、停用重试，重新读取匹配历史后方可确认。服务端仍按完整候选快照摘要裁决，未变更公开 DTO、写入路径或权限。
+
+- agent_web 的面板与 API 基线 9 过。首次补例 6 失败中 1 个受 mock 队列残留影响，按例重置 mock 并使正例回显实际请求 ID 后，`npm.cmd test -- src/features/projects/RunPlanRevisionPanel.test.ts` 得到 **6 失败、7 过**，6 例均为原请求被误删。修改后加 src/services/projects.plan-revisions.api.test.ts 共 **15 过**。扩展 `npm.cmd test -- src/features/projects src/services/projects.plan-revisions.api.test.ts src/views/ProjectsView` 实收 10 文件 **141 过／60.93s**。
+- f1283uiRed 原 after_commit **1 失败／80.19s**，.project-card 等待 30 秒超时。沿 §1279 的目录行 project_key 和详情操作，对照当前面板输入与弹窗表格，保留原业务断言并严格要求五行内一行 cancelled。真实 409 请求另存为过期标签页输入，重载后检查提示、保留内容、禁用重试与零新增 POST。f1283browser 单场 **1 过／74.24s**。初次仅查询 Playwright 可执行路径的探针退出时有 TargetClosedError，正式 Chromium 场独立构建与启动。
+- Agent_Server 沿 §1282 DB5 隔离入口，RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_RUN_REVISION_PLANNING、RUN_LIVE_RUN_PLAN_REVISION_PRODUCT、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS、QA_RUN_LIVE_RUSTFS_TESTS 置 1，QA_RUN_PLAN_REVISION_PRODUCT_EVIDENCE_DIR=C:/f1283integratedev。
+
+```powershell
+& $py -X utf8 .codex-logs/f1282_isolated_pg_db5.py tests/test_run_plan_revision_product.py tests/test_case_plan_run_creation.py tests/test_run_revision_planning.py -v -rs --tb=short --basetemp=C:/f1283integrated --junitxml=.codex-logs/f1283integrated.xml
+```
+
+真实构建版 Chromium、独立 API、PG、Redis 两个故障边界重启后分别读回修订 0／1，恢复后各只有 1 个原派发意图、2 个计划快照。原套件和已领取检查点不变，新领取仅 extra。各场模型和业务目标请求 0 次，候选来自受控计划。before_commit / after_commit 的 result.json SHA256 分别为 afcaaed586bf2d8c7609bb14e857efcab48a14e90d323ef5a3cff2c62fe5af97、27981c41a419e3c98eafdeb503aee2b1780fc7e74be0d0ebeecdc9fa389be371。
+
+**66 过／230.80s，0 skip、0 deselect**，JUnit SHA256 c577191fe70f7aacd86ff5429766c5651ba264fae6b01eb72403ccd91adee3b1。含内存参数、真实隔离存储、Redis 重新领取、进程丢失与规划恢复。保留 36 条 relay_upstream 断连、2 条中继 WinError 10054 和预期注入的 Outbox 拒写。独立 PG 停机清理，DB5 为空且无其他客户端，DB12 原摘要不变。实际构建含 vue-tsc、定向 compileall 与 diff --check 通过，未运行独立 Python lint／类型检查。未调用供应商。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16–17、H07/H11 | §1222–1223、§1283 | RunPlanRevisionPanel.vue 及其测试、test_run_plan_revision_product.py | 141 前端、66 服务和产品测试，原套件及检查点不变 | 用例版本评审产品链、真实模型规划及外部 E3/F | 本节同提交，见 git log |

@@ -78,7 +78,9 @@ async def saved_plan(client, settings, project_id, bundles, *, revised):
 
 async def open_run(page, project):
     await page.locator('.left-nav a[href="/projects"]').click()
-    await page.locator(".project-card").filter(has_text=project["name"]).click()
+    project_row = page.get_by_role("row").filter(has=page.get_by_text(project["project_key"], exact=True))
+    await project_row.get_by_role("button", name="详情", exact=True).click()
+    await expect(page.get_by_role("heading", name=project["name"], exact=True)).to_be_visible()
     await page.get_by_role("button", name="测试历史", exact=True).click()
     await page.get_by_role("button", name="详情", exact=True).click()
     panel = page.get_by_role("region", name="运行计划修订")
@@ -156,8 +158,10 @@ async def test_run_revision_browser_lost_reply_and_api_restart(tmp_path, boundar
 
                     async with product_browser(tmp_path, port, folder) as (page, errors, network):
                         panel = await open_run(page, project)
-                        await panel.get_by_label("候选计划编号", exact=True).fill(candidate.id)
-                        await panel.get_by_label("修订原因", exact=True).fill("保留已领取前置，调整未领取的查询并增加独立检查")
+                        candidate_input = panel.get_by_placeholder("粘贴当前项目已保存的候选计划编号", exact=True)
+                        await candidate_input.fill(candidate.id)
+                        await panel.get_by_placeholder("说明为什么需要调整当前运行的未执行部分", exact=True).fill(
+                            "保留已领取前置，调整未领取的查询并增加独立检查")
 
                         async def lose_reply(route):
                             if route.request.method != "POST":
@@ -210,7 +214,7 @@ async def test_run_revision_browser_lost_reply_and_api_restart(tmp_path, boundar
                             stop_code = await processes.wait(api_process)
                         assert api_process.poll() is not None and len(captured) == 1
                         await expect(panel).to_contain_text("提交结果尚未确认")
-                        await expect(panel.get_by_label("候选计划编号", exact=True)).to_be_disabled()
+                        await expect(candidate_input).to_be_disabled()
                         storage_key = f"run-plan-revision:{project['id']}:{run_id}"
                         assert json.loads(await page.evaluate("key => sessionStorage.getItem(key)", storage_key)) == captured[0]
                         await page.screenshot(path=str(folder/"uncertain.png"), full_page=True)
@@ -238,7 +242,8 @@ async def test_run_revision_browser_lost_reply_and_api_restart(tmp_path, boundar
                         await expect(panel).to_contain_text("新增 1 · 更新 1 · 停用 1")
                         assert await page.evaluate("key => sessionStorage.getItem(key)", storage_key) is None
                         assert await get(path) == [await post(path, captured[0])]
-                        rejected = await client.post(path, json={**captured[0], "reason": "同键异请求"})
+                        conflict = {**captured[0], "reason": "同键异请求"}
+                        rejected = await client.post(path, json=conflict)
                         assert rejected.status_code == 409, rejected.text
                         stale = await client.post(path, json={**captured[0], "idempotency_key": "stale-revision"})
                         assert stale.status_code == 409, stale.text
@@ -255,8 +260,20 @@ async def test_run_revision_browser_lost_reply_and_api_restart(tmp_path, boundar
                         assert frozen.run.plan_snapshot.plan.id == plan.id
                         assert detail["run"]["plan_snapshot"]["plan"]["id"] == candidate.id
                         assert len(detail["results"]) == 0
-                        await expect(page.locator(".run-items-table tbody tr")).to_have_count(5)
-                        await expect(page.locator(".run-items-table")).to_contain_text("cancelled")
+                        run_items = page.get_by_role("dialog").filter(has=panel).locator("tbody tr")
+                        await expect(run_items).to_have_count(5)
+                        await expect(run_items.filter(has=page.get_by_text("cancelled", exact=True))).to_have_count(1)
+                        if boundary == "after_commit":
+                            # Replay the exact 409 input as a stale tab's saved request.
+                            await page.evaluate("([k,v]) => sessionStorage.setItem(k, JSON.stringify(v))",
+                                [storage_key, conflict])
+                            prior = len(network)
+                            await page.reload()
+                            panel = await open_run(page, project)
+                            await expect(panel).to_contain_text("修订记录与待确认请求不一致")
+                            await expect(panel.get_by_role("button", name="重试原修订", exact=True)).to_be_disabled()
+                            assert json.loads(await page.evaluate("k => sessionStorage.getItem(k)", storage_key)) == conflict
+                            assert not [r for r in network[prior:] if r["method"] == "POST" and r["url"].endswith(path)]
                         next_claims = (await post(f"/runs/{run_id}/claim", {"worker_id": "after-revision",
                             "limit": 10, "lease_seconds": 3600}))["claims"]
                         assert [entry["item"]["plan_item_key"] for entry in next_claims] == ["extra"]

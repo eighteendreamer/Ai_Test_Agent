@@ -62,7 +62,8 @@ const props = {
 };
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  api.reviseTestRunPlan.mockReset();
+  api.listTestRunPlanRevisions.mockReset();
   window.sessionStorage.clear();
   api.listTestRunPlanRevisions.mockResolvedValue([]);
 });
@@ -88,7 +89,9 @@ it("shows immutable history and the affected RunItem details", async () => {
 });
 
 it("submits the current revision and refreshes the panel after success", async () => {
-  api.reviseTestRunPlan.mockResolvedValue(record);
+  api.reviseTestRunPlan.mockImplementation(async (_, __, request) => ({
+    ...record, idempotency_key: request.idempotency_key,
+  }));
   const wrapper = mount(RunPlanRevisionPanel, { props });
   await flushPromises();
   await wrapper.get("input").setValue(" plan-3 ");
@@ -101,7 +104,9 @@ it("submits the current revision and refreshes the panel after success", async (
     reason: "补齐查询前置",
     idempotency_key: expect.any(String),
   }));
-  expect(wrapper.emitted("revised")?.[0]).toEqual([record]);
+  expect(wrapper.emitted("revised")?.[0]).toEqual([
+    { ...record, idempotency_key: api.reviseTestRunPlan.mock.calls[0][2].idempotency_key },
+  ]);
   expect(wrapper.text()).toContain("已提交修订 3");
 });
 
@@ -133,7 +138,7 @@ it("rejects a candidate plan that belongs to another project", async () => {
 
 it("reuses the same idempotency key when a submission outcome is unknown", async () => {
   api.reviseTestRunPlan.mockRejectedValueOnce(new Error("connection dropped"))
-    .mockResolvedValueOnce(record);
+    .mockImplementationOnce(async (_, __, request) => ({ ...record, idempotency_key: request.idempotency_key }));
   const wrapper = mount(RunPlanRevisionPanel, { props });
   await flushPromises();
   await wrapper.get("input").setValue("plan-3");
@@ -148,7 +153,7 @@ it("reuses the same idempotency key when a submission outcome is unknown", async
   const secondRequest = api.reviseTestRunPlan.mock.calls[1][2];
 
   expect(secondRequest).toEqual(firstRequest);
-  expect(wrapper.emitted("revised")?.[0]).toEqual([record]);
+  expect(wrapper.emitted("revised")?.[0]).toEqual([{ ...record, idempotency_key: firstRequest.idempotency_key }]);
 });
 
 it("does not offer submission for a run that is not eligible for revision", async () => {
@@ -176,4 +181,44 @@ it("reconciles a saved pending request when its idempotency key is already in hi
   expect(window.sessionStorage.getItem("run-plan-revision:project-1:run-1")).toBeNull();
   expect(wrapper.text()).toContain("修订 3 已在历史记录中确认");
   expect(wrapper.emitted("revised")?.[0]).toEqual([record]);
+});
+
+it.each([
+  ["reason", [{ ...record, reason: "同键异请求" }]],
+  ["candidate", [{ ...record, candidate_plan_id: "another-plan" }]],
+  ["revision", [{ ...record, revision: 4 }]],
+  ["run", [{ ...record, run_id: "another-run" }]],
+  ["ambiguous history", [record, { ...record, revision: 4 }]],
+] as const)("preserves the pending request on conflicting %s and rechecks the original history", async (_, rows) => {
+  const key = "run-plan-revision:project-1:run-1";
+  const pending = JSON.stringify({ expected_revision: 2, idempotency_key: record.idempotency_key,
+    plan_id: record.candidate_plan_id, reason: record.reason });
+  window.sessionStorage.setItem(key, pending);
+  api.listTestRunPlanRevisions.mockResolvedValueOnce(rows).mockResolvedValueOnce([record]);
+  const wrapper = mount(RunPlanRevisionPanel, { props });
+  await flushPromises();
+
+  expect(window.sessionStorage.getItem(key)).toBe(pending);
+  expect(wrapper.emitted("revised")).toBeUndefined();
+  expect(wrapper.text()).toContain("修订记录与待确认请求不一致");
+  expect(buttonByText(wrapper, "重试原修订")!.attributes("disabled")).toBeDefined();
+  await clickButton(wrapper, "刷新历史");
+  expect(api.reviseTestRunPlan).not.toHaveBeenCalled();
+  expect(window.sessionStorage.getItem(key)).toBeNull();
+  expect(wrapper.emitted("revised")).toEqual([[record]]);
+});
+
+it("keeps the original submission when the HTTP success belongs to a different request", async () => {
+  api.reviseTestRunPlan.mockResolvedValueOnce({ ...record, idempotency_key: "unrelated" });
+  const wrapper = mount(RunPlanRevisionPanel, { props });
+  await flushPromises();
+  await wrapper.get("input").setValue(record.candidate_plan_id);
+  await wrapper.get("textarea").setValue(record.reason);
+  await clickButton(wrapper, "提交计划修订");
+
+  const request = api.reviseTestRunPlan.mock.calls[0][2];
+  expect(window.sessionStorage.getItem("run-plan-revision:project-1:run-1")).toBe(JSON.stringify(request));
+  expect(wrapper.emitted("revised")).toBeUndefined();
+  expect(wrapper.text()).toContain("修订记录与待确认请求不一致");
+  expect(buttonByText(wrapper, "重试原修订")!.attributes("disabled")).toBeDefined();
 });
