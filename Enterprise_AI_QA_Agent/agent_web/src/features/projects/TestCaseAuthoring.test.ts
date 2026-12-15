@@ -11,6 +11,9 @@ const api = vi.hoisted(() => ({ getTestCaseGenerationTemplate: vi.fn(), saveTest
   listTestCaseVersions: vi.fn(), createTestCaseVersion: vi.fn(), getTestCase: vi.fn(), submitTestCaseReview: vi.fn(), activateTestCase: vi.fn() }));
 vi.mock("../../services/api", () => ({ api }));
 
+// SHA-256 fixtures from version_reviews.review_transition for version-two.
+const activatedHash = "edbce9a21d15e5cf00a26026833886dd0617d4769d9b54cb56da519dd449008c";
+const submittedHash = "7dae3c326095ebfeef56b84d2af5b720a37f3c6ff1358df3088bb7760af4981e";
 const version: TestCaseVersionRecord = {
   id: "version-one", case_id: "case-one", version: 1, content_format: "json-v1",
   content_json: { "业务扩展": { "未知字段": [0, false, null, "中文😀"] }, steps: [{ action: "按编号查询", expected: "显示详情", custom: { keep: true } }] },
@@ -24,9 +27,11 @@ const testCase: TestCaseRecord = { id: "case-one", project_id: "project-one", ca
   latest_version: 1, created_at: version.created_at, updated_at: version.created_at };
 
 describe("project case authoring", () => {
-  afterEach(() => { document.body.innerHTML = ""; });
-  beforeEach(() => {
+  afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
+  beforeEach(async () => {
     vi.clearAllMocks();
+    const { webcrypto } = await vi.importActual<{ webcrypto: Crypto }>("node:crypto");
+    vi.stubGlobal("crypto", webcrypto);
     window.sessionStorage.clear();
     api.getTestCase.mockResolvedValue(structuredClone(testCase));
     api.listTestCaseVersions.mockResolvedValue([structuredClone(version)]);
@@ -134,13 +139,13 @@ describe("project case authoring", () => {
     api.submitTestCaseReview.mockImplementation(async (_caseId, id, requestId) => {
       const review = current.version_reviews![id];
       review.status = "pending_review";
-      review.events.push({ action: "submitted", at: version.created_at, request_id: requestId });
+      review.events.push({ action: "submitted", at: version.created_at, request_id: requestId, request_hash: submittedHash });
       return structuredClone(current);
     });
     api.activateTestCase.mockImplementation(async (_caseId, id, operation) => {
       const review = current.version_reviews![id];
       review.status = "approved";
-      review.events.push({ action: "activated", at: version.created_at, request_id: operation.request_id });
+      review.events.push({ action: "activated", at: version.created_at, request_id: operation.request_id, request_hash: activatedHash });
       current = { ...current, active_version_id: id };
       return structuredClone(current);
     });
@@ -149,10 +154,12 @@ describe("project case authoring", () => {
     await setSelect(wrapper, v2.id);
     await buttonByText(wrapper, "提交当前版本评审")!.trigger("click");
     await flushPromises();
+    await vi.waitFor(() => expect(wrapper.emitted("saved")).toHaveLength(1));
     expect(current.active_version_id).toBe(version.id);
     expect(dialogText()).toContain("待评审");
     await buttonByText(wrapper, "启用当前版本")!.trigger("click");
     await flushPromises();
+    await vi.waitFor(() => expect(wrapper.emitted("saved")).toHaveLength(2));
     expect(api.activateTestCase).toHaveBeenCalledWith(testCase.id, v2.id, {
       request_id: expect.any(String), expected_active_version_id: version.id,
     });
@@ -164,6 +171,75 @@ describe("project case authoring", () => {
     wrapper.unmount();
   });
 
+  it.each([
+    [null, "a2888ff4487fbc9ee8fcd028da6032afcf42a951f5d6a7f5ca2555c18a2a05cb"],
+    ["版本一😀", "03367a5fec68856f3037ef2d16f3b8906ab3bbe02f53d2de98167d81cc201ce5"],
+  ])("confirms the exact activated request with prior version %s", async (expectedActive, request_hash) => {
+    const key = `case-version-review:${testCase.project_id}:${testCase.id}`;
+    sessionStorage.setItem(key, JSON.stringify({ action: "activated", versionId: "version-two",
+      requestId: "original", expectedActive }));
+    const v2 = { ...version, id: "version-two", version: 2 };
+    api.listTestCaseVersions.mockResolvedValue([version, v2]);
+    api.getTestCase.mockResolvedValue({ ...testCase, latest_version: 2, version_reviews: {
+      [v2.id]: { version_id: v2.id, version: 2, status: "approved", origin: "native",
+        events: [{ action: "activated", at: version.created_at, request_id: "original", request_hash }] },
+    } });
+    const wrapper = mount(TestCaseContentDialog, { props: { testCase } });
+    await vi.waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
+    expect(api.activateTestCase).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("does not emit saved when the read after activation proves a different request", async () => {
+    const v2 = { ...version, id: "version-two", version: 2 };
+    const latest: TestCaseRecord = { ...testCase, latest_version: 2, version_reviews: {
+      [v2.id]: { version_id: v2.id, version: 2, status: "pending_review", origin: "native", events: [] },
+    } };
+    api.listTestCaseVersions.mockResolvedValue([version, v2]);
+    api.getTestCase.mockImplementation(async () => structuredClone(latest));
+    api.activateTestCase.mockImplementation(async (_caseId, id, operation) => {
+      latest.version_reviews![id].events.push({ action: "activated", at: version.created_at,
+        request_id: operation.request_id, request_hash: "a2888ff4487fbc9ee8fcd028da6032afcf42a951f5d6a7f5ca2555c18a2a05cb" });
+      return structuredClone(latest);
+    });
+    const wrapper = mount(TestCaseContentDialog, { props: { testCase } });
+    await flushPromises();
+    await buttonByText(wrapper, "启用当前版本")!.trigger("click");
+    await vi.waitFor(() => expect(dialogText()).toContain("评审记录与待确认请求不一致"));
+    expect(wrapper.emitted("saved")).toBeUndefined();
+    expect(sessionStorage.length).toBe(1);
+    expect(api.activateTestCase).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it.each(["changed", "missing", "duplicate", "other-version", "wrong-case"])(
+    "keeps an unproven activation after reload and recheck (%s)", async variant => {
+      const key = `case-version-review:${testCase.project_id}:${testCase.id}`;
+      const pending = { action: "activated", versionId: "version-two", requestId: "original", expectedActive: version.id };
+      sessionStorage.setItem(key, JSON.stringify(pending));
+      const v2 = { ...version, id: pending.versionId, version: 2 };
+      api.listTestCaseVersions.mockResolvedValue([version, v2]);
+      const event = { action: "activated" as const, at: version.created_at, request_id: pending.requestId,
+        request_hash: variant === "missing" ? null : variant === "changed"
+          ? "a2888ff4487fbc9ee8fcd028da6032afcf42a951f5d6a7f5ca2555c18a2a05cb" : activatedHash };
+      api.getTestCase.mockResolvedValue({ ...testCase, id: variant === "wrong-case" ? "other" : testCase.id,
+        latest_version: 2, version_reviews: {
+          [v2.id]: { version_id: variant === "other-version" ? version.id : v2.id,
+            version: 2, status: "approved", origin: "native", events: [event] },
+          [version.id]: { version_id: version.id, version: 1, status: "approved", origin: "native",
+            events: variant === "duplicate" ? [event] : [] },
+        } });
+      const wrapper = mount(TestCaseContentDialog, { props: { testCase } });
+      await vi.waitFor(() => expect(dialogText()).toContain("评审记录与待确认请求不一致"));
+      expect(sessionStorage.getItem(key)).toBe(JSON.stringify(pending));
+      await buttonByText(wrapper, "重查并重试原请求")!.trigger("click");
+      await vi.waitFor(() => expect(dialogText()).toContain("评审记录与待确认请求不一致"));
+      expect(api.activateTestCase).not.toHaveBeenCalled();
+      expect(wrapper.emitted("saved")).toBeUndefined();
+      expect(sessionStorage.getItem(key)).toBe(JSON.stringify(pending));
+      wrapper.unmount();
+    });
+
   it("queries a lost reply after reopening and keeps the later active version", async () => {
     let current = structuredClone(testCase);
     api.getTestCase.mockImplementation(async () => structuredClone(current));
@@ -172,7 +248,7 @@ describe("project case authoring", () => {
     current.latest_version = 2;
     api.submitTestCaseReview.mockImplementation(async (_id, versionId, requestId) => {
       current = { ...current, version_reviews: { [versionId]: { version_id: versionId, version: 2,
-        status: "pending_review", origin: "native", events: [{ action: "submitted", at: version.created_at, request_id: requestId }] } } };
+        status: "pending_review", origin: "native", events: [{ action: "submitted", at: version.created_at, request_id: requestId, request_hash: submittedHash }] } } };
       throw new Error("提交已生效但响应丢失");
     });
     const first = mount(TestCaseContentDialog, { props: { testCase } });
@@ -186,7 +262,7 @@ describe("project case authoring", () => {
     current.active_version_id = "later-version";
     const second = mount(TestCaseContentDialog, { props: { testCase } });
     await flushPromises();
-    expect(window.sessionStorage.length).toBe(0);
+    await vi.waitFor(() => expect(window.sessionStorage.length).toBe(0));
     expect(api.submitTestCaseReview).toHaveBeenCalledTimes(1);
     expect(api.activateTestCase).not.toHaveBeenCalled();
     second.unmount();

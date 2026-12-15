@@ -114,6 +114,24 @@ async def test_formal_project_version_review_lost_reply_later_active_and_restart
                         await asyncio.wait_for(lost_reply.wait(), timeout=20)
                         await expect(dialog.get_by_role("alert").filter(has_text="尚待核对")).to_be_visible()
                         await expect(dialog).to_contain_text("尚待核对")
+                        storage_key = f"case-version-review:{project['id']}:{case_id}"
+                        original_pending = await page.evaluate("key => JSON.parse(sessionStorage.getItem(key))", storage_key)
+                        assert original_pending["expectedActive"] == v1["id"]
+                        changed = {**captured[0], "expected_active_version_id": None}
+                        conflict = await post(base+"/activate", changed, 409)
+                        assert "同一评审操作编号不能改变参数" in conflict["detail"]
+                        changed_pending = {**original_pending, "expectedActive": None}
+                        await page.evaluate("([key, value]) => sessionStorage.setItem(key, JSON.stringify(value))",
+                            [storage_key, changed_pending])
+                        await page.reload()
+                        await row.get_by_role("button", name="评审与启用", exact=True).click()
+                        await expect(dialog.locator(".version-form .n-select")).to_be_visible()
+                        await expect(dialog).to_contain_text("尚待核对")
+                        await expect(dialog).to_contain_text("评审记录与待确认请求不一致")
+                        assert await page.evaluate("key => JSON.parse(sessionStorage.getItem(key))", storage_key) == changed_pending
+                        assert len(captured) == 1
+                        await page.evaluate("([key, value]) => sessionStorage.setItem(key, JSON.stringify(value))",
+                            [storage_key, original_pending])
                         await page.reload()
                         row = page.locator("tbody tr").filter(has_text="保留期限版本治理")
                         await row.get_by_role("button", name="评审与启用", exact=True).click()
@@ -146,7 +164,7 @@ async def test_formal_project_version_review_lost_reply_later_active_and_restart
                         assert errors == [] and model_calls == []
                         (folder/"result.json").write_text(json.dumps({"current_case": replay, "original": v1,
                             "v2": v2, "v3": v3, "fixed_run": frozen, "original_request": captured[0],
-                            "embedding_jobs": jobs_before, "forced_stop_code": forced_stop_code,
+                            "conflict": conflict, "embedding_jobs": jobs_before, "forced_stop_code": forced_stop_code,
                             "embedding_stream": settings.orchestration.embedding_task_stream,
                             "browser_errors": errors, "model_calls": len(model_calls)},
                             ensure_ascii=False, indent=2), encoding="utf-8")

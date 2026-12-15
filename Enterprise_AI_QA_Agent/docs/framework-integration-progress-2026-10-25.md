@@ -43341,3 +43341,19 @@ Agent_Server 以 RUN_LIVE_PERF_RAMP=1、QA_PERF_RAMP_DIR=C:/f1285finalev 运行 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.2、§17.2 | §473、§1281、§1285 | performance_live_fixture、test_performance_ramp_duration、k6_adapter 测试 | 24 过，6 组本机真实 k6 | 正式 Runner／持久化、默认镜像配置、逐模式 E3 与 F 另验 | 本节同提交，见 git log |
+
+## 1286. v4 E §12.1、§16、§17.2.3、H05/H11 评审丢响应后核对原启用条件（2026-12-15）
+
+基线 1203c9b37。§1284 的正常重开样本没有改变请求参数。本次捕获正式浏览器发出的 v2 启用请求，提交已生效但浏览器丢响应，此后 v3 启用。同编号将 expected_active_version_id 从 v1 改为 null 时，独立 API 实际返回 409「同一评审操作编号不能改变参数」。在浏览器还原同样的变更后，旧页面却清除了待核对请求。产品 1 红／80.21s，JUnit SHA256 0619b2d96576f6d27f152c64e82794dcf69d05cd3f0932c069880584e984dc65，Vitest 5 红 8 过。
+
+TestCaseContentDialog 原逻辑只在指定版本查动作和编号。沿 version_reviews.review_transition 的原 SHA256 及 case_service 的参数存在性规则，使用项目 documentUploadRequest 的 Web Crypto 方式核对紧凑、有序、ASCII 转义的请求内容。提交动作不携带启用指针，启用动作显式携带含 null 的期望。重开、重查和写后读回同时要求项目、用例、版本身份一致、动作与编号在整个用例中唯一，摘要匹配后才清除。未添加接口、重放写入或改变版本内容。跨层检查项目详情、录制时间线、生成和覆盖面板。保留缺摘要、重复事件、异版本、错用例、异参数及直接写后冲突反例，增加 null 和非 ASCII 正例。
+
+中间结果为产品构建失败、其余服务 21 过。测试静态导入 node:crypto 在前端 tsconfig 下报 TS2307。改用 Vitest importActual 加载 Node 真实 Web Crypto（jsdom 未提供 subtle），未改全局类型配置。npm.cmd run typecheck 通过。agent_web 执行 `npm.cmd test -- src/features/projects/TestCaseAuthoring.test.ts src/features/projects/CaseImportDialog.test.ts src/services/projects.planning-tasks.api.test.ts src/components/chat/RecordingTimelinePanel.test.ts src/features/tools/plugins/RequirementCoverageProduct.test.ts src/features/tools/plugins/CaseGenerationProduct.test.ts`，**6 文件 77 过／7.38s**。
+
+Agent_Server 以 §1284 同一隔离入口，QA_ISOLATED_RUNTIME_REDIS_URL 指向本机 DB5，RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS、QA_RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_CASE_VERSION_REVIEWS、RUN_LIVE_CASE_VERSION_REVIEWS_PRODUCT 均置 1，FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major、FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=55440、QA_CASE_VERSION_REVIEWS_PRODUCT_EVIDENCE_DIR=C:/f1286verifiedev。
+
+`& $py -X utf8 .codex-logs/f1282_isolated_pg_db5.py tests/test_case_version_reviews_product.py tests/test_case_version_reviews.py tests/test_case_schema_lifecycle.py -v -rs --tb=short --basetemp=C:/f1286verified --junitxml=.codex-logs/f1286verified.xml`，**22 过／118.63s，0 skip、0 deselect**，JUnit SHA256 112112aa1efd4a3cdaba25c0943a3f786bfb55cca22f6cdff04920ee7b17368c。含实际构建、Chromium、API 停止再启动、隔离 PG 和原件核验，result.json SHA256 f948fdfa6d430adbaad52202797c41e842b9d4ca638d6ff632d9f700cd31124e。冲突仍待核对，换回原请求可确认，原浏览器启用只发一次。重启重放后 v3 仍启用、运行仍冻结 v1、embedding jobs 3、浏览器错误及模型调用 0。最终 11 条中继断连保留，独立 PG 已停机清理，DB5 空、DB12 原摘要不变。目标 compileall、diff check 通过，未另跑 Python 静态检查。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16、§17.2.3、H05/H11 | §1283–1284、§1286 | TestCaseContentDialog、TestCaseAuthoring、test_case_version_reviews_product | 77 前端、22 服务及产品通过 | 完整导入、领域 E3、真实供应商与跨机 F | 本节同提交，见 git log |

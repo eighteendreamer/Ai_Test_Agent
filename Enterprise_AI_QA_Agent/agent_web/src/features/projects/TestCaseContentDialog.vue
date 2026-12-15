@@ -62,12 +62,32 @@ function restoreOperation() {
     pending.value = { action: value.action, versionId: value.versionId, requestId: value.requestId, expectedActive: value.expectedActive };
   } catch (err) { storageWarning.value = err instanceof Error ? err.message : "评审请求恢复失败"; }
 }
-function resolveOperation() {
+async function reviewRequestHash(operation: ReviewOperation) {
+  // Match version_reviews.review_transition: sorted compact JSON, ensure_ascii=True.
+  // Submit omits the active pointer. Activate always supplies it, including null.
+  const activate = operation.action === "activated";
+  const payload = JSON.stringify({ action: operation.action, check_active: activate,
+    expected_active: activate ? operation.expectedActive : null, version_id: operation.versionId })
+    .replace(/[^\x20-\x7e]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function resolveOperation() {
   const operation = pending.value;
   if (!operation) return false;
-  const found = record.value.version_reviews?.[operation.versionId]?.events.some(event =>
-    event.action === operation.action && event.request_id === operation.requestId);
-  if (!found) return false;
+  const snapshot = record.value;
+  const matches = Object.entries(snapshot.version_reviews ?? {}).flatMap(([id, review]) =>
+    review.events.filter(event => event.action === operation.action && event.request_id === operation.requestId)
+      .map(event => ({ id, review, event })));
+  const version = versions.value.find(item => item.id === operation.versionId);
+  const conflict = "评审记录与待确认请求不一致。已保留原请求，请核对用例版本及操作记录。";
+  if (snapshot.id !== props.testCase.id || snapshot.project_id !== props.testCase.project_id
+    || !version || version.case_id !== snapshot.id) throw new Error(conflict);
+  if (!matches.length) return false;
+  const [match] = matches;
+  if (matches.length !== 1 || match.id !== version.id || match.review.version_id !== version.id
+    || match.review.version !== version.version || match.event.request_hash !== await reviewRequestHash(operation)
+    || pending.value !== operation || record.value !== snapshot) throw new Error(conflict);
   pending.value = null;
   rejected.value = false;
   persistOperation();
@@ -98,7 +118,7 @@ async function load() {
     versions.value = values.sort((a, b) => b.version - a.version);
     versionId.value = pending.value?.versionId ?? props.initialVersionId ?? versions.value[0]?.id ?? "";
     if (props.initialVersionId && !values.some(value => value.id === props.initialVersionId)) throw new Error("所选固定版本不存在，请重新读取用例");
-    resolveOperation();
+    await resolveOperation();
   } catch (err) { error.value = err instanceof Error ? err.message : "用例版本加载失败"; }
   finally { loading.value = false; }
 }
@@ -118,7 +138,7 @@ async function review(action?: ReviewOperation["action"]) {
   }
   try {
     record.value = await api.getTestCase(props.testCase.id);
-    if (resolveOperation()) { emit("saved"); return; }
+    if (await resolveOperation()) { emit("saved"); return; }
     const operation = pending.value;
     if (!operation) return;
     if (operation.action === "submitted") await api.submitTestCaseReview(props.testCase.id, operation.versionId, operation.requestId);
@@ -126,7 +146,7 @@ async function review(action?: ReviewOperation["action"]) {
       request_id: operation.requestId, expected_active_version_id: operation.expectedActive,
     });
     record.value = await api.getTestCase(props.testCase.id);
-    if (!resolveOperation()) throw new Error("未找到该请求的版本操作记录，请重查原请求");
+    if (!await resolveOperation()) throw new Error("未找到该请求的版本操作记录，请重查原请求");
     emit("saved");
   } catch (err) {
     rejected.value = err instanceof HttpError && [404, 409, 422].includes(err.status);
