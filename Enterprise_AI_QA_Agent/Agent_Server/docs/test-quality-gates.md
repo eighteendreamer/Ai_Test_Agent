@@ -2184,3 +2184,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1271 按实施记录运行 test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys。待 Redis 自然到期，由原 reaper 交付，核对真实 skipped 回执与原任务身份。只清理已结清且归属本次夹具的逻辑 Agent 键，外部绑定和其他命名空间保留。冒烟强杀与共享夹具消费者须复验。
 
 §1273 在 §1271 的过期夹具验收增加 registered 对照，Redis 物理租约须自然失效，原登记须真实存在。停止自有进程后用现有 reaper 生成交付，校验原 skipped 回执与 Redis 键状态。复跑正式 API 的 stop_before_admission，保持原待处理任务和停止证据。
+
+§1274 运行 test_isolated_runtime_releases_only_persisted_session_event_caches，使用真实独立 PG 建立两个 Session，在同一测试 Redis 生成两者及另一无归属 Session 的派生事件。夹具须按停机后持久化 ID 清理 events 与 event_seq，第三份原字节须不变。复跑正式 Main/CLI 的完成和停止场，验收库须回到基线。

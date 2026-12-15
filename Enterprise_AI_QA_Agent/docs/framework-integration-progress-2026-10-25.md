@@ -43126,3 +43126,13 @@ agent_web 下 `npm.cmd run test -- src/stores/sessionEventRefresh.test.ts src/co
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/C/E、H06/H07 | §1271–1273 | test_execution_worker_cli 与真实停止场、清理和备份消费者 | 1 红，扩展 79 过 | 父 Session 的派生缓存、历史残留及外部清理仍分开处理 | 本节同提交，见 git log |
+
+## 1274. v4 A3/C/E §10.1、§11–12、H06 正式用例父 Session 派生事件缓存按原身份清理（2026-12-15）
+
+§1273 提交 `2a7ca0ef5`。§1272–1273 真实 Main/CLI 退出时仍留父 Session 事件列表。调用链中正式图只登记子 Session 的事件键，共用 isolated_runtime 已拥有完整临时库，却从未按库内 Session 核对派生缓存。利用原 PostgresSessionStore 持久化两项原会话，再由 RedisHotMemoryStore 在同一库写两个已知 Session 及第三个无 PG 行的 Session。短测初始化先发生错误导入（1274-red 一败／7.24s，SHA256 fa23e0a81f849d1d169290fb4dc4345580d33b10c97aa3d3bad7c287468c6f76），修正后缺 ProjectStore 初始化（1274-repro 一败／9.75s，SHA256 ed9f24845b9ab15a5e81edb96387a633377838d4d3f3df2de0da5dfa9910ca48）。按 test_session_event_delivery 的模型位置和 test_framework_postgres_backup 的项目建表顺序校正，在相同生产源码的 1274-session-red 中复现 **1 败／8.91s**，原两个 Session 的 4 个键保留，预期为 0，JUnit SHA256 b452eae774c76618f4a6ca10fa9a801fa00ac2d9a384661fb642bdba5dab9f35。
+
+在 isolated_runtime 停自有进程后从原专用数据库读取 Session ID，沿 RedisHotMemoryStore 原键编码只收尾对应 events 和 event_seq。保留第三个没有归属行的 Session，核对 Redis DUMP 不变。沿 §1273 环境改用空闲 DB9，Agent_Server 下 `& $py -X utf8 .codex-logs/f1201_isolated_pg.py tests/test_execution_worker_cli.py::test_isolated_runtime_releases_only_persisted_session_event_caches tests/test_execution_worker_cli.py::test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[complete]' 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[stop_before_admission]' tests/test_framework_manifest_trial.py tests/test_session_event_delivery.py tests/test_resource_cleanup_worker.py -v -rs --tb=short --basetemp=C:/qa-1274-wide --junitxml=.codex-logs/f1274-wide.xml`，**106 过、2 skip、0 deselect／834.57s**，JUnit SHA256 635de4821c6f8a5b4336edeb3bb1f939472ff77e5f7235144c8cb605d70af20f。两个 skip 是事务排序和跨进程投递的内存参数，PostgreSQL 对应项通过。正式 API 的正常与停止强杀均通过，停止场仍读到逻辑 Agent 清理回执。临时 PG 清理后 DB9 空且无其它连接，DB12 原流摘要不变。保留 15 条中继上行断连和 3 个 WinError 10054 堆栈。限定 compileall 与 diff --check 通过，独立 lint／类型检查未运行。DB7、8、10 的历史取证残留不以此结果覆盖，生产代码与共享开发库不变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/C/E、H06 | §1271–1274 | test_execution_worker_cli、正式 API 两边界、事件和清理消费者 | 原 4 键红，106 过、2 内存参数 skip，DB9 已清 | 历史取证及真实外部清理、其它模式和发布待验 | 本节同提交，见 git log |

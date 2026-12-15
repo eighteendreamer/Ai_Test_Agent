@@ -34,8 +34,9 @@ from src.application.artifacts.artifact_storage_service import ArtifactStorageSe
 from src.core.config import get_settings
 from src.infrastructure.application_config_store import MySQLApplicationConfigStore
 from src.infrastructure.model_config_store import MySQLModelConfigStore
+from src.infrastructure.redis_hot_memory_store import RedisHotMemoryStore
 from src.infrastructure.postgres_runtime import postgres_connect
-from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
+from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_parts, postgres_relation_sql
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection, postgres_engine
 from src.runtime.postgres_session_store import PostgresSessionStore
@@ -270,6 +271,7 @@ async def isolated_runtime(
         yield settings, processes, queue, objects, owned_objects
     finally:
         await processes.close()
+        session_cache_keys = set()
         if created_database:
             await settle_owned_agent_lease_cleanup(settings, suffix, redis_url)
             # Preserve actual failed state too, before this owned database is removed.
@@ -289,6 +291,14 @@ async def isolated_runtime(
                 if cur.fetchone()["existing"]:
                     cur.execute(f"SELECT * FROM {queries} ORDER BY sequence")
                     original_tables["resource_cleanup_queries"] = [dict(row) for row in cur.fetchall()]
+                # The original test database also owns parent Sessions that
+                # are absent from the formal RunItem's graph event list.
+                sessions = postgres_relation_sql(postgres_relation_parts(settings.database.postgres_session_table))
+                cur.execute("SELECT to_regclass(%s) AS existing", (sessions,))
+                if cur.fetchone()["existing"]:
+                    cur.execute(f"SELECT id FROM {sessions}")
+                    session_cache_keys.update(RedisHotMemoryStore._key(str(row["id"]), key)
+                        for row in cur.fetchall() for key in ("events", "event_seq"))
             (tmp_path / "postgres-finally.json").write_text(json.dumps(original_tables,
                 ensure_ascii=False, default=str, indent=2), encoding="utf-8")
         if queue is not None:
@@ -296,13 +306,14 @@ async def isolated_runtime(
         for uri in owned_objects:
             await objects.delete_object_uri(uri)
         await objects.close()
-        shared_redis = Redis.from_url(settings.database.redis_url)
+        shared_redis = Redis.from_url(redis_url)
         try:
             owned_keys = {
                 settings.orchestration.redis_task_stream,
                 f"{settings.orchestration.redis_task_stream}:dead_letter",
                 settings.orchestration.agent_task_stream,
                 f"{settings.orchestration.agent_task_stream}:dead_letter",
+                *session_cache_keys,
             }
             await shared_redis.delete(*owned_keys)
         finally:
@@ -370,6 +381,43 @@ async def test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys(
             assert receipt["status"] == "skipped"
         finally:
             await redis.delete(foreign, *owned)
+
+
+@pytest.mark.asyncio
+async def test_isolated_runtime_releases_only_persisted_session_event_caches(tmp_path):
+    from datetime import datetime, timezone
+
+    from src.application.projects.project_store import PostgresProjectStore
+    from src.domain.models import SessionRecord
+    from src.schemas.session import RuntimeMode, SessionMode, SessionStatus
+
+    parent_id, child_id, foreign_id = (str(uuid4()) for _ in range(3))
+    cache_keys = tuple(RedisHotMemoryStore._key(session_id, key)
+        for session_id in (parent_id, child_id) for key in ("events", "event_seq"))
+    foreign_keys = tuple(RedisHotMemoryStore._key(foreign_id, key) for key in ("events", "event_seq"))
+    redis_url = os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"]
+    async with Redis.from_url(redis_url, decode_responses=True) as redis:
+        try:
+            async with isolated_runtime(tmp_path, redis_url=redis_url) as (settings, _, _, _, _):
+                await PostgresProjectStore(settings).initialize()
+                store = PostgresSessionStore(settings)
+                await store.initialize()
+                memory = RedisHotMemoryStore(redis_url, client=redis)
+                now = datetime.now(timezone.utc)
+                for session_id in (parent_id, child_id):
+                    await store.save_session(SessionRecord(id=session_id, title="owned event cache",
+                        status=SessionStatus.idle, session_mode=SessionMode.normal,
+                        runtime_mode=RuntimeMode.interactive, mode_key="default",
+                        created_at=now, updated_at=now))
+                for session_id in (parent_id, child_id, foreign_id):
+                    await memory.append_event(session_id, {"type": "fixture.session.event"})
+                assert await redis.exists(*cache_keys, *foreign_keys) == 6
+                assert await store.get_session(foreign_id) is None
+                original = [await redis.dump(key) for key in foreign_keys]
+            assert await redis.exists(*cache_keys) == 0
+            assert [await redis.dump(key) for key in foreign_keys] == original
+        finally:
+            await redis.delete(*cache_keys, *foreign_keys)
 
 
 @asynccontextmanager
