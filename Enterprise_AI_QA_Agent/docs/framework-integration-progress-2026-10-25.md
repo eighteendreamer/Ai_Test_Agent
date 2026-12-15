@@ -43406,3 +43406,17 @@ Agent_Server 执行 `& $py -X utf8 -m pytest tests/test_performance_typed_respon
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.2、§16–17、H06/H11 | §1285、§1287–1289 | ImageResolver、ToolRuntime、性能模式、容器与高层 Runner、配置示例及测试 | 188 过，4 场真实本机双引擎及独立 API 通过 | 供应商驱动的 Agent 全链、外部 E3、当前制品及跨机 F | 本节同提交，见 git log |
+
+## 1290. v4 P0/F §8.3、§14、§17.2、H03/H07/H11/H12 同一对性能配置修正前后制品双向交接（2026-12-15）
+
+基线 §1289 `5c5b8b1b0`，对照 `b9b7aed30`。§52–54 中的拒绝审批原样本曾有 5 条消息中的两条工具结果反序，固定版 Delta 的 task_id 顺序和图内 task_path 顺序不一致。此次未改运行时代码，按 §1265 双向交接和 §1280 原样本复跑，保留严格 messages 比较。期间独立编写了下一节的测试草稿，未改制品或 HEAD。
+
+Agent_Server 下使用 Agent Python、§1280 的离线轮包及 Saver 源码、原备份开关和容器配置，改用 §1287 的 Redis DB5 及 bigdata-major 内自有 PG19 55440／宿主 55439。执行 `& $py -X utf8 .codex-logs/f1282_isolated_pg_db5.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_framework_saver_conformance.py -v -rs --tb=short --basetemp=C:/f1290e4 --junitxml=.codex-logs/f1290e4.xml`。**53 过／2893.47s，pytest 0 skip、0 deselect**，JUnit SHA256 bcdbd3c065f949f438d1b749df03daf97cc1fbd0565a41b15bb1cc232f07052e。含 7 Delta、32 原生终态、原独立 Worker 强杀、官方 Saver 及缺 Delta 反例。固定官方套件内 66 项通过，未提供的 delete_for_runs、copy_thread、prune 各 1 项未运行。
+
+四个独立环境 pip check 通过，117 项依赖、锁摘要、两组归档大小、SHA256 和 CRC 已核。旧／新归档分别为 15ecb6adbd583929e7833811ae1c656664b2fe0c8173f40988886405011b17d1 和 46dae663b9176ea24faaf5831d5aa71c6b1a8703f12d9cb8ef3482d16dc6c38c。升级／回滚的 resident-worker-handoff.json SHA256 分别为 5715b6bc514a384c79a42b3f931f72fb735f86898a620330a15d6f50f7e512bd、43953f2c35372bf810e5a1902ebb4415fc3e3f402be246154b4c16e51efcb009。两场轮询空闲／原消息空闲分别为 75／2104、105／2106 ms，阈值 1000 ms。每场 13 份进程证明、6 份收尾 PG 快照相同、正式用例 passed、6 次本地受控请求、4 条原生消息。迟到投递各延后 1 次、原兼容方 ACK 1 次，确认后双方在线、pending 为 0，无新增执行或模型调用。
+
+四存储恢复另有 18 份进程证明，retention complete，待审批保留。PG 93 表和 MySQL 5 表的源与恢复清单分别相同，Redis 创建 6 键、RustFS 创建 4 对象，目标消费后原库不变，两个临时目标无连接后移除。manifest-restore-evidence.json SHA256 af1af2274b0a3962100f6015e7b1b5076dcb20b321416e71469290a3e3df66fa。保留 34 条中继断连，独立 PG 停机核实并清理，DB5 空且无其他连接，DB6 六键、DB12 原流摘要未变。未接入共享 PG 主实例。供应商 §1078 按用户决定保留，未新增模型费用。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/F §8.3、§14、§17.2 | §53–54、§1265、§1280、§1290 | 上述六个测试模块，无生产修改 | 53 过，原拒绝审批和本机双向交接及四存储恢复 | 不涵盖后续源码、跨机灰度／回滚、未决库存排空、供应商及各模式完整 E3 | 本节同提交，见 git log |
