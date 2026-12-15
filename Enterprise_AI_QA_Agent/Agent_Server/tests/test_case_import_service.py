@@ -193,6 +193,43 @@ async def test_actual_excel_http_upload_preview_commit_repeat_and_restart(tmp_pa
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("live", [False, LIVE])
+@pytest.mark.parametrize("operation", ["read", "commit"])
+async def test_same_batch_commit_between_preview_read_and_key_lookup(tmp_path, live, operation, monkeypatch):
+    async with _environment(tmp_path, live) as (_, projects, cases, case_store, _, _, store, service, client):
+        project = await projects.create(ProjectCreateRequest(project_key="overlap", name="Overlap"))
+        file = _xlsx(tmp_path, keys=("first", "second"))
+        source = await service.upload(project.id, CaseImportUploadRequest(
+            filename=file.name, content_base64=base64.b64encode(file.read_bytes()).decode()))
+        view = await service.preview(project.id, source.id, CaseImportOptions(mode_key="api_testing"))
+        path = f"/projects/{project.id}/test-case-imports/batches/{view.batch.id}"
+        original_read = store.get_batch
+        winner = None
+
+        async def read_then_commit(project_id, batch_id):
+            nonlocal winner
+            snapshot = await original_read(project_id, batch_id)
+            assert snapshot.status == "previewed"
+            monkeypatch.setattr(store, "get_batch", original_read)
+            # The other HTTP request commits before this reader checks the catalog.
+            response = await client.post(path + "/commit")
+            response.raise_for_status()
+            winner = response.json()
+            return snapshot
+
+        monkeypatch.setattr(store, "get_batch", read_then_commit)
+        response = await client.get(path) if operation == "read" else await client.post(path + "/commit")
+        assert response.status_code == 200, response.text
+        assert winner and winner["batch"]["status"] == "committed"
+        assert response.json() == winner and winner["conflicting_case_keys"] == []
+        assert len(set(winner["batch"]["case_ids"])) == await case_store.count_by_project(project.id) == 2
+        for case_id in winner["batch"]["case_ids"]:
+            version, = await cases.list_versions(case_id)
+            assert version.source_refs[0].metadata["batch_id"] == view.batch.id
+            assert version.source_refs[0].metadata["preview_hash"] == view.batch.preview_hash
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("live", [False, LIVE])
 async def test_late_number_conflict_rolls_back_every_draft_and_keeps_preview(tmp_path, live):
     async with _environment(tmp_path, live) as (_, projects, cases, case_store, _, _, store, service, client):
         project = await projects.create(ProjectCreateRequest(project_key="conflict", name="Conflict"))

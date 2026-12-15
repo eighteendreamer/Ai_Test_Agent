@@ -160,14 +160,25 @@ class CaseImportService:
 
     async def get_batch(self, project_id: str, batch_id: str) -> CaseImportBatchView:
         await self._projects.get(project_id)
+        return await self._view(await self._read_batch(project_id, batch_id))
+
+    async def _read_batch(self, project_id: str, batch_id: str) -> CaseImportBatchRecord:
         batch = await self._store.get_batch(project_id, batch_id)
         if batch is None:
             raise KeyError("导入批次不存在或不属于当前项目")
-        return await self._view(batch)
+        return batch
 
-    async def _view(self, batch) -> CaseImportBatchView:
+    async def _view(self, batch: CaseImportBatchRecord) -> CaseImportBatchView:
         conflicts = set() if batch.status == "committed" else await self._case_store.find_case_keys(
             batch.project_id, [candidate.draft.case_key for candidate in batch.preview.candidates])
+        if conflicts:
+            # The catalog and batch are read separately. A racing commit publishes
+            # its drafts and receipt atomically, so its own keys are not conflicts.
+            batch = await self._read_batch(batch.project_id, batch.id)
+            if batch.status == "committed":
+                logger.info("case_import_concurrent_commit_observed", extra={
+                    "project_id": batch.project_id, "batch_id": batch.id, "case_count": len(batch.case_ids)})
+                conflicts = set()
         return CaseImportBatchView(batch=batch, conflicting_case_keys=sorted(conflicts))
 
     async def commit(self, project_id: str, batch_id: str) -> CaseImportBatchView:

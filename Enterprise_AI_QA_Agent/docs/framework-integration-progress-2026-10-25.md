@@ -43420,3 +43420,15 @@ Agent_Server 下使用 Agent Python、§1280 的离线轮包及 Saver 源码、�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/F §8.3、§14、§17.2 | §53–54、§1265、§1280、§1290 | 上述六个测试模块，无生产修改 | 53 过，原拒绝审批和本机双向交接及四存储恢复 | 不涵盖后续源码、跨机灰度／回滚、未决库存排空、供应商及各模式完整 E3 | 本节同提交，见 git log |
+
+## 1291. v4 E §12.1、§16、§17.2.3 同批次导入与读回并发时保留原回执（2026-12-15）
+
+承接 §1290 `e7f64a234`。课程《接口测试-通用篇》ORDER-09 要求重复请求返回同一身份、只生成一组记录。参考 CaseImportStore.commit_batch 的同锁／同事务草稿和批次回执及原 late_number_conflict 实测。在首请求从存储读到 previewed 后插入第二个真实 ASGI POST 并等它完成，再让首请求核对编号。旧版 _view 混合了提交前的批次和提交后的目录，GET 错报 first、second 冲突，重复 POST 报 409。两个内存红测及两种后端共 4 项红测一致。现仅在实际编号冲突时，经同一项目和批次读回持久回执，已提交则返回原件并记录 case_import_concurrent_commit_observed。预览、查询、提交共用同一视图，其他批次真实冲突保持原语义，未改 API、数据库或依赖。逐项核对 2 个不同 case_id、每例唯一版本、batch_id 和 preview_hash。已查路由、projects.api.ts、CaseImportDialog、两套存储。
+
+- Agent_Server 执行 `& $py -X utf8 -m pytest 'tests/test_case_import_service.py::test_same_batch_commit_between_preview_read_and_key_lookup[read-False]' 'tests/test_case_import_service.py::test_same_batch_commit_between_preview_read_and_key_lookup[commit-False]' -q -rs --tb=short`，f1291raceRed 2 败／5.94s，f1291green 2 过／4.34s。
+- 沿 §1290 自有 PG、DB5，开启 RUN_LIVE_CASE_IMPORT_TESTS、RUN_LIVE_CASE_IMPORT_FULL_PRODUCT、RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS。统一 `& $py -X utf8 .codex-logs/f1282_isolated_pg_db5.py <范围> -v -rs --tb=short --basetemp=C:/<组> --junitxml=.codex-logs/<组>.xml`。f1291liveRed 选 tests/test_case_import_service.py::test_same_batch_commit_between_preview_read_and_key_lookup **4 败／9.76s**。f1291wide 选 `tests/test_case_import_service.py tests/test_case_import_parser.py tests/test_case_import_process.py tests/test_case_import_schema_lifecycle.py tests/test_case_import_full_product.py`，含真实 PG/MySQL/RustFS 和受限角色，**54 过、1 败／151.71s，0 skip、0 deselect**，JUnit SHA256 57416c1997afb24a36ff544de0be867a0d086ec8b0e32bde54ef245559095acb。新增四项、原真实晚到冲突、解析进程和 schema 均通过。两个重复键日志来自冲突反例。剩余 Chromium 在 .projects-page .page-head button 等待新建项目 30 秒超时，C:/f1291wideev/last-page-aria.txt 实际有两个同名按钮，未进入导入，转 §1292。
+- agent_web 执行 `npm.cmd test -- src/features/projects/CaseImportDialog.test.ts src/features/projects/TestCaseAuthoring.test.ts`，21 过。定向 compileall、diff check 通过，未另跑 Python 静态工具。保留 0／5 条中继断连，独立 PG 停机清理，DB5 空，DB12 原摘要未变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16、§17.2.3 | §1291 | import_service、test_case_import_service | 同批并发 4 红转绿，扩大 54 过 1 红，组件 21 过 | 产品浏览器全链、逐模式 E3、后续版本 F | 本节同提交，见 git log |
