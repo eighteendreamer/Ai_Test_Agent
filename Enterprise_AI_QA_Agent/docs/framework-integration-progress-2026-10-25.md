@@ -43318,3 +43318,26 @@ TDD 先复现 **3 失败／25.60s**，全部为 FileNotFoundError。修复样本
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§16、§17.2、H05/H11 | §1222–1223、§1284 | retention 固定证据、版本评审服务／产品与前端测试 | 22 服务／产品过、13 前端过，旧运行仍冻结 v1 | 真实模型规划、逐模式 E3、k6 当前制品、跨机 F、供应商质量门 | 本节同提交，见 git log |
+
+## 1285. v4 E §12.2、§17.2 固定 k6 二进制与真实短时负载（2026-12-15）
+
+基线 34c4419c5。宿主、bigdata-major、Docker 旧 ID 5221b620… 以及 grafana/k6:latest 均无可用 k6。仅补取 §473 对应的 grafana/k6:2.2.0。镜像 ID sha256:9bd01d6941fca969cb61bb57d2da5ee9b385fe2aa8881df3798c196564d6ace6 与历史不同，离线 version 为 v2.2.0、commit/00a9a1b7f5。未加 latest 别名或改生产默认。参考 performance_live_fixture.cached_jmeter_adapter 解决旧本机 ID 失效，先查缓存再核验 ID 格式、无网络版本及 commit，inspect 和执行都绑定相同 ID 并禁拉取。目标仅监听 127.0.0.1。
+
+原 2-open-default 实测 1 败，No such image: grafana/k6:latest。缓存契约 4 红。接入后首次联合 19 过 1 败（-x 提前停止），5-closed-default 触发 TimeoutExpired，强制回收本次容器。原 docker.json 漏记超时且 cleanup.json 误报 all_runs_returned=true，无法从旧输出判定该次阻滞首因。实测 inspect.totalDuration 32／35 秒超过固定 30 秒外部等待。超时证据用例先红，参考 test_performance_host_discovery_live 保存部分 stdout/stderr 后原样抛出，改为引擎最长时间加 Docker 启动等待，负载阶段之和、SLA 和请求核对不变。
+
+Agent_Server 以 RUN_LIVE_PERF_RAMP=1、QA_PERF_RAMP_DIR=C:/f1285finalev 运行 `& $py -X utf8 -m pytest tests/test_performance_ramp_duration.py tests/test_performance_k6_adapter.py -v -rs --tb=short --basetemp=C:/f1285final --junitxml=.codex-logs/f1285final.xml`，**24 过／46.64s，0 skip、0 deselect**。JUnit SHA256 d22de6ddbc986f95aea0cfe97176cf4d0554991f7338d6826e4637c63b77a20b。按目录名排序拼接 6 份 verification.json 的 SHA256 c01e319cd6c17dbebc898bbf18a4bf56ebc885111883f38637776d1568582614。207 次均匹配目标 GET，错误率均为 0，全部报告 pass、无剩余命名容器。
+
+| 来源／秒 | 样本 | TPS | P50／P95／P99 ms |
+| --- | ---: | ---: | --- |
+| api-doc-model 2 | 5 | 2.535 | 1.422／1.633／1.641 |
+| api-doc-model 5 | 13 | 2.617 | 1.269／1.468／1.546 |
+| closed-default 2 | 50 | 24.452 | 1.355／1.922／2.323 |
+| closed-default 5 | 121 | 24.034 | 1.453／3.029／8.638 |
+| open-default 2 | 5 | 2.534 | 1.957／2.232／2.262 |
+| open-default 5 | 13 | 2.615 | 1.301／1.488／1.507 |
+
+限定 compileall、git diff --check 通过。Agent 环境无 ruff、mypy、pyright，未另跑 Python 静态检查。未使用生产路由、共享 PG、付费模型或外部业务目标。用户明确保持 §1078 供应商验收门未通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.2、§17.2 | §473、§1281、§1285 | performance_live_fixture、test_performance_ramp_duration、k6_adapter 测试 | 24 过，6 组本机真实 k6 | 正式 Runner／持久化、默认镜像配置、逐模式 E3 与 F 另验 | 本节同提交，见 git log |

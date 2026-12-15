@@ -1,12 +1,30 @@
 """Shared observation of formal cleanup receipts in performance live fixtures."""
 import asyncio
 import json
+import re
 import subprocess
 
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
+
+
+def _local_docker(*args):
+    return subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", timeout=30)
+
+
+def cached_k6_image(docker=_local_docker):
+    """Verify the §473 k6 binary offline, then run the inspected immutable ID."""
+    selected = "grafana/k6:2.2.0"
+    result = docker("image", "inspect", selected, "--format", "{{.Id}}")
+    identity = result.stdout.strip()
+    assert result.returncode == 0 and re.fullmatch(r"sha256:[0-9a-f]{64}", identity), (
+        "invalid cached k6 identity", selected, result.stdout, result.stderr)
+    version = docker("run", "--rm", "--pull=never", "--network", "none", identity, "version")
+    assert version.returncode == 0 and version.stdout.startswith("k6 v2.2.0 (commit/00a9a1b7f5,"), (
+        "unexpected k6 version", identity, version.stdout, version.stderr)
+    return identity
 
 
 def cached_jmeter_adapter(image=""):
