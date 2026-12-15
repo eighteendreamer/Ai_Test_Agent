@@ -11,7 +11,7 @@ from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapte
 from src.application.performance.k6_engine_adapter import K6EngineAdapter
 from src.modes.performance_testing_mode.plan_state import PerfPlan, PerfTarget, PerfWorkloadConfig
 
-BEFORE = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-perf-body-before"
+BEFORE = Path(__file__).parent / "fixtures/legacy_performance_contracts/p5-perf-body-before"
 
 
 @pytest.mark.parametrize("engine", ["k6", "jmeter"])

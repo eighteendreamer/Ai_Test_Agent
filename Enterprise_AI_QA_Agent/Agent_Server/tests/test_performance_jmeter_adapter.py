@@ -372,7 +372,7 @@ def test_ordered_journey_keeps_credentials_out_of_sample_variables():
 @pytest.mark.parametrize("variant,verdict", [("normal", "pass"), ("wrong-status", "fail"),
     ("negative", "pass"), ("chain", "pass")])
 def test_actual_jmeter_statuses_and_boolean_evidence_drive_report(variant, verdict):
-    directory = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-jmeter-response-final"
+    directory = Path(__file__).parent / "fixtures/legacy_performance_contracts/p5-jmeter-response-final"
     plan = PerfPlan.model_validate_json((directory / f"{variant}-plan.json").read_text(encoding="utf-8"))
     plan.run_intent = "regression"
     plan.sla = SLAConfig(p99_ms=10000, error_rate=0.01)

@@ -13,7 +13,7 @@ from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from test_performance_runner import _Settings
 
-DOCS = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03"
+DOCS = Path(__file__).parent / "fixtures/legacy_performance_contracts"
 BEFORE = DOCS / "p5-perf-correlation-before"
 FIXED = DOCS / "p5-perf-correlation-verified"
 

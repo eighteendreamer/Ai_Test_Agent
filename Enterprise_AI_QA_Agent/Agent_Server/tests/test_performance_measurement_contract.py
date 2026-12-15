@@ -14,7 +14,7 @@ from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
 from test_case_execution_verification import _performance_context, _verify
 
-EVIDENCE = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-perf-measurement-before"
+EVIDENCE = Path(__file__).parent / "fixtures/legacy_performance_contracts/p5-perf-measurement-before"
 
 
 def actual_summary(name="default"):

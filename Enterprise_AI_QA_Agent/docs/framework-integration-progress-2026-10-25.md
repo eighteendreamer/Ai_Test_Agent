@@ -43371,3 +43371,15 @@ Agent_Server 沿 §1286 DB5 隔离入口，RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LI
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E §10.1、§12.2、H06/H11 | §1282、§1287 | test_performance_public_http_live、test_performance_fixture_evidence | 2 红，扩大 78 过，公共 JMeter 过，k6 镜像选择失败 | 镜像配置跨层一致性与四场正式验收、DB6 原未结交付、外部 E3/F | 本节同提交，见 git log |
+
+## 1288. v4 E §12.2、§13、H05/H11 性能回归原始样本独立归档（2026-12-15）
+
+基线 ef38ea009。§1287 的实际镜像问题在修复中，扩大验证时另发现六模块直接读取当前工作树缺失的历史目录。18 模块 **143 过 45 败／21.67s**，JUnit SHA256 dd99ffee05fc1eabb9372e99f0fdfdd504d068fb2f3e38b9e0fab613744085e1，45 项均为 FileNotFoundError。先独立提交缺失的回归前提，镜像运行时和该部分的新测试保留为 §1289 草稿。
+
+沿 §1284 的固定样本方式，git cat-file --batch 提取 ef38ea009a0125a8f4bb76642200afc0a04638b7 中实际消费的 51 份输入。tests/fixtures/legacy_performance_contracts/provenance.json 逐项列源路径、blob、原 SHA256、去除指针和 LF 规范化后 SHA256。仅三个 correlation execution 去掉 /evidence/artifacts（含本机路径和存储定位），其余字段逐项核对完全一致，保留状态、缺件、stderr、响应、JTL、原退出码、错误与百分位。未恢复旧目录、改断言或提交整份业务日志。六处测试只改读取根目录。归档输入不充当本轮实时执行证据。
+
+Agent_Server 执行 `& $py -X utf8 -m pytest tests/test_performance_typed_response.py tests/test_performance_request_body.py tests/test_performance_measurement_contract.py tests/test_performance_correlation_contract.py tests/test_performance_evidence_contract.py tests/test_performance_jmeter_adapter.py -q -rs --tb=short --basetemp=C:/f1288fixtures --junitxml=.codex-logs/f1288fixtures.xml`，**93 过／4.85s**，JUnit SHA256 76f7bb713c540d63832af2060774b9f7260e22ef93a7a2dcae5f0b7dd4c25e25。六模块 compileall、来源与内容复核、限定 diff check 通过。含镜像草稿的 18 模块复跑 188 过，命令列于 §1289。以上 0 skip、0 deselect。无额外 Python 静态检查工具。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.2、§13、H05/H11 | §1284、§1287–1288 | 51 份固定输入及来源、6 个性能测试模块 | 45 个历史路径失败消除，针对性 93 过 | 实际双引擎跨层配置及其余 E3/F | 本节同提交，见 git log |
