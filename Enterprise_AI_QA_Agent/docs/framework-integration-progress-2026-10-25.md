@@ -43895,3 +43895,14 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/B/C §6.2、§10.1 H04/H07/H08/H09/H11 | §1327 | framework_message_recovery、pending fixture、审批 provider、摘要契约与冷 Worker | 首次接管真实红测转绿，254 过 | 原 298 项整组、锁超时、当前制品交接及各模式 D/E/F | 本节同提交，见 git log |
+
+## 1328. v4 B/C/F §5.1.5、§6.2、§10、H04/H08/H09/H10/H11，原 298 项制品绑定与上下文参数完整复验（2026-12-17）
+
+基于 §1327 `eaf4bddbd`。沿 §1324 原环境、原顺序，在 Agent_Server 执行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_transcript_reader_admission.py tests/test_framework_context_runtime.py tests/test_framework_project_context.py tests/test_framework_model_calls.py tests/test_framework_model_budget_projection.py tests/test_framework_assistant_stream.py tests/test_session_event_delivery.py tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets -v -rs --tb=short --basetemp=C:/f1328context --junitxml=.codex-logs/f1328context.xml`。296 过、0 败、2 skip、0 deselect，3370.728 秒，JUnit SHA256 `3561d30b26167d83d8afd535e48fc5c53b7f41fad2a10eb88a2273add800fe80`。按 classname 与 name 对比 f1324context 的原件，两个集合相等且各有 298 个唯一参数，287 过保持、9 败转过、2 跳过保持。
+
+- Memory 无 PG 事务和跨进程投递，两项原 skip 保留，两个 postgres 对应参数通过。四协议服务重建、工具、审批重建、审批强杀、效果未知及资产缺口通过。模型由受控本机端点提供，未关闭 §1078。
+- 隔离 PG 日志未见 lock timeout。只读采样等待峰值 1.87 秒，阻塞连接当时在事务中等待客户端，最近查询为 projection_job。不能由此确定 §1324 的五秒持锁根因。隔离库正常停止，DB4 原三条空流不变，DB3 空库无客户端。未变更超时、租约或共享配置。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/C/F §5、§6、§10、H04/H08–11 | §1328 | §1324–1327 修复及原上下文／制品绑定十组 | 296 过、2 内存参数跳过，原 9 败转过 | 锁竞争历史原因、升级回滚、供应商及独立 D/E/F 门 | 本节同提交，见 git log |
