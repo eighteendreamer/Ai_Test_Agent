@@ -20,6 +20,22 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
         self._ready_call = ready_call
         self._root_selection_consumed = False
 
+    def selection_for(self, execution_info):
+        """Resolve the one model selection shared by graph and summary middleware."""
+        selected = self._ready_call if self._ready_call is not None else self._completed_response
+        # The first root call must prove the frozen request before any later
+        # position may send. Child middleware also sees unrelated siblings,
+        # so it always selects by the exact native position.
+        if selected is not None and (self._branch_name is not None or self._root_selection_consumed):
+            branch_id, _ = graph_branch_lineage(
+                branch_name=self._branch_name, checkpoint_namespace=execution_info.checkpoint_ns)
+            purpose = "subagent" if self._branch_name is not None else "agent"
+            logical = graph_model_logical_call_id(self._owner.binding, branch_id=branch_id,
+                checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id, purpose=purpose)
+            if logical != selected.intent.logical_call_id:
+                selected = None
+        return selected
+
     async def awrap_model_call(self, request, handler):
         messages = ([request.system_message] if request.system_message is not None else []) + list(request.messages)
         options = {**request.model_settings, "tool_choice": request.tool_choice}
@@ -34,18 +50,7 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                     {"name": spec.name, "description": spec.description, "schema": spec.json_schema}
                     for spec in normalized.schema_specs]}
         execution_info = request.runtime.execution_info
-        selected = self._ready_call if self._ready_call is not None else self._completed_response
-        # The first root call must prove the frozen request before any later
-        # position may send. Child middleware also sees unrelated siblings,
-        # so it always selects by the exact native position.
-        if selected is not None and (self._branch_name is not None or self._root_selection_consumed):
-            branch_id, _ = graph_branch_lineage(
-                branch_name=self._branch_name, checkpoint_namespace=execution_info.checkpoint_ns)
-            purpose = "subagent" if self._branch_name is not None else "agent"
-            logical = graph_model_logical_call_id(self._owner.binding, branch_id=branch_id,
-                checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id, purpose=purpose)
-            if logical != selected.intent.logical_call_id:
-                selected = None
+        selected = self.selection_for(execution_info)
         # A parent observer can describe a different physical request. Bind one
         # fresh observer per graph call; the policy still owns send permission.
         async with observe_framework_model(request.model,

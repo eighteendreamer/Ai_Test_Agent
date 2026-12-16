@@ -43956,3 +43956,16 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14、§17.2、H12 | §1332 | saver_conformance、worker_retirement、installed_application_inventory | 新旧制品双向交接及两场四存储恢复通过 | 跨机、生产存量与灰度窗口，D 供应商与独立评审，E 逐模式真实依赖 | 本节同提交，见 git log |
+
+## 1333. v4 B/C §6.2、§10.1、H09/H11，原主模型调用未消费前禁止新摘要绕行（2026-12-17）
+
+承接 §1332 `acea44002`。沿 §1330 原生产与冷接管进程，原 Worker 用正常阈值，接管进程使用既有两条消息触发、一条保留的测试配置。真实本机 HTTP 复现 f1333red 的 summary-drift，已结算主调用应保持 2 次却变 3 次。f1333readyred 的 main-drift，未发送主调用应保持 1 次却变 2 次。两次均在发出多余摘要后才报 `Completed graph import differs from its frozen request`。f1333unitred 两例均在预期拒绝之前进入了媒体卸载。
+
+- 另以 after_summary_and_main 在同一原生任务内先结算摘要再结算主调用，强杀后只有前一检查点。这是两条新增账本记录。按 v4 §10.1 的唯一新增结算契约，读者拒绝，未发后继、未重发，原工具和终态保留。f1333red 这项反例通过，不授予自动重放权。
+- Deep Agents 0.7.13 summarization.py 的 awrap_model_call 在正数 cutoff 后调用 _partition_messages，再开始媒体、历史卸载和摘要。原 FrameworkModelCallMiddleware 只在这之后核对位置。现将既有原生任务与分支选择抽为 selection_for，在同一 SDK 槽分区之前和主调用前共用，命中已选调用即记录 attempt 并抛 FrameworkMessageStageRecoveryRequired，由既有 dispatcher 转待对账。子代理只检查同一位置，根调用消费后允许后续位置。无调度、账本和配置变更。
+- 单测 `$py -X utf8 -m pytest` f1333unit 39 过。沿 §1330 隔离 PG19、Redis DB4、RustFS 和本地 HTTP。f1333live 跑 summary-drift、summary-and-main、main-drift、两场 summary-position 及 summary-ready、summary-unsaved，7 过、0 skip、0 deselect，261.397 秒，JUnit SHA256 `af35c36934635364b1983930ce730419f4e946d4a74dd4c93db45dae7c3b7ba4`。两个漂移场均保持请求计数、原账本、工具和原失租任务，新任务 recovery_required。
+- 扩大 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_model_policy.py tests/test_framework_model_result_import.py tests/test_framework_message_summary_recovery_contract.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_message_pending_reader.py tests/test_framework_harness_settings.py 'tests/test_framework_message_pending_recovery.py::test_killed_worker_unsent_model_reservation_continues_without_a_second_slot[openai_chat_completions-continue-archived_reader]' 'tests/test_framework_message_pending_recovery.py::test_killed_worker_unsent_model_reservation_continues_without_a_second_slot[openai_chat_completions-unsaved-archived_reader]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -v -rs --tb=short --basetemp=C:/f1333cross --junitxml=.codex-logs/f1333cross.xml`。265 过、0 skip、0 deselect，366.102 秒，SHA256 `7cb8c14d49c3d36f96ced8a813693e6f38e7b00b86e0f821205fecec979d7942`，含子代理同位置和兄弟位置、P0 原拒绝样本。5 文件 py_compile、限定 diff --check 通过。独立 PG 已停止，DB4 原三永久空流未变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/C §6.2、§10.1 H09/H11、P0 | §1333 | 两个模型中间件、model_policy、message_pending_recovery、task_control | 两个真实额外请求红转绿，目标 7 过、扩大 265 过 | 原摘要未触发的冷 Worker 终态、D/E 真实验收、F 跨机与存量 | 本节同提交，见 git log |

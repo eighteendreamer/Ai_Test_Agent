@@ -339,6 +339,61 @@ async def test_summary_reservation_is_consumed_once_and_only_on_the_root(monkeyp
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("selection", ["ready_call", "completed_response"])
+@pytest.mark.parametrize("branch", [None, "code-review-researcher"])
+async def test_selected_main_rejects_summary_before_offload_and_allows_it_at_later_positions(
+        monkeypatch, selection, caplog, branch):
+    from langchain.agents.middleware.types import ModelRequest, ModelResponse
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from src.application.deep_agents import model_call_middleware as middleware
+    from src.application.models.framework_model_call_policy import graph_branch_lineage, graph_model_logical_call_id
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+    force_summary(monkeypatch)
+    prefix = "tools:parent|" if branch else ""
+    execution = SimpleNamespace(checkpoint_ns=prefix + "model:original", task_id="original")
+    branch_id, _ = graph_branch_lineage(branch_name=branch, checkpoint_namespace=execution.checkpoint_ns)
+    purpose = "subagent" if branch else "agent"
+    runtime = SimpleNamespace(execution_info=execution)
+    monkeypatch.setattr(middleware, "get_runtime", lambda: runtime)
+    binding = SimpleNamespace(binding_id="binding")
+    owner = SimpleNamespace(binding=binding, task_id="owner")
+    selected = SimpleNamespace(intent=SimpleNamespace(attempt_id="attempt", purpose=purpose, branch_id=branch_id,
+        logical_call_id=graph_model_logical_call_id(binding, branch_id=branch_id,
+            checkpoint_namespace=execution.checkpoint_ns, task_id=execution.task_id, purpose=purpose)))
+    model = FakeListChatModel(responses=["unexpected"])
+    policy = SimpleNamespace(model_transport=lambda key: "openai_chat_completions",
+        invoke=AsyncMock(return_value=ModelResponse(result=[AIMessage(content="original")])))
+    options = {"subagents": [{"name": branch}]} if branch else {}
+    configured = middleware.configure_model_policy(options, policy=policy, owner=owner, model=model,
+        model_key="model", **{selection: selected})
+    summary, graph = (configured["subagents"][0] if branch else configured)["middleware"]
+    history = [HumanMessage(content="old", id="first"), AIMessage(content="answer", id="second"),
+        HumanMessage(content="current", id="third")]
+    request = ModelRequest(model=model, messages=history, tools=[], runtime=runtime, state={"messages": history})
+    offload = AsyncMock(side_effect=AssertionError("Unexpected history offload"))
+    monkeypatch.setattr(summary, "_aoffload_inline_media", offload)
+    handler = AsyncMock()
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="selected root model"):
+        await summary.awrap_model_call(request, handler)
+    assert any(item.getMessage() == "framework_summary_before_selected_model_rejected"
+        and item.model_attempt_id == "attempt" for item in caplog.records)
+    policy.invoke.assert_not_awaited()
+    offload.assert_not_awaited()
+    handler.assert_not_awaited()
+    await graph.awrap_model_call(request, handler)
+    assert policy.invoke.await_args.kwargs[selection] is selected
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="selected root model"):
+        await summary.awrap_model_call(request, handler)
+    offload.assert_not_awaited()
+    execution.checkpoint_ns, execution.task_id = (
+        ("tools:sibling|model:original", "original") if branch else ("model:next", "next"))
+    with pytest.raises(AssertionError, match="Unexpected history offload"):
+        await summary.awrap_model_call(request, handler)
+    offload.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("selection", ["ready_call", "completed_response"])
 async def test_selected_summary_cannot_be_skipped_when_sdk_does_not_trigger(selection):
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
     from src.application.deep_agents.model_call_middleware import configure_model_policy

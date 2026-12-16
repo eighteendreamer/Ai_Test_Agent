@@ -206,7 +206,7 @@ def _run_framework_worker(
 
             h.jobs.finish_output_processing = settled_job_then_pause
 
-        if pause_at in {"after_model_settlement", "before_model_send", "before_request_persist",
+        if pause_at in {"after_model_settlement", "after_summary_and_main", "before_model_send", "before_request_persist",
                        "after_request_upload_intent", "before_model_reserve"}:
             if model_transport is None:
                 raise ValueError("Settled model gate requires an explicit local provider transport")
@@ -256,11 +256,17 @@ def _run_framework_worker(
                 import json
 
                 result = await invoke_model(**kwargs)
+                if pause_at == "after_summary_and_main" and kwargs["purpose"] == "summary":
+                    return result
                 settled = await model_calls.snapshot(binding)
                 candidates = [call for call in settled.calls
                     if (call.owner_task_id, call.owner_attempt_id, call.owner_epoch)
                     == (kwargs["owner"].task_id, kwargs["owner"].attempt_id, kwargs["owner"].owner_epoch)]
-                call, = candidates
+                if pause_at == "after_summary_and_main":
+                    assert [item.intent.purpose for item in candidates] == ["summary", "agent"]
+                    call = candidates[-1]
+                else:
+                    call, = candidates
 
                 async def forbidden_send():
                     raise AssertionError("Completed graph selection cannot call its provider handler")
@@ -275,7 +281,7 @@ def _run_framework_worker(
                 await pause()
                 return result
 
-            if pause_at == "after_model_settlement":
+            if pause_at in {"after_model_settlement", "after_summary_and_main"}:
                 model_policy.invoke = model_settled_then_pause
 
         async def prepare_with_pause(*args):

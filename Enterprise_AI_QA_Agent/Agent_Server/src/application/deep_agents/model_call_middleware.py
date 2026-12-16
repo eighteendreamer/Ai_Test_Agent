@@ -28,9 +28,24 @@ class _BoundSummarizationMiddleware(SummarizationMiddleware):
     # Keep the pinned SDK slot: a second summarizer would bypass the ledger.
     name = "SummarizationMiddleware"
 
-    def __init__(self, *, selected_summary, **kwargs):
+    def __init__(self, *, selected_summary, graph_call, **kwargs):
         super().__init__(**kwargs)
         self.pending_summary = selected_summary
+        self._graph_call = graph_call
+
+    def _partition_messages(self, conversation_messages, cutoff_index):
+        # Deep Agents 0.7.13 partitions only after a positive cutoff, before
+        # offloading media/history and invoking the summarizer concurrently.
+        if self._graph_call is not None:
+            selected = self._graph_call.selection_for(get_runtime().execution_info)
+            if selected is not None:
+                from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+                logger.warning("framework_summary_before_selected_model_rejected", extra={
+                    "model_attempt_id": selected.intent.attempt_id, "model_purpose": selected.intent.purpose})
+                raise FrameworkMessageStageRecoveryRequired(
+                    "Unexpected summary before the selected root model or subagent request.")
+        return super()._partition_messages(conversation_messages, cutoff_index)
 
     async def awrap_model_call(self, request, handler):
         async def after_summary(updated_request):
@@ -50,7 +65,7 @@ class _BoundSummarizationMiddleware(SummarizationMiddleware):
 
 
 def governed_summarization(*, policy, owner, model, model_key, backend, branch_name=None,
-                           completed_response=None, ready_call=None):
+                           completed_response=None, ready_call=None, graph_call=None):
     """Replace the official same-name slot using its custom summarizer API.
 
     LangChain 1.4.6 defaults to model.with_retry inside summarization. A custom
@@ -109,7 +124,7 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
     defaults = compute_summarization_defaults(model)
     middleware = _BoundSummarizationMiddleware(model=model, backend=backend, trigger=defaults["trigger"],
         keep=defaults["keep"], truncate_args_settings=defaults["truncate_args_settings"], summarizer=summarize,
-        selected_summary=selected)
+        selected_summary=selected, graph_call=graph_call)
     return middleware
 
 
@@ -137,13 +152,15 @@ def configure_model_policy(kwargs, *, policy, owner, model, model_key, completed
         raise DeepAgentRuntimeError("A restored graph reservation has an unsupported model purpose.")
 
     def middleware(existing, branch_name=None, branch_model=model):
-        return [*existing, governed_summarization(policy=policy, owner=owner, model=branch_model,
-            model_key=model_key, backend=backend, branch_name=branch_name,
+        graph_call = FrameworkModelCallMiddleware(policy=policy, owner=owner, model_key=model_key,
+            branch_name=branch_name,
+            completed_response=(subagent_response if branch_name is not None else completed_response),
+            ready_call=(subagent_ready_call if branch_name is not None else ready_call))
+        summary = governed_summarization(policy=policy, owner=owner, model=branch_model,
+            model_key=model_key, backend=backend, branch_name=branch_name, graph_call=graph_call,
             completed_response=summary_response if branch_name is None else None,
-            ready_call=summary_ready if branch_name is None else None),
-            FrameworkModelCallMiddleware(policy=policy, owner=owner, model_key=model_key, branch_name=branch_name,
-                completed_response=(subagent_response if branch_name is not None else completed_response),
-                ready_call=(subagent_ready_call if branch_name is not None else ready_call))]
+            ready_call=summary_ready if branch_name is None else None)
+        return [*existing, summary, graph_call]
 
     result = {**kwargs, "middleware": middleware(list(kwargs.get("middleware") or []))}
     if kwargs.get("subagents"):
