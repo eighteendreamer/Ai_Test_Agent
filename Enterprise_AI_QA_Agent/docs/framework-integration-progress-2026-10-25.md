@@ -43819,3 +43819,15 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E/F §13.4、§17.2–17.3 | §1321 | `scripts/run_test_quality_gate.py`、`test_quality_gate_reporting.py`、质量门 | 实际 CLI 反例 1 红转绿，17 过、定向门 50 过 | 真实模型按 §1078 保留，未据此批准模式或发布 | 本节同提交，见 git log |
+
+## 1322. v4 D §6.2、§13.4、§17.2，评分与基线重放拒绝冲突 JSON（2026-12-16）
+
+承接 §1321 `c4f15b8da` 与 §1306。原 `json.loads` 在严格模型校验前已按最后一个值合并同名字段，导致 `all_findings_reviewed` 同时含 false 和 true 时，评分器只看到 true。用冻结历史源码对与合成输出运行真实评分 CLI，分别在目录版本、嵌套输出用量、人工裁决、基线状态、归档裁决及比较阈值插入重复字段。基线文件按实际字节重算固定摘要，原实现六场全部错误报告 passed／退出 0，`f1322red.xml` 6 败。
+
+参考 `src/application/documents/impact_response_protocol.py::_pairs` 解决 JSON 解析先丢字段的问题，评分入口用统一的 `object_pairs_hook` 读取候选、基线及其原件，先核对每层字段唯一性，再按原契约校验和评分。沿用原安全错误报告，不回显正文。六场修复后均按失败退出并保留报告，正常基线对照继续通过。清点 load_dataset 导出消费者，未改变合法 JSON、摘要算法或授权范围。
+
+在 Agent_Server 使用 §1318 隔离入口、`-v -s -rs --tb=short` 和独立 basetemp/JUnit。第一组 `tests/test_code_review_quality_gate.py tests/test_code_review_quality_capture.py tests/test_code_review_quality_execution_contract.py tests/test_configured_review_quality_contract.py`，79 过／0 skip／0 deselect，49.28 秒，`f1322score.xml` SHA256 `1cb4489ca832315d1181516067e0e47370c48e94cedb1817f65012350bb9d487`。确认 DB3 为空且无其它客户端后，指定 `QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/3`、`RUN_LIVE_EXECUTION_CLI_TESTS=1`、`RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS=0`，执行 `tests/test_code_review_quality_capture_cli.py tests/test_code_review_quality_failure_cli.py tests/test_configured_review_quality_loopback_cli.py`，5 过／0 skip／0 deselect，519.01 秒，`f1322cli.xml` SHA256 `262d30c453663c8dbf7e30e41b1735e0d471e6cda2a3946b1b9745f34dfb532d`。覆盖独立 API、Worker、捕获与评分进程、真实隔离 PG、MySQL、Redis、RustFS，模型仅本机受控 HTTP。中继断开留痕，隔离 PG 已停，DB3 恢复空库，DB4 仍 3 键。py_compile、diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §6.2、§13.4、§17.2 | §1322 | `scripts/code_review_quality_gate.py`、`test_code_review_quality_gate.py`、质量门 | CLI 6 红转绿，79 过、独立进程 5 过 | 独立评审、§1078 供应商质量门、各模式 E3 与跨机 E4 | 本节同提交，见 git log |

@@ -2234,3 +2234,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1320 v4 C H07/H10。暂停查询前后的执行 owner 与注册记录必须一致，注销并重新注册同一函数也视为新的注册。迟到结果不得进入图、覆盖或借用后继暂停原因。6 个交错反例通过，扩大 211 过、1 个真实模型用例跳过。官方框架与本地受控模型、独立 Worker、真实存储的范围见实施记录。
 
 §1321 v4 §13.4、§17.3。run_test_quality_gate.py 的每个分组在收集前丢弃继承的 RUN_LIVE_* 与 QA_RUN_LIVE_* 变量，只按 PROFILES 还原已声明的开关。报告只含已知开关，targeted/diagnostic 不继承模型请求权限。对直接执行 pytest 无影响。正式脚本的定向控制回归 50 过，release_ready=false。
+
+§1322 v4 D §13.4。代码审查评分 CLI 在目录、捕获、裁决、基线报告及归档原件、比较策略解析时拒绝任意层重复键。冲突输入应退出 1，保留脱敏失败报告。六场原误判已拒绝，评分及导出 79 过，独立 API／Worker／CLI 与本机模型 5 过。真实供应商和独立人工评分保持待验。

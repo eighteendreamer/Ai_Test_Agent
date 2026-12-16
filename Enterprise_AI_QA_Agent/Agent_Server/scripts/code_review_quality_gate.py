@@ -178,8 +178,21 @@ def digest(value) -> str:
         separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
 
 
+def _decode_input(raw: str | bytes):
+    # Preserve field uniqueness before schema validation or canonical hashing.
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON field in review quality input")
+            result[key] = value
+        return result
+
+    return json.loads(raw, object_pairs_hook=unique_fields)
+
+
 def load_dataset(path: Path) -> dict:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = _decode_input(path.read_text(encoding="utf-8"))
     Dataset.model_validate(value)
     return value
 
@@ -314,10 +327,10 @@ def read_baseline(path: Path, policy: ComparisonPolicy, dataset: dict) -> tuple[
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != policy.baseline_report_sha256:
         raise ValueError("Baseline report digest differs from the frozen policy")
-    report = json.loads(raw)
+    report = _decode_input(raw)
     if not isinstance(report, dict) or report.get("dataset_sha256") != digest(dataset):
         raise ValueError("Baseline must use the same frozen catalogue and rubric")
-    originals = {name: json.loads((path.parent / name).read_bytes())
+    originals = {name: _decode_input((path.parent / name).read_bytes())
         for name in ("dataset.json", "captures.json", "adjudications.json")}
     if (digest(originals["dataset.json"]) != report["dataset_sha256"]
             or {name: digest(value) for name, value in originals.items()} != report.get("input_artifacts")):
@@ -387,8 +400,8 @@ def main() -> int:
     path.write_text(json.dumps({**identity, "status": "running", "release_ready": False}), encoding="utf-8")
     try:
         dataset = load_dataset(args.dataset)
-        captures = json.loads(args.captures.read_text(encoding="utf-8"))
-        adjudications = json.loads(args.adjudications.read_text(encoding="utf-8")) if args.adjudications else []
+        captures = _decode_input(args.captures.read_text(encoding="utf-8"))
+        adjudications = _decode_input(args.adjudications.read_text(encoding="utf-8")) if args.adjudications else []
         report = evaluate(dataset, captures, adjudications, ROOT)
         # Keep validated input originals with this run. Replacing a caller's
         # input file later must not change the evidence for an earlier score.
@@ -398,7 +411,7 @@ def main() -> int:
         report["input_artifacts"] = {name: digest(value) for name, value in originals.items()}
         if args.baseline_report:
             policy_bytes = args.comparison_policy.read_bytes()
-            policy_input = json.loads(policy_bytes)
+            policy_input = _decode_input(policy_bytes)
             policy = ComparisonPolicy.model_validate(policy_input)
             raw, baseline = read_baseline(args.baseline_report, policy, dataset)
             comparison = compare_runs(baseline, report, policy)

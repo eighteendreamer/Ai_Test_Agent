@@ -297,6 +297,52 @@ def test_cli_compares_frozen_review_runs_without_averaging_away_one_regression(t
     assert baseline.read_bytes() == saved
 
 
+@pytest.mark.parametrize("target", ["dataset", "captures", "adjudications", "baseline", "archive", "policy"])
+def test_cli_rejects_conflicting_duplicate_fields_before_scoring_or_replaying(tmp_path, target):
+    dataset, captures, judgements = inputs()
+    originals = {"dataset": dataset, "captures": captures, "adjudications": judgements}
+    baseline = gate().evaluate(dataset, captures, judgements, ROOT)
+    baseline.update(run_id="1" * 32, scorer_source_sha256="2" * 64,
+        input_artifacts={name + ".json": gate().digest(value) for name, value in originals.items()})
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    paths = {name: tmp_path / (name + ".json") for name in originals}
+    paths.update(baseline=archive / "report.json", archive=archive / "adjudications.json",
+                 policy=tmp_path / "policy.json")
+    for name, value in originals.items():
+        paths[name].write_text(json.dumps(value), encoding="utf-8")
+        (archive / paths[name].name).write_bytes(paths[name].read_bytes())
+    paths["baseline"].write_text(json.dumps(baseline), encoding="utf-8")
+    fields = {"dataset": ("schema_version", "false"), "captures": ("output_tokens", "999"),
+              "adjudications": ("all_findings_reviewed", "false"), "baseline": ("status", '"failed"'),
+              "archive": ("all_findings_reviewed", "false"), "policy": ("model_calls", "-1")}
+    field, first = fields[target]
+
+    def add_conflict():
+        raw = paths[target].read_text(encoding="utf-8")
+        key = json.dumps(field) + ":"
+        assert key in raw
+        paths[target].write_text(raw.replace(key, f"{key} {first}, {key}", 1), encoding="utf-8")
+
+    if target != "policy":
+        add_conflict()
+    policy = {"schema_version": 1, "baseline_report_sha256": hashlib.sha256(paths["baseline"].read_bytes()).hexdigest(),
+              "max_increase": {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "elapsed_seconds": 0}}
+    paths["policy"].write_text(json.dumps(policy), encoding="utf-8")
+    if target == "policy":
+        add_conflict()
+    result = subprocess.run([sys.executable, "-m", "scripts.code_review_quality_gate",
+        "--dataset", str(paths["dataset"]), "--captures", str(paths["captures"]),
+        "--adjudications", str(paths["adjudications"]), "--baseline-report", str(paths["baseline"]),
+        "--comparison-policy", str(paths["policy"]), "--output-root", str(tmp_path / "runs")],
+        cwd=ROOT, capture_output=True, text=True)
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads(Path(json.loads(result.stdout)["report"]).read_bytes())
+    assert report["status"] == "failed" and report["release_ready"] is False
+    assert report["error_type"] == "ValueError" and report["operation"] == "evaluate_review_quality"
+    assert "cases" not in report and "comparison" not in report
+
+
 @pytest.mark.parametrize("drift", ["digest", "archive", "score", "dataset", "unscored"])
 def test_baseline_replays_its_original_inputs_before_comparison(tmp_path, drift):
     dataset, captures, judgements = inputs()
