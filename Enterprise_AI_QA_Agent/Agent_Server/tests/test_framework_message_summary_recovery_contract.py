@@ -121,6 +121,25 @@ def test_exact_completed_summary_producer_can_join_native_continuation():
         selected, SimpleNamespace(completed_model_call=selected))
 
 
+def test_settled_checkpoint_summary_is_history_without_becoming_the_selected_response():
+    previous = call(purpose="summary", settled_id=None)
+    selected = call(purpose="summary", source_ids=("message-1", "message-2"))
+    for current in (None, selected):
+        pending = SimpleNamespace(completed_model_call=current)
+        assert _pending_model_purpose_is_bound(previous, pending, checkpoint_calls=(previous,))
+        assert not _pending_model_purpose_is_bound(previous, pending, checkpoint_calls=(selected,))
+        assert pending.completed_model_call is current
+
+
+@pytest.mark.parametrize("change", [
+    {"source_ids": None}, {"source_hash": None}, {"branch": "subagent"}, {"phase": "unknown"},
+])
+def test_checkpoint_membership_alone_never_grants_summary_authority(change):
+    previous = call(purpose="summary", **change)
+    assert not _pending_model_purpose_is_bound(previous, SimpleNamespace(completed_model_call=None),
+        checkpoint_calls=(previous,))
+
+
 @pytest.mark.parametrize("candidate,selected", [
     (call(purpose="summary"), call(purpose="summary", source_ids=("different-message",))),
     (call(purpose="summary", source_ids=None), None),

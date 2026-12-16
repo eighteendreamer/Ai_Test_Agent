@@ -46,18 +46,19 @@ def _expired(row):
         and not row["interrupt_requested"])
 
 
-def _pending_model_purpose_is_bound(call, pending_read):
+def _pending_model_purpose_is_bound(call, pending_read, *, checkpoint_calls=()):
     if call.intent.purpose == "agent":
         return True
     selected = pending_read.completed_model_call if pending_read is not None else None
+    # Only the selected response is imported. Earlier summaries already
+    # consumed by the graph must match the checkpoint's complete records.
     return (
         call.intent.purpose == "summary"
-        and call == selected
         and call.phase == "completed"
-        and call.settled_response_id is not None
         and call.intent.branch_id == "root"
         and bool(call.intent.summary_source_message_ids)
         and call.intent.summary_source_sha256 is not None
+        and (call.settled_response_id is not None if call == selected else call in checkpoint_calls)
     )
 
 
@@ -190,14 +191,18 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
                 or any(call.phase != "completed" for call in snapshot.calls)):
                 _reject("Paused child projection differs from its original pause, graph or settled budget")
         else:
+            from src.application.models.framework_model_budget_projection import read_model_budget_material
+
             native = pending_read.native_read
             model_hash = pending_read.model_calls_sha256
             if (pending_read.graph_input_asset.runtime_preparation.identity.binding != binding
                 or manifest.get("graph_input_asset") != pending_read.graph_input_asset.model_dump(mode="json")):
                 _reject("Ordinary native continuation differs from its frozen GraphInput or request")
+            checkpoint = read_model_budget_material(binding,
+                pending_read.checkpoint_event_prefix.root_model_budget_material)
             if any((call.phase != "completed" and call != pending_read.ready_model_call) or call.intent.position_version != 1
                 or call.intent.branch_id != "root"
-                or not _pending_model_purpose_is_bound(call, pending_read)
+                or not _pending_model_purpose_is_bound(call, pending_read, checkpoint_calls=checkpoint.calls)
                 for call in snapshot.calls):
                 _reject("Ordinary native continuation has unresolved model attempts")
         digest_version = pending_recovery_digest_version(pending_read)

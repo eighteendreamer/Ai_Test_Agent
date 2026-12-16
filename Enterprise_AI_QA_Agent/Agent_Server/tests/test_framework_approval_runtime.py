@@ -115,7 +115,7 @@ async def resume(h, task):
 def root_budget_provider(request):
     from tests.test_framework_chat_models import TRANSPORTS, _provider, _reply
 
-    transport = request.param
+    transport, tool_response_number = request.param if isinstance(request.param, tuple) else (request.param, 1)
     assert transport in TRANSPORTS
     reply = _reply(transport)
     calls = [{"name": "inspect_value", "arguments": json.dumps({"value": key})} for key in ("A", "B")]
@@ -143,7 +143,7 @@ def root_budget_provider(request):
     def response_factory(_body):
         nonlocal response_number
         response_number += 1
-        response = deepcopy(reply if response_number == 1 else _reply(transport))
+        response = deepcopy(reply if response_number == tool_response_number else _reply(transport))
         if transport == "openai_chat_completions":
             response["id"] = f"chatcmpl_budget_{response_number}"
         elif transport == "openai_responses":

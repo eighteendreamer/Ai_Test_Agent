@@ -26,7 +26,7 @@ from tests.test_framework_chat_models import _config
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
 @pytest_asyncio.fixture
-async def ordinary_pending_message(request, projection_harness, root_budget_provider):
+async def ordinary_pending_message(request, projection_harness, root_budget_provider, monkeypatch):
     h = projection_harness
     artifact_mode = getattr(request, 'param', None)
     inline_artifact = artifact_mode == 'inline_artifact'
@@ -37,9 +37,20 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
     await h.tasks.finish(h.owner, status='completed', result_status='completed')
     session = await h.store.get_session(h.session_id)
     session.status = SessionStatus.idle
+    repeated_summary = artifact_mode == 'archived_repeat_summary'
+    if repeated_summary:
+        from tests.test_framework_context_transcript import message as history_message
+        from tests.test_framework_model_policy import force_summary
+
+        force_summary(monkeypatch)
+        previous = uuid4().hex
+        session.messages.extend([
+            history_message(uuid4().hex, 'user', 'Earlier review', previous),
+            history_message(uuid4().hex, 'assistant', 'Earlier answer', previous),
+        ])
     await h.store.save_session(session)
     binding_options = {'model_config_fingerprint': fingerprint}
-    if artifact_mode in {'archived_reader', 'archived_pause'}:
+    if artifact_mode in {'archived_reader', 'archived_pause', 'archived_repeat_summary'}:
         from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 
         binding_options['dependency_lock_sha256'] = FrameworkWorkerCapabilities.from_artifact(
@@ -145,12 +156,17 @@ async def ordinary_pending_message(request, projection_harness, root_budget_prov
     with framework_owner_scope(h.owner.runtime_owner), pytest.raises(DeepAgentRuntimeError) as original_failure:
         await sink.run(h.runtime.execute_turn, session, request, projection_identity=identity,
             on_graph_input=lambda raw: stages.record_graph_input(h.owner.runtime_owner, raw))
-    assert len(requests) == 1 and sorted(value for value, _ in h.effects) == ['A', 'B'], (
+    expected_purposes = ['summary', 'agent'] if repeated_summary else ['agent']
+    assert len(requests) == len(expected_purposes) and sorted(value for value, _ in h.effects) == ['A', 'B'], (
         len(requests), sorted(value for value, _ in h.effects), str(original_failure.value))
     jobs = {job.input_payload['value']: job for job in await h.jobs.list_jobs(h.session_id) if job.turn_id == h.binding.turn_id}
     assert jobs['A'].status == ToolJobStatus.completed and jobs['B'].status == ToolJobStatus.waiting_resource
     ledger = await calls.snapshot(h.binding)
-    assert ledger.reserved_calls == 1 and all(call.phase == 'completed' for call in ledger.calls)
+    assert ledger.reserved_calls == len(expected_purposes) and all(call.phase == 'completed' for call in ledger.calls)
+    assert [call.intent.purpose for call in ledger.calls] == expected_purposes
+    if repeated_summary:
+        assert 'Earlier review' in requests[0]['body']['messages'][0]['content']
+        assert [bool(row['body'].get('tools')) for row in requests] == [False, True]
     # Trusted original-domain terminal arrives while its original owner is valid.
     with framework_owner_scope(h.owner.runtime_owner):
         closed = await h.jobs.mark_completed(jobs['B'].id, summary='original B terminal', output_payload={})

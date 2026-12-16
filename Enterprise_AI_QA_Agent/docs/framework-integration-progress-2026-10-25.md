@@ -43882,3 +43882,16 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/C/F §5.1.5、§6.2、§14.1、H08/H09/H11/H12 | §1326 | summary、intent、middleware、policy、reader、capabilities 与三测试 | 格式红转绿、旧源码对照、385 过 | 重复摘要强杀、原 298 项整组、制品交接和真实 D/E/F 门 | 本节同提交，见 git log |
+
+## 1327. v4 A2/B/C §6.2、§10.1、H04/H07/H08/H09/H11，二次摘要结算后强杀再由冷 Worker 恢复（2026-12-17）
+
+承接 §1326 `13eb61d08`。在原普通工具等待场景增加历史问答并沿固定 SDK 触发第一次摘要，第二次 HTTP 返回原 A/B 工具调用。A 已完成，B 由原领域回执结算，失租后原测试的独立 Worker 继续图。目标参数 `'tests/test_framework_message_pending_recovery.py::test_killed_worker_settled_model_has_exact_pending_originals[openai_chat_completions-summary-position-archived_repeat_summary]'`。首跑 f1327twice 在首次接管即失败，successor 为 None。将已有拒绝日志的采集提前至首次接管，f1327admission 实测 `Ordinary native continuation has unresolved model attempts`，JUnit SHA256 `7d4b115d33a4d056c52ffd0b729b7052376790d9c1b683004023fcb71c32f81c`。未到强杀点。新增五个纯契约测试先因缺 checkpoint_calls 入口失败，不能替代上述实库红测。
+
+§1142 的检查将所有摘要当成本次候选，要求已消费的首次摘要也等于当前唯一待恢复响应。沿 pending reader 的原始 checkpoint_event_prefix，复用 read_model_budget_material 的绑定、完整快照与哈希校验。在原 _recoverable 准入及领取复核中，历史摘要仅在已完成、根分支、来源完整且整行等于原检查点中的记录时接受；不把它作为待发送/取回响应。当前选中摘要仍必须有唯一已结算响应及原生来源证明。未改执行权、ACK、预算和投影链路。
+
+- f1327proofgreen 28 过；f1327resume 实库 1 过、47.796 秒。第二次摘要结算后强杀，冷 Worker 沿原检查点读回版本 2，恢复只新增一次主模型请求。两条摘要、原有预算记录、工具、历史事件和原失租任务不变，单次完成事件，PEL 为空。重复投递后账本、快照、事件和 HTTP 次数不变。
+- 环境同 §1326，Agent_Server 内 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_message_summary_recovery_contract.py tests/test_framework_approval_runtime.py tests/test_framework_message_recovery.py tests/test_framework_message_pending_reader.py tests/test_framework_message_pending_recovery.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py -v -rs --tb=short --basetemp=C:/f1327full --junitxml=.codex-logs/f1327full.xml`。254 过、0 skip、0 deselect，2824.213 秒，JUnit SHA256 `ab0f6114661138477b21f02666c941f5892cca601397efacb142c1575aeff591`。含 pending 恢复 90、审批运行时 65、原生终态 32、摘要契约 28、消息恢复 27、Delta 顺序 7、pending reader 5。两场按原租约自然到期，真实 RustFS、隔离 PG、Redis 和独立 Worker，模型为本机受控响应，普通工具为测试处理器。中继 261 条 ConnectionResetError 留痕，PG 正常停止，Redis DB4 三条原空流 XLEN 0、TTL -1。五文件 py_compile、diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/B/C §6.2、§10.1 H04/H07/H08/H09/H11 | §1327 | framework_message_recovery、pending fixture、审批 provider、摘要契约与冷 Worker | 首次接管真实红测转绿，254 过 | 原 298 项整组、锁超时、当前制品交接及各模式 D/E/F | 本节同提交，见 git log |
