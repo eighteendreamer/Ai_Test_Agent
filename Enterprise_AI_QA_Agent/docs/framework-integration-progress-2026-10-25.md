@@ -43932,3 +43932,15 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/C、F §6.2、§10.1、§14.1 | §1330 | model_call_middleware、message_recovery、pending_reader、message_stage 及对应单测和强杀场 | 两个未发送窗口、旧源码延期、跨层 990 过 | 未发送的二次摘要及其余协议，D/E 真实供应商与独立验收、F 跨机灰度 | 本节同提交，见 git log |
+
+## 1331. v4 P0、B/C §6.1–6.2、§8.3、§10.1，四协议与二次摘要未发送窗口、审批强杀原样本（2026-12-17）
+
+承接 §1330 `bcb5a2d84`。仅扩展 test_framework_message_pending_recovery 原测试，按固定 fixture 区分一次与二次摘要，核对整个既有调用前缀、v2 摘要来源、每次真实 HTTP 是否携带 tools、转移谱系、完整终态 messages 和重复投递。沿 §1330 同一环境与 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py <节点> -v -rs --tb=short --basetemp=C:/<标签> --junitxml=.codex-logs/<标签>.xml`。
+
+- f1331protocols 16 过，0 skip / 0 deselect，JUnit 681.730 秒，SHA256 `f470dd02d9cecc70f84c7230fa82c294c575d69129f9a82f7a41e7eda17807de`。test_killed_worker_unsent_model_reservation_continues_without_a_second_slot 的四协议 × summary-ready、summary-unsaved × archived_reader 八场，Chat Completions 同两窗口 × archived_repeat_summary 两场。两次摘要的四次请求带工具序列为 false、true、false、true。两个 Chat 已附资产参数均先验旧 eaf4bddbd 延期。原 test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling 全六场含 §53 的 reconcile_after_commit，批准和拒绝都走原比较。
+- f1331ordinary 同一未发送入口，Chat Completions 的 continue、unsaved、before-reserve、transferred-settled、claim-proof、invoking 六场通过，0 skip / 0 deselect，217.391 秒，SHA256 `2bf7766377b82f0008d675fbe64d225010339c1bee4fe438486677f7d072834f`。未据此声称其余普通参数重跑。
+- 两场运行均保留中继重置日志，分别有 3、1 条 Windows 10054 堆栈在 f1293_isolated_pg_db4.py 的 sendall。独立 PG19 两次正常停止，DB4 仍为三永久空流。py_compile 与 git diff --check 通过。使用真实 RustFS 和官方 SDK 对本机响应服务，不涵盖供应商计费、线上限制或外部目标。未动共享 PG。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、B/C §6、§8.3、§10.1 | §1331 | message_pending_recovery、approval_recovery | 四协议、首次和二次摘要、审批强杀、普通对照合计 22 过 | 供应商门、独立评审、逐模式 E3、最新制品交接及跨机回滚 | 本节同提交，见 git log |
