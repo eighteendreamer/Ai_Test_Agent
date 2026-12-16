@@ -27,6 +27,7 @@ from src.schemas.agent import ToolDescriptor
 from src.schemas.session import CreateSessionRequest
 from src.schemas.tool_runtime import ModelToolCall
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
+from performance_live_fixture import cached_k6_image, offline_performance_command
 from test_performance_docker_measurement import write_json
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_PROJECT_BASELINE") != "1",
@@ -37,7 +38,7 @@ async def test_project_baseline_and_run_owner_isolation(tmp_path):
     evidence = Path(os.getenv("QA_PERF_PROJECT_BASELINE_DIR", str(tmp_path / "evidence")))
     evidence.mkdir(parents=True, exist_ok=True)
     # Measurements come from the prior actual JMeter run, not idealized values.
-    source = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-jmeter-report-verified/normal-record.json"
+    source = Path(__file__).parent / "fixtures/legacy_performance_contracts/p5-jmeter-report-verified/normal-record.json"
     captured = json.loads(source.read_text(encoding="utf-8"))["output"]
     run = PerfRun.model_validate(captured["run"])
     metrics = PerfMetrics.model_validate(captured["metrics"])
@@ -123,6 +124,7 @@ async def test_actual_k6_project_mode_baselines_and_restart(tmp_path):
 
     class Docker(DockerResourceManager):
         async def _command(self, args, *, timeout):
+            args = offline_performance_command(args)
             result = await super()._command(args, timeout=timeout)
             commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
             write_json(evidence / "docker-commands.json", commands)
@@ -159,7 +161,7 @@ async def test_actual_k6_project_mode_baselines_and_restart(tmp_path):
                     assert code == 0 and address.strip(), stderr
                     url = f"http://{address.strip()}:5678/"
                     runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)
-                    adapter = K6EngineAdapter(image="sha256:5221b620a4f874faff6e32ba597aa667c058391fe4898b1c6f6377f062c6cdec")
+                    adapter = K6EngineAdapter(image=cached_k6_image())
                     jobs = ToolJobService(PostgresToolJobStore(settings))
                     await jobs.initialize()
                     tools = ToolRuntimeService(settings=settings, tool_job_service=jobs, artifact_storage_service=objects)

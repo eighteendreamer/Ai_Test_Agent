@@ -21,6 +21,19 @@ from test_performance_public_http_live import verify_redis_baseline
 from tests.test_resource_cleanup_worker import expired_lease
 
 
+@pytest.mark.parametrize("publish", [[], ["-p", "51497:5678"]])
+def test_live_docker_create_cannot_pull_or_expose_mock_target(publish):
+    from performance_live_fixture import offline_performance_command
+
+    args = ["create", "--name", "qa-perf-mock-owned", *publish, "local-image", "-text", "owned"]
+    original = args.copy()
+    expected = ["-p", "127.0.0.1:51497:5678"] if publish else []
+    assert offline_performance_command(args) == [
+        "create", "--pull=never", "--name", "qa-perf-mock-owned", *expected, "local-image", "-text", "owned"]
+    assert args == original
+    assert offline_performance_command(["inspect", "owned"]) == ["inspect", "owned"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("residual", ["retained", "foreign"])
 async def test_public_http_final_check_preserves_unowned_and_unsettled_keys(tmp_path, residual):

@@ -26,6 +26,7 @@ from src.runtime.docker_resource_manager import DockerResourceManager
 from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
+from performance_live_fixture import cached_k6_image, offline_performance_command
 from test_performance_docker_measurement import write_json
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_CORRELATION") != "1",
@@ -75,7 +76,7 @@ class Target:
                 self.end_headers()
                 self.wfile.write(encoded)
 
-        self.server = server_factory(("0.0.0.0", 0), Handler)
+        self.server = server_factory(("127.0.0.1", 0), Handler)
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
 
     def start(self):
@@ -98,6 +99,7 @@ async def test_actual_response_extraction_and_dependency_header(tmp_path):
 
     class Docker(DockerResourceManager):
         async def _command(self, args, *, timeout):
+            args = offline_performance_command(args)
             result = await super()._command(args, timeout=timeout)
             commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
             write_json(evidence / "docker-commands.json", commands)
@@ -129,12 +131,13 @@ async def test_actual_response_extraction_and_dependency_header(tmp_path):
                 session = response.json()
                 docker = Docker(settings)
                 runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)
-                adapter = K6EngineAdapter(image="sha256:5221b620a4f874faff6e32ba597aa667c058391fe4898b1c6f6377f062c6cdec")
+                adapter = K6EngineAdapter(image=cached_k6_image())
                 base = f"http://127.0.0.1:{port}"
 
                 async def cleanup(variant):
                     # Retirement keeps quota until the production cleanup receipt.
                     manager = RedisResourceLeaseManager(settings.database.redis_url,
+                        key_prefix=settings.orchestration.resource_lease_namespace,
                         cleanup_stream=settings.orchestration.cleanup_task_stream)
                     await manager.connect()
                     try:

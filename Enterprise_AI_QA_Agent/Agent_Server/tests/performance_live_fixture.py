@@ -14,6 +14,18 @@ def _local_docker(*args):
     return subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", timeout=30)
 
 
+def offline_performance_command(args):
+    """Keep the live engine and MockTargetRunner creates inside this host."""
+    if args[0] != "create":
+        return args
+    command = ["create", "--pull=never", *args[1:]]
+    if "-p" in command:
+        index = command.index("-p") + 1
+        assert re.fullmatch(r"[0-9]+:5678", command[index]), command[index]
+        command[index] = "127.0.0.1:" + command[index]
+    return command
+
+
 def cached_k6_image(docker=_local_docker):
     """Verify the §473 k6 binary offline, then run the inspected immutable ID."""
     selected = "grafana/k6:2.2.0"

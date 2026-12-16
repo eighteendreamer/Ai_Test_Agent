@@ -43473,3 +43473,22 @@ Agent_Server 使用 §1291 开关，独立 PG19 55440／宿主 55439、原 MySQL
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.2、§13.4、§17.2.3 | §1288、§1294 | legacy_performance_contracts、project_scope、report_persistence | 8 红转绿、扩大 126 过 | 双引擎真实执行和 Worker、同运行冲突重放 | 本节同提交，见 git log |
+
+## 1295. v4 A3/E §10.1、§12.2、§13、H06/H11 真实双引擎关联、字节和类型裁决及原清理 Worker（2026-12-16）
+
+承接 §1294 3be7680f2。首两次 f1293perf、f1293perf2 把多个文件名当作一个路径，退出 4、0 收集。DB5 的 f1293perf3 五模块 3 过 4 败／359.52s，JUnit SHA256 387c7633052062153e015a88e5e24579ccf453b0f6175316b9492a44806ee0cc，17 条中继断连。原硬编码镜像 ID 已先换成 §1285 的本机核验入口，这项无事前红测。首场未在所有 create 禁止拉取，echo 镜像是否曾自动拉取无法确认；原 HTTP 监听全接口，不能归为只监听 loopback。失败及修复如下。
+
+- 关联场清理 before={}，观察者漏传测试租约前缀。复用原 settings 的 resource_lease_namespace。项目基线缺失原件采用 §1294。请求体和类型两场 JMeter 均报 staged workload ramp_stages require a bounded closed ramping_vus plan。按原单用户两秒的意图明确 closed/constant_vus，未移除逐级加压的独立验收。
+- 证据场原只确认容器消失。原 DB5 前缀 de837478ec484f16 有五键，8 条交付、无消费组，metadata 8、quota:usage 4，8 分配无清理表。保留该组原 PG 停机目录和 Redis 原件，C:/f1293perf3ev/redis-retained.json SHA256 ec3378a55ccaf8d201b5c75dfd042df50cf28910717c99c3d70221f56587863c。未 ACK、未重置、未追认成功。新场关闭目标后启动现有独立 Worker，用 wait_cleanup_receipts 逐项匹配 allocation_id。
+- 复用 test_performance_jmeter_live 的离线 create，五组均禁止拉取，模拟服务端口仅发布在 127.0.0.1，三个 HTTP 目标改绑 loopback。执行 `& $py -X utf8 -m pytest tests/test_performance_fixture_evidence.py::test_live_docker_create_cannot_pull_or_expose_mock_target -q -rs --tb=short`，f1294cmdred 缺函数 2 败，f1294cmdgreen 2 过／10.80s。
+
+Agent_Server 原自有 PG、DB4、MySQL、RustFS，RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_JMETER_RESPONSE=1。执行 `& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py <范围> -v -rs --tb=short --basetemp=C:/<组> --junitxml=.codex-logs/<组>.xml`，各场指定独立 QA_*_DIR。
+
+- f1294live 另开 RUN_LIVE_PERF_{CORRELATION,EVIDENCE,PROJECT_BASELINE,BODY,TYPED_RESPONSE}，范围 `tests/test_performance_fixture_evidence.py tests/test_performance_correlation_live.py tests/test_performance_evidence_live.py tests/test_performance_project_baseline_live.py tests/test_performance_request_body_live.py tests/test_performance_typed_response_live.py`，22 过／927.86s，JUnit SHA256 b0a9f2f22dd13df065f30a504e8944e3c75bb852643dfe957c871ec97f553978。含实际两引擎各 18 类响应、四份正式报告、项目重启、迁移、并发归属。未知项目外键错误为负例。14+8+7+4+40 个创建与 PG 分配、completed 回执逐一匹配。按此顺序拼接各 docker-commands.json、postgres-finally.json 的 SHA256 2025e2a3a7bc24777f0034d4c46b5f30b0eec33d25cc8eea6fd059496e91dcaf。
+- f1295cons 另开 RUN_LIVE_JMETER_REPORT、RUN_LIVE_PERF_REPORT_PRODUCT，范围 `tests/test_performance_jmeter_live.py tests/test_performance_jmeter_report_live.py tests/test_performance_report_product.py`，3 过／607.08s，JUnit SHA256 db9629432664da9d75842a29f2a23955b6517aa79418dbb3bdbc7e8d0e37b5f3。主动拒写约束错误为预期，恢复保存未再加压。实际 Chromium 九阶段、下载比对、队列取消和独立 API 重启，页面和未计划 API 错误均 0。5+6+8 项同样核验，拼接 SHA256 62a091d0973901d85b7115e86600ce1bbcec91cd796a7c4bb754887da0479cd1。
+
+两组均 0 skip、0 deselect。所有 create 各一个 --pull=never，Docker ps -a 复核无对应 ID。保留 23／21 条中继断连，新组专用 PG 停机核实后释放，DB4 空且无其他连接，DB5／6／12 原摘要不变。七文件 compileall、diff check 通过，未另跑 Python 静态工具。使用缓存，未改变共享 PG、未调用供应商。此次验证不证明 Agent 自动规划或生产目标可用。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E §10.1、§12.2、§13、H06/H11 | §1282、§1294–1295 | performance_live_fixture、fixture_evidence、五个 live 模块 | 4 败和清理遗漏后，22+3 过，92 组创建／资源／回执吻合 | 原 DB5/6 未结、同 ID 结果漂移、各模式 E3/F | 本节同提交，见 git log |

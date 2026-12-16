@@ -29,6 +29,7 @@ from src.schemas.agent import ToolDescriptor
 from src.schemas.tool_runtime import ModelToolCall
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
+from performance_live_fixture import cached_k6_image, offline_performance_command, wait_cleanup_receipts
 from test_performance_docker_measurement import write_json
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_EVIDENCE") != "1",
@@ -46,6 +47,7 @@ async def actual_performance_evidence(tmp_path, report_probe=None):
 
     class Docker(DockerResourceManager):
         async def _command(self, args, *, timeout):
+            args = offline_performance_command(args)
             result = await super()._command(args, timeout=timeout)
             commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
             write_json(evidence / "docker-commands.json", commands)
@@ -109,7 +111,7 @@ async def actual_performance_evidence(tmp_path, report_probe=None):
                         assert code == 0 and address.strip(), stderr
                         plan = PerfPlan(run_intent="regression", targets=[PerfTarget(name="owned-target", url=f"http://{address.strip()}:5678/")],
                             workload=PerfWorkloadConfig(model="closed", mode="constant_vus", virtual_users=1, hold_seconds=2, think_time_ms=50), sla=SLAConfig(p99_ms=1000))
-                        adapter = Adapter(image="sha256:5221b620a4f874faff6e32ba597aa667c058391fe4898b1c6f6377f062c6cdec")
+                        adapter = Adapter(image=cached_k6_image())
                         runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)
                         jobs = ToolJobService(PostgresToolJobStore(settings))
                         await jobs.initialize()
@@ -300,7 +302,15 @@ async def actual_performance_evidence(tmp_path, report_probe=None):
                     await target.close()
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
                         cur.execute(f"SELECT * FROM {settings.database.postgres_resource_allocation_table}")
-                        write_json(evidence / "postgres-allocations.json", [dict(row) for row in cur.fetchall()])
+                        allocations = [dict(row) for row in cur.fetchall()]
+                        write_json(evidence / "postgres-allocations.json", allocations)
+                    if allocations:
+                        worker = processes.start("evidence-cleanup", "-m", "src.cli.run_resource_cleanup_worker",
+                            "--worker-id", "perf-evidence-cleanup")
+                        receipts = await wait_cleanup_receipts(settings, worker, expected_count=len(allocations),
+                            evidence=evidence / "postgres-cleanup.json")
+                        assert {row["record"]["allocation_id"] for row in receipts} == {
+                            str(row["allocation_id"]) for row in allocations}
                     for record in commands:
                         if record["args"][0] == "create" and record["exit_code"] == 0:
                             code, stdout, stderr = await docker._command(["ps", "--all", "--no-trunc", "--filter", "id=" + record["stdout"].strip(), "--format", "{{.ID}}"], timeout=20)

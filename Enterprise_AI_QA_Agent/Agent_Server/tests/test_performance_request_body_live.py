@@ -15,7 +15,6 @@ import httpx
 import pytest
 
 from src.application.performance.engine_adapter import RunOptions
-from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.application.performance.k6_engine_adapter import K6EngineAdapter
 from src.application.performance.perf_metrics_store import PerfMetricsStore
 from src.application.performance.perf_runner_service import PerfRunnerService
@@ -28,6 +27,7 @@ from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRun
 from src.runtime.docker_resource_manager import DockerResourceManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
+from performance_live_fixture import cached_jmeter_adapter, cached_k6_image, offline_performance_command
 from test_performance_docker_measurement import write_json
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_BODY") != "1",
@@ -78,7 +78,7 @@ class BodyTarget:
 
             do_POST = do_PUT = do_PATCH = receive
 
-        self.server = ThreadingHTTPServer(("0.0.0.0", 0), Handler)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
 
     def start(self):
@@ -102,6 +102,7 @@ async def test_actual_request_body_bytes_and_reports(tmp_path):
 
     class Docker(DockerResourceManager):
         async def _command(self, args, *, timeout):
+            args = offline_performance_command(args)
             result = await super()._command(args, timeout=timeout)
             commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
             write_json(evidence / "docker-commands.json", commands)
@@ -132,8 +133,7 @@ async def test_actual_request_body_bytes_and_reports(tmp_path):
                 session = response.json()
                 docker = Docker(settings)
                 runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)
-                adapters = [K6EngineAdapter(image="sha256:5221b620a4f874faff6e32ba597aa667c058391fe4898b1c6f6377f062c6cdec"),
-                    JMeterEngineAdapter(image="sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7")]
+                adapters = [K6EngineAdapter(image=cached_k6_image()), cached_jmeter_adapter()]
 
                 async def originals(variant, execution_evidence):
                     downloads = []
@@ -168,7 +168,7 @@ async def test_actual_request_body_bytes_and_reports(tmp_path):
                             for path, (method, body) in target.expected.items()],
                             correlations=[Correlation(extract="matched", from_path="matched", into_header="X-Match", from_target="json", into_target="dependent")],
                             smoke=SmokeConfig(vus=1, iterations=3, expect_status=[200], expect_extract=["matched"]),
-                            workload=PerfWorkloadConfig(virtual_users=1, hold_seconds=2, think_time_ms=25),
+                            workload=PerfWorkloadConfig(model="closed", mode="constant_vus", virtual_users=1, hold_seconds=2, think_time_ms=25),
                             run_intent="regression", sla=SLAConfig(p99_ms=10000, error_rate=0.01))
                         plans[adapter.engine_key] = plan
                         script = adapter.build_script(plan)
