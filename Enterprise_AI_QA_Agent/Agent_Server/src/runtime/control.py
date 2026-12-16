@@ -5,16 +5,24 @@ import logging
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, eq=False)
+class _PauseProbeRegistration:
+    """Each registration has its own lifetime, even when reusing a callback."""
+
+    probe: Callable[[], Awaitable[tuple[bool, str]]]
 
 
 class RuntimeControlRegistry:
     def __init__(self) -> None:
         self._interrupt_reasons: dict[str, str] = {}
         self._pause_reasons: dict[str, str] = {}
-        self._pause_probes: dict[str, Callable[[], Awaitable[tuple[bool, str]]]] = {}
+        self._pause_probes: dict[str, _PauseProbeRegistration] = {}
         self._replay_requests: dict[str, int] = defaultdict(int)
         self._interruptible_tasks: dict[str, asyncio.Task[Any]] = {}
         self._execution_owners: dict[str, object] = {}
@@ -81,27 +89,33 @@ class RuntimeControlRegistry:
     ) -> None:
         if session_id in self._pause_probes:
             raise RuntimeError(f"Session '{session_id}' already has an active pause probe.")
-        self._pause_probes[session_id] = probe
+        self._pause_probes[session_id] = _PauseProbeRegistration(probe)
 
     def unregister_pause_probe(
         self,
         session_id: str,
         probe: Callable[[], Awaitable[tuple[bool, str]]],
     ) -> None:
-        if self._pause_probes.get(session_id) is probe:
+        registration = self._pause_probes.get(session_id)
+        if registration is not None and registration.probe is probe:
             self._pause_probes.pop(session_id, None)
 
     async def refresh_pause_request(self, session_id: str) -> bool:
         if self.is_pause_requested(session_id):
             return True
-        probe = self._pause_probes.get(session_id)
-        if probe is None:
+        registration = self._pause_probes.get(session_id)
+        if registration is None:
             return False
+        owner = self._execution_owners.get(session_id)
         # No upstream counterpart (checked: this registry, the existing task
         # monitor, and the graph entry boundary): another API process can
         # persist pause after the last monitor tick, so read it before each
         # graph invocation instead of allowing an extra operation to start.
-        requested, reason = await probe()
+        requested, reason = await registration.probe()
+        if (self._execution_owners.get(session_id) is not owner
+                or self._pause_probes.get(session_id) is not registration):
+            logger.warning("runtime_pause_probe_stale", extra={"session_id": session_id})
+            raise RuntimeError(f"Pause probe lost its active execution or registration for session '{session_id}'.")
         if requested:
             self.request_pause(session_id, reason)
         return self.is_pause_requested(session_id)

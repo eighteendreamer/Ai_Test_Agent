@@ -43795,3 +43795,15 @@ Agent_Server 内 `$py -X utf8 -m pytest tests/test_agent_loop_pause.py tests/tes
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、H10 | §1319 | `agent_loop.py`、`test_agent_loop_pause.py`、质量门 | 8 红、10 定向通过，扩大 172 过／1 skip | 跨执行迟到回调、真实供应商、各模式独立验收与跨主机发布 | 本节同提交，见 git log |
+
+## 1320. v4 C §11、H07/H10，迟到的暂停查询不得影响后续执行（2026-12-16）
+
+承接 §1319 `147d18f81`。原 `RuntimeControlRegistry.refresh_pause_request` 在等待回调后仅按 session_id 写回。执行作用域已交接时可能读写下一次执行的暂停原因，查询被替换且旧值为 false 时甚至会继续调用图。以 asyncio.Event 固定交错，首轮 4 败，其中一例已进入图而触发测试等待超时。改用已放行的图并增加同一函数注销后重注册，原实现 6 败，均未拒绝失效查询。
+
+复用 execution_scope 的 owner 身份和注销时的回调身份检查。每次注册分配独立记录，查询返回时同步核对 owner 及该记录；变化时记录 `runtime_pause_probe_stale` 并终止旧调用，避免旧图继续执行或覆盖新原因。注册和注销签名不变。核对 dispatcher、RuntimeService、AgentLoop、FrameworkPauseMiddleware 及审批原生等待点。6 个定向反例转绿。该交错为进程内受控测试，不能替代数据库 fencing。
+
+沿 §1319 同环境隔离入口运行 `tests/test_agent_loop_pause.py tests/test_runtime_interrupt_tool_calls.py tests/test_turn_budget_persistence.py tests/test_agent_case_context.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_pause_requests.py tests/test_framework_pause_adapter.py tests/test_framework_pause_material_history.py tests/test_framework_approval_graph_input.py::test_approval_native_pause_reader_anchors_first_resume_at_actual_approval_preparation tests/test_framework_graph_input_asset.py::test_persisted_child_pause_resumes_in_a_fresh_worker_process tests/test_framework_paused_subagent_live.py`，`-v -s -rs --tb=short --basetemp=C:/f1320control --junitxml=.codex-logs/f1320control.xml`。211 过、1 skip、0 deselect，900.87 秒，SHA256 `64d7acd5d64cae9bc880750ddba381fd0dcb6727347574967d7797e6d2771d71`。覆盖真实隔离存储、原生暂停、审批、冷子代理、再次强杀、stage63/64 回执，模型为本地受控，唯一 skip 为 §1319 的真实供应商项。中继断开日志保留，独立 PG 正常停机，DB4 仅原三条历史空流。py_compile、diff --check 通过。未重跑整个审批暂停矩阵。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、H07/H10 | §1320 | `src/runtime/control.py`、`tests/test_agent_loop_pause.py`、质量门 | 定向 6 红转绿，扩大 211 过／1 skip | 供应商、各模式 E3、独立裁决和跨机 E4 | 本节同提交，见 git log |

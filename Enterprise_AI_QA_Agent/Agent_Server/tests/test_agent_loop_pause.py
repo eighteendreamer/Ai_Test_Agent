@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import ExitStack
 from types import SimpleNamespace
 
 import pytest
@@ -400,6 +401,50 @@ async def test_boundary_reads_pause_unless_interrupt_is_already_known(already_in
                 await loop.run_turn(_state())
     control.unregister_pause_probe("pause-session", unavailable)
     assert graph.calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["execution", "probe", "reregister"])
+@pytest.mark.parametrize("old_requested", [False, True])
+async def test_late_pause_read_cannot_control_replacement_or_start_work(change, old_requested, caplog):
+    control = RuntimeControlRegistry()
+    entered, release = asyncio.Event(), asyncio.Event()
+    graph = _FinishingGraph()
+    graph.finish.set()
+    loop = AgentLoop(graph, control)
+
+    async def old_probe():
+        if entered.is_set():
+            return True, "new request"
+        entered.set()
+        await release.wait()
+        return old_requested, "old request"
+
+    async def new_probe():
+        return True, "new request"
+
+    control.register_pause_probe("pause-session", old_probe)
+    with ExitStack() as scopes:
+        scopes.enter_context(control.execution_scope("pause-session"))
+        previous = asyncio.create_task(loop.run_turn(_state()))
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        if change == "execution":
+            scopes.close()
+            scopes.enter_context(control.execution_scope("pause-session"))
+            control.request_pause("pause-session", "new request")
+        else:
+            control.unregister_pause_probe("pause-session", old_probe)
+            control.register_pause_probe("pause-session", old_probe if change == "reregister" else new_probe)
+
+        release.set()
+        with pytest.raises(RuntimeError, match="Pause probe lost its active execution or registration"):
+            await asyncio.wait_for(previous, timeout=2)
+        assert graph.calls == 0
+        assert control.is_pause_requested("pause-session") is (change == "execution")
+        assert await control.refresh_pause_request("pause-session")
+        assert control.get_pause_reason("pause-session") == "new request"
+        assert "runtime_pause_probe_stale" in caplog.messages
+    assert not control.is_pause_requested("pause-session")
 
 
 @pytest.mark.asyncio
