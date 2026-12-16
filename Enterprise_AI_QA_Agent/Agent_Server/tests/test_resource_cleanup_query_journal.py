@@ -349,6 +349,50 @@ def cleanup_original(h):
         return cur.fetchone()["original"]
 
 
+@pytest.mark.parametrize("field", ["external_resource_id", "project_id", "session_id", "turn_id", "run_id",
+    "run_item_id", "attempt_id", "worker_id", "request_id", "trace_id"])
+async def test_first_docker_cleanup_cannot_settle_a_different_allocation_context(failed_cleanup, field):
+    # §1295 left bound allocations with no receipts and no container in inventory.
+    # Change one field on a fresh delivery, retaining the actual fence and token.
+    h = failed_cleanup
+    payload = {**h.task.payload, field: "b" * 64 if field == "external_resource_id" else "different"}
+    changed = replace(h.lease, **{field: payload[field]})
+    calls = []
+
+    class EmptyInventory:
+        async def list_containers(self):
+            calls.append("list")
+            return []
+
+        async def container_exists(self, target):
+            calls.append("exists")
+            return False
+
+    callback = DockerResourceCleanup(h.settings, allocations=h.allocations, namespace=h.namespace, docker=EmptyInventory())
+    handler = ResourceCleanupTaskHandler(h.store, {"docker": callback}, manager=h.manager)
+    assert (await callback.query_target(changed)).reason_code == "allocation_identity_mismatch"
+    usage = await h.manager.usage_snapshot()
+    pending = await h.manager.list_cleanup_pending()
+    assert usage["global:all"] == 1 and len(pending) == 1
+    task = QueuedTask(h.task.message_id, payload)
+    try:
+        await handler(task)
+    except ValueError as exc:
+        assert "durable intent" in str(exc)
+    else:
+        pytest.fail(f"drift accepted: status={cleanup_original(h)['status']}, "
+            f"remaining_quota={(await h.manager.usage_snapshot()).get('global:all', 0)}")
+    original = cleanup_original(h)
+    assert original["status"] == "failed" and original["error_type"] == "ValueError"
+    with pytest.raises(TaskDeferred):
+        await handler(task)
+    queries = await h.store.list_target_queries(payload["task_id"], changed, namespace=h.namespace)
+    assert len(queries) == 1 and queries[0]["result"]["reason_code"] == "allocation_identity_mismatch"
+    assert calls == [] and cleanup_original(h) == original
+    assert await h.manager.usage_snapshot() == usage and await h.manager.list_cleanup_pending() == pending
+    assert len(await h.queue.pending()) == 1
+
+
 @pytest.mark.parametrize("outcome",["absent","present","query_failed"])
 async def test_failed_delete_queries_original_without_reclaim_or_reexecution(failed_cleanup,outcome):
     from src.application.docker_management_service import DockerUnavailableError

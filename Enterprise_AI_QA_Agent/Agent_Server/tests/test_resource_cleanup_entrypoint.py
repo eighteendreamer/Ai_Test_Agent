@@ -93,6 +93,35 @@ async def test_allocation_cleanup_rejects_unverified_container(wrong_field):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("postgres_bound,redis_bound", [(True, False), (False, True), (False, False), (True, True)])
+async def test_docker_cleanup_accepts_original_allocation_across_binding_windows(postgres_bound, redis_bound):
+    container_id = "a" * 64
+    lease = replace(expired_lease("docker", "slot-original"), allocation_id="b" * 32)
+    delivery = replace(lease, external_resource_id=container_id if redis_bound else None)
+    allocation = {"allocation_id": lease.allocation_id, "lease_namespace": "qa:test",
+        "lease_record": lease.__dict__, "container_name": "original",
+        "container_id": container_id if postgres_bound else None}
+    labels = (f"enterprise-ai-qa-agent=managed,qa.allocation_id={lease.allocation_id},"
+        f"qa.resource_id={lease.resource_id},qa.fencing_token=7,qa.lease_namespace=qa:test")
+    removed = []
+
+    class Allocations:
+        async def get_many(self, ids, *, namespace):
+            return {lease.allocation_id: allocation}
+
+    class Docker:
+        async def list_containers(self):
+            return [{"id": container_id, "name": "original", "labels": labels}]
+
+        async def remove_container(self, target, *, force):
+            removed.append((target, force))
+
+    cleanup = DockerResourceCleanup(Settings(), allocations=Allocations(), namespace="qa:test", docker=Docker())
+    await cleanup(delivery)
+    assert removed == [(container_id, True)]
+
+
+@pytest.mark.asyncio
 async def test_inventory_cursor_does_not_starve_orphan_after_live_entries():
     containers, records = [], {}
     for index in range(3):

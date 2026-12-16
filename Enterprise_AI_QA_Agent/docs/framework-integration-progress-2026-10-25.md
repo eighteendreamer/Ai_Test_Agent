@@ -43548,3 +43548,15 @@ Agent_Server 沿 §1295 独立 PG19、DB4、MySQL、RustFS，FRAMEWORK_BACKUP_PO
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/F §10.1、§17.2.5，P0 H02/H06/H11 | §52–54、§1282、§1295、§1299 | test_execution_worker_cli、test_performance_fixture_evidence、质量门 | 1 红，27 过，跨层 43 过 | 9 条历史交付未知，独立离线复核不等于原账结清。另发现首次 Docker 执行和查询对分配漂移判断不一致，待实库红测。§1078 与外部发布门保留 | 本节同提交，见 git log |
+
+## 1300. v4 A3/C §10.1、H06/H11 首次 Docker 清理与查询核对同一分配（2026-12-16）
+
+承接 §1299 36a956c5c。以 §1295 原分配加空清单替身离线复现，逐项改容器、会话、项目、Worker、执行尝试、Trace，查询均 unknown 而首次执行均 completed 并请求结算。原 13 条交付本身没有这些漂移。首次执行只查令牌、围栏、资源 ID 与类型，只有列到目标才核对标签和绑定。修复沿 browser_resource_cleanup 与原 Docker 查询的 ExpiredResourceLease.from_payload 对照，在读取 Docker 清单前比较完整租约，保留原 _allocation_for_lease 所有权错误及原失败回执路径。docker_resource_manager 的 PG 先绑定、Redis 后绑定和迟到创建只绑定 Redis 仍合法。只读查询要求 PG 目标明确，既有无分配 ID 的旧消息行为未改。
+
+沿 §1299 的命令与隔离环境。f1300red、f1300green 选择 tests/test_resource_cleanup_query_journal.py::test_first_docker_cleanup_cannot_settle_a_different_allocation_context tests/test_resource_cleanup_entrypoint.py::test_docker_cleanup_accepts_original_allocation_across_binding_windows。真实 PG19 / Redis 交付经测试逐字段注入差异，Docker 为空清单替身。首跑 10 败 4 过，10 份错误 completed，9 份 remaining_quota=0，容器错配被 Redis 原围栏保住配额。修复后 14 过／8.72s，错误交付均 failed，重投仅留下 unknown 查询，原配额、待清理与 PEL 保持，未调用外部适配器。测试直接调用 handler，未把这组当作完整 Worker 的自动重试证明。
+
+f1300wide 另设 RUN_LIVE_DOCKER_TESTS=1，选择 tests/test_resource_cleanup_entrypoint.py tests/test_resource_cleanup_query_journal.py tests/test_resource_cleanup_worker.py tests/test_resource_allocation_schema_lifecycle.py tests/test_docker_inventory_observation.py tests/test_docker_resource_heartbeat_diagnostics.py tests/test_execution_cli_database_cleanup.py tests/test_performance_fixture_evidence.py tests/test_live_resource_leases.py::test_durable_allocation_cannot_be_reassigned tests/test_live_resource_leases.py::test_durable_inventory_recovers_late_or_lost_container tests/test_live_resource_leases.py::test_performance_container_lifecycle_with_real_resources tests/test_live_resource_leases.py::test_performance_worker_kill_recovers_container tests/test_live_resource_leases.py::test_docker_slot_removes_bound_real_container tests/test_live_resource_leases.py::test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss。205 过／148.78s，JUnit SHA256 054e32a051358e5d26037e801e214568029cbecd69822fb92695fe22d9895c9c。含独立查询进程强杀、受限 PG 角色、CLI 导出、真实本地 BusyBox（已核缓存摘要 dc2d74b2…）创建后失联、到期、取消、失租、绑定前后强杀、提交后强杀及真实缺失查询。各轮 0 skip、0 deselect，扩大组保留 7 条中继断连。试前试后 qa- 容器均 0，DB4 空无其他连接，DB5/6/12 原摘要未变，自有 PG 停机核验释放。无新增镜像、共享 PG main 操作或付费调用。三文件 compileall 和限定 diff check 通过，独立 lint／类型检查环境同上。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/C §10.1、H06/H11 | §1282、§1295、§1299–1300 | docker_resource_cleanup、cleanup_entrypoint、cleanup_query_journal、质量门 | 10 红→14 过，扩大 205 过 | 原未结交付仍保留。另查到损坏清单行可被忽略，待独立验证。新源码未做制品 E4、外部 E3 或生产灰度 | 本节同提交，见 git log |

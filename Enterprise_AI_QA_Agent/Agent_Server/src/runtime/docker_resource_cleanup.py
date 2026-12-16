@@ -19,6 +19,19 @@ def _labels(container: dict) -> dict[str, str]:
     return dict(part.split("=", 1) for part in str(container.get("labels") or "").split(",") if "=" in part)
 
 
+def _matches_lease(allocation: dict, lease: ExpiredResourceLease, *, require_binding: bool) -> bool:
+    """A target query needs a durable binding. Inventory can bridge a lost bind."""
+    bound = allocation.get("container_id")
+    if require_binding or (bound is not None and lease.external_resource_id is not None):
+        if bound != lease.external_resource_id:
+            return False
+    # prepare() persists the allocation UUID and full lease before Docker create.
+    # PG and Redis bind separately. Inventory still verifies the UUID and labels.
+    prepared = ExpiredResourceLease.from_payload({**allocation["lease_record"],
+        "external_resource_id": lease.external_resource_id})
+    return prepared == lease
+
+
 def _matches(container: dict, allocation: dict) -> bool:
     labels = _labels(container)
     lease = allocation["lease_record"]
@@ -58,9 +71,7 @@ class DockerResourceCleanup:
             LOGGER.warning("docker_cleanup_absence_unconfirmed", extra={**fields, "reason": "identity_unavailable"})
             return unconfirmed("identity_unavailable")
         allocation = await self._allocation_for_lease(lease)
-        prepared = ExpiredResourceLease.from_payload({**allocation["lease_record"],
-            "external_resource_id": allocation.get("container_id"), "allocation_id": allocation["allocation_id"]})
-        if prepared != lease:
+        if not _matches_lease(allocation, lease, require_binding=True):
             LOGGER.warning("docker_cleanup_absence_unconfirmed", extra={**fields, "reason": "allocation_identity_mismatch"})
             return unconfirmed("allocation_identity_mismatch")
         try:
@@ -102,6 +113,11 @@ class DockerResourceCleanup:
         allocation = await self._allocation_for_lease(lease)
         if allocation is None and not lease.external_resource_id:
             return
+        if allocation is not None and not _matches_lease(allocation, lease, require_binding=False):
+            LOGGER.warning("docker_cleanup_allocation_identity_mismatch", extra={
+                "resource_id": lease.resource_id, "allocation_id": lease.allocation_id,
+                "container_id": lease.external_resource_id})
+            raise ValueError("Docker cleanup lease does not match durable intent")
         containers = await self._docker.list_containers()
         for container in containers:
             if lease.external_resource_id:
