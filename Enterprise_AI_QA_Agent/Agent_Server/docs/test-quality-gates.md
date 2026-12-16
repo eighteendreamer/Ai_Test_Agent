@@ -2208,3 +2208,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1304 v4 F §14.2–14.3、H12。test_framework_postgres_inventory_backup 使用隔离源库和恢复库，按 §1062、§1064 形状创建三个排队消息和一个已批仍等待的工具任务。显式 --include-work-activity 在原有只读事务中采集 v7，配对导出 v8。清点前后全库表摘要必须相同，导出后并发改变源 Job 不能改变恢复结果。CLI 观察、原生 dump 及附带 checkpoint 闭包的导出均核对对应版本。旧命令仍输出 v5/v6，未匹配同会话的审批不可归到 Job。
 
 §1308 v4 E §12.1、H09/H11。tests/fixtures/receipt_contracts/provenance.json 记录历史回执样本的 Git blob、来源摘要、选取路径和文件摘要。路径 -1 表示末条，空路径表示完整 JSON。用历史混合报告验证仅一次纠正，保留错误引用、数字路径、截断、旧序列化与 200/false/0/null 断言。受控 CLI 中的合成错引与原始报告分别验证。
+
+§1309 v4 E §6.2、§10.1、§12.1、H09/H11。test_agent_case_receipt_correction 对首次评估和接手使用同一持久请求与响应。两份原件均须属于原项目、运行、条目、原执行 attempt、纠正调用、阶段和摘要，大小与 SHA256 相符。请求必须无工具，原 trace 与固定图吻合。只有 invoking 的旧调用保留未知，已保存响应不取当前模型配置或重新发送。目标桶依当前对象服务解析，桶变更需核对原件，不自动改写引用。

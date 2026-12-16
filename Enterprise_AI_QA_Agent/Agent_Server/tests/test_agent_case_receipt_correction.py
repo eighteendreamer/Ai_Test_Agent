@@ -328,8 +328,35 @@ class InjectedReceiptCrash(BaseException):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["request", "response"])
+async def test_receipt_commit_checks_both_originals_before_first_assessment(tmp_path, business_http, monkeypatch, kind):
+    agent = ReceiptAgent()
+    policy = CasePlanningPolicy(receipt_correction_protocol="case-receipt-correction-v1")
+    async with adapter_environment(tmp_path, business_http, agent=agent, planning_policy=policy) as values:
+        _, _, reader, _, runs, _, adapter, args, _, services = values
+        try:
+            pending = await finish_graph(values)
+            original = runs.save_checkpoint
+
+            async def drift_after_commit(item_id, payload):
+                saved = await original(item_id, payload)
+                receipt = payload.checkpoint_payload.get("receipt_correction")
+                if receipt and receipt["phase"] == "response":
+                    services["environment"].objects.contents[receipt[kind]["uri"]] += b" "
+                return saved
+
+            monkeypatch.setattr(runs, "save_checkpoint", drift_after_commit)
+            with pytest.raises(ValueError, match="大小或哈希"):
+                await approval_continuation(runs, reader, adapter, args, pending)
+            assert len(agent.requests) == 4 and len(agent.correction_requests) == 1
+            assert [verb for verb, _ in business_http[1]] == ["POST", "GET", "DELETE"]
+        finally:
+            await cleanup(values)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("live", [False, LIVE])
-@pytest.mark.parametrize("phase", ["invoking", "response", "tampered"])
+@pytest.mark.parametrize("phase", ["invoking", "response", "tampered", "tampered-request"])
 async def test_saved_receipt_intent_or_response_recovers_without_a_second_send(tmp_path, business_http, monkeypatch, live, phase):
     agent = ReceiptAgent()
     async with adapter_environment(tmp_path, business_http, live, agent=agent,
@@ -341,7 +368,7 @@ async def test_saved_receipt_intent_or_response_recovers_without_a_second_send(t
             async def crash_after_commit(item_id, payload):
                 saved = await original(item_id, payload)
                 receipt = payload.checkpoint_payload.get("receipt_correction")
-                if receipt and receipt["phase"] == ("response" if phase == "tampered" else phase):
+                if receipt and receipt["phase"] == ("invoking" if phase == "invoking" else "response"):
                     raise InjectedReceiptCrash("actual checkpoint committed before simulated process loss")
                 return saved
             monkeypatch.setattr(runs, "save_checkpoint", crash_after_commit)
@@ -353,15 +380,17 @@ async def test_saved_receipt_intent_or_response_recovers_without_a_second_send(t
                 with pytest.raises(AgentCaseRecoveryRequired, match="只读回执调用已有意图"):
                     await adapter().execute(**await args())
                 assert not agent.correction_requests
-            elif phase == "tampered":
+            elif phase in {"tampered", "tampered-request"}:
                 objects = values[-1]["environment"].objects
                 cp = (await runs.get_latest_attempt((await args())["item"].id)).checkpoint_payload["receipt_correction"]
-                saved = await objects.read_object_uri(cp["response"]["uri"])
+                kind = "request" if phase == "tampered-request" else "response"
+                uri = cp[kind]["uri"]
+                saved = await objects.read_object_uri(uri)
                 if live:
-                    await objects.store_uploaded_bytes(content=saved["content"] + b" ", filename="response.json",
+                    await objects.store_uploaded_bytes(content=saved["content"] + b" ", filename=kind + ".json",
                         object_prefix="", bucket_name=saved["bucket"], object_name=saved["object_name"], content_type="application/json")
                 else:
-                    objects.contents[cp["response"]["uri"]] = saved["content"] + b" "
+                    objects.contents[uri] = saved["content"] + b" "
                 with pytest.raises(ValueError, match="大小或哈希"):
                     await adapter().execute(**await args())
                 assert len(agent.correction_requests) == 1
@@ -370,6 +399,52 @@ async def test_saved_receipt_intent_or_response_recovers_without_a_second_send(t
                 monkeypatch.setattr(agent, "get_model_config", lambda key: None)
                 outcome = await adapter().execute(**await args())
                 assert outcome.completion.status == "passed" and len(agent.correction_requests) == 1
+            assert len(agent.requests) == 4 and [verb for verb, _ in business_http[1]] == ["POST", "GET", "DELETE"]
             await export(values, name="crash-" + phase + ("-postgres" if live else "-memory"), effects=business_http[1])
+        finally:
+            await cleanup(values)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("drift", ["response-owner", "request-owner", "logical_call_id", "attempt_id", "tools"])
+async def test_receipt_replay_rejects_rebound_originals_before_assessment(tmp_path, business_http, drift):
+    import hashlib
+    from copy import deepcopy
+    from src.schemas.run_management import RunItemCheckpointRequest
+
+    agent = ReceiptAgent()
+    policy = CasePlanningPolicy(receipt_correction_protocol="case-receipt-correction-v1")
+    async with adapter_environment(tmp_path, business_http, agent=agent, planning_policy=policy) as values:
+        _, _, reader, _, runs, _, adapter, args, _, services = values
+        objects = services["environment"].objects
+        try:
+            pending = await finish_graph(values)
+            outcome = await approval_continuation(runs, reader, adapter, args, pending)
+            assert outcome.completion.status == "passed"
+            item = (await args())["item"]
+            attempt = await runs.get_latest_attempt(item.id)
+            payload = deepcopy(attempt.checkpoint_payload)
+            cp = payload["receipt_correction"]
+            ref = cp["response" if drift == "response-owner" else "request"]
+            raw = objects.contents[ref["uri"]]
+            if drift.endswith("-owner"):
+                ref["uri"] = ref["uri"].replace(cp["call_id"], "other-call")
+            else:
+                request = json.loads(raw)
+                if drift == "tools":
+                    request["tools"] = [{"name": "unexpected"}]
+                else:
+                    request["trace_context"][drift] = "other"
+                raw = json.dumps(request, ensure_ascii=False).encode()
+                digest = hashlib.sha256(raw).hexdigest()
+                ref.update(uri=ref["uri"].replace(ref["sha256"], digest), sha256=digest, size_bytes=len(raw))
+            objects.contents[ref["uri"]] = raw
+            await runs.save_checkpoint(item.id, RunItemCheckpointRequest(lease_token=item.lease_token,
+                checkpoint_key=attempt.checkpoint_key, checkpoint_payload=payload,
+                checkpoint_version=attempt.checkpoint_version + 1))
+            with pytest.raises(ValueError, match="回执原件归属|回执请求身份"):
+                await adapter().execute(**await args())
+            assert len(agent.requests) == 4 and len(agent.correction_requests) == 1
+            assert [verb for verb, _ in business_http[1]] == ["POST", "GET", "DELETE"]
         finally:
             await cleanup(values)

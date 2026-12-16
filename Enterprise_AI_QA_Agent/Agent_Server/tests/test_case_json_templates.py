@@ -63,10 +63,14 @@ class _Objects:
     def __init__(self):
         self.contents = {}
 
+    def describe_uploaded_bytes(self, **kwargs):
+        name = kwargs.get("object_name") or f"{kwargs['object_prefix']}/{kwargs['filename']}"
+        return {"uri": f"memory://{name}", "content_type": kwargs["content_type"]}
+
     async def store_uploaded_bytes(self, **kwargs):
-        uri = f"memory://{kwargs['object_prefix']}/{kwargs['filename']}"
-        self.contents[uri] = kwargs["content"]
-        return {"uri": uri, "content_type": kwargs["content_type"]}
+        target = self.describe_uploaded_bytes(**kwargs)
+        self.contents[target["uri"]] = kwargs["content"]
+        return target
 
     async def read_object_uri(self, uri):
         return {"content": self.contents[uri]}

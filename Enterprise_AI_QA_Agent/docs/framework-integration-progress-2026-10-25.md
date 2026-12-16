@@ -43652,3 +43652,18 @@ Agent_Server 下沿 §1299 独立 PG19、Redis DB4、MySQL、RustFS，RUN_LIVE_E
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/E §8.3、§12.1、H09/H11 | §52–54、§1307–1308 | 上述五模块、receipt_contracts、质量门 | P0 40 过，历史回执红转绿，扩大 101 过 3 跳过 | 请求原件漂移、空流、供应商、独立裁决及跨机发布 | 本节同提交，见 git log |
+
+## 1309. v4 E §6.2、§10.1、§12.1、H09/H11，正式回执首次评估和恢复核对同一对原件（2026-12-16）
+
+承接 §1308 349fb11de。复用 C:/f1307receipt-rerun8/response 的原检查点、completed 快照和 request/response 字节，在只读对象替身令请求追加空格。原 correct 仅取响应仍解析三步。首次完成又直接评估内存对象，提交后的请求或响应漂移均未发现。参照 framework_model_evidence 的原件身份、FrameworkModelEvidenceUpload.validate_identity 和 ArtifactStorageService.describe_uploaded_bytes，将写入和回读的目标计算统一，_confirmed_response 在同一预算和阶段检查后复核两份原件，复用原 _finish 评估。_Objects 尊重指定对象名。保持原检查点格式、旧模型配置独立性和 invoking 未知语义；对象桶须匹配服务解析的写入目标，换桶不自动重绑。未增加模型调用，未重建旧 Prompt。
+
+Agent_Server 使用 §1308 的 Agent Python 与隔离命令，额外 RUN_LIVE_CASE_JSON_TESTS=1，模型验收关闭。日志、JUnit 取 .codex-logs/ 同名 .log、.xml。内存组命令为 & $py -X utf8 -m pytest <选择> -q -rs --tb=short --basetemp=C:/<标签> --junitxml=.codex-logs/<标签>.xml。
+
+- f1309red、f1309green 用隔离命令执行 tests/test_agent_case_receipt_correction.py::test_saved_receipt_intent_or_response_recovers_without_a_second_send tests/test_agent_case_receipt_correction.py::test_receipt_replay_rejects_rebound_originals_before_assessment。7 败 6 过／54.19s，均为 DID NOT RAISE ValueError，含真实 RustFS 请求漂移；初改后 13 过／55.23s。f1309firstred 内存组 tests/test_agent_case_receipt_correction.py::test_receipt_commit_checks_both_originals_before_first_assessment 两败／10.96s，同为 DID NOT RAISE。统一入口后 f1309firstgreen 加上 rebound 五项，7 过／15.45s。原离线样本复验先读请求再读响应，原件三步，追加一字节在读响应前拒绝。
+- f1309wide 隔离命令执行 §1308 五模块、test_case_json_templates 和下列 CLI，117 过 4 跳过／298.16s，保留 16 条中继 ConnectionResetError。启动时尚未统一首次评估，仅作中间结果。
+- f1309streamfinal 内存组 tests/test_receipt_stream_response.py tests/test_receipt_process_fixture.py，18 过／30.38s。f1309bc 执行 tests/test_framework_context_transcript.py tests/test_framework_turn_context.py tests/test_framework_project_context.py tests/test_framework_model_budget_projection.py tests/test_framework_assistant_stream.py，134 过／19.50s。含官方 SDK 接受本地 HTTP/SSE、受控模型、内存会话和部分数据库替身。
+- 最终 f1309final 用隔离命令执行 tests/test_agent_case_receipt_correction.py tests/test_agent_receipt_transport.py tests/test_agent_case_assessment.py tests/test_case_json_templates.py tests/test_execution_worker_cli.py::test_production_api_and_execution_cli_preserve_approval_then_complete_and_ignore_terminal_replay[receipt-correction]，101 过 4 跳过／273.66s，JUnit SHA256 acbcb58485cd4c83fc39fc9970743326f56c693a3d8f86e7273e293a33da3e02。含独立 API 与 Worker、真实 PG19、MySQL、RustFS、Redis 和受控本机 HTTP。保留 15 条中继断连，独立 PG 停机并保留数据目录。四项跳过分别是实际供应商评估、两项只读纠正和文档生成，遵照 §1078。各组零 deselect，不累加中间与重叠结果。三个 Python 文件 compileall 及限定 diff check 通过，Agent 环境未安装 ruff/mypy/pyright。未运行临时 IAM 测试、全仓或制品重建。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §6.2、§10.1、§12.1、B/C H08–11 | §1307–1309 | agent_case_receipt、test_agent_case_receipt_correction、test_case_json_templates、质量门 | 首次与接手红转绿，最终 101 过 4 跳过、流式 18 过、B/C 134 过 | 本版强杀及空流、供应商、独立裁决、逐模式 E3 和跨机发布 | 本节同提交，见 git log |
