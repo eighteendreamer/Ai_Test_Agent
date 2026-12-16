@@ -43757,3 +43757,17 @@ Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_so
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/A2-2 §8.3–9、H04/H07/H10/H11/H12 | §1316 | `test_framework_graph_input_asset.py`、`test_framework_approval_recovery.py`、质量门 | 扩大 135 过/1 失败，失败参数复跑 1 过，真实 PG19/RustFS/Redis | P0 其它窗口、A1/A3 公共矩阵、B/C/D/E 各模式、F 跨机与供应商门 | 本节同提交，见 git log |
+
+## 1317. v4 A1/A2-3 §8.3–10、H04/H05/H06/H07/H10/H11/H12 应用投影与部分恢复真实矩阵（2026-12-16）
+
+承接 §1316 `6a2adc6fd`。使用现有 `bigdata-major` 的 Redis DB4、RustFS 和隔离 PG19 临时目录，运行：
+
+`$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_application_projection.py tests/test_framework_finalization_projection.py tests/test_framework_partial_projection_recovery.py -q -rs --tb=short --basetemp=C:/f1317projection --junitxml=.codex-logs/f1317projection.xml`
+
+结果 **118 过、0 skip、0 deselect，328.71 秒**，JUnit SHA256 `ee0901da5dabdfa0368ff566198b1eadfea1e79d2b38280c5ed2ae8496c99a4b`。覆盖暂停应用提交、唯一 finalizer、settlement/finalization 后继、原 owner 失租、资产／快照／事件／消息／验证漂移、提交前后强杀和重复收尾。独立 PG19 正常停机。测试后 DB4 只读清点仍为三条历史空浏览器流，均 `XLEN=0`、`TTL=-1`，未删除或重置。中继断开日志保留，未影响最终结果。
+
+本节关闭应用投影链的本机 live 出口，仍不代表完整 A1/A2/A3 公共矩阵、各模式 E3、D 独立裁决、F 跨机发布或供应商质量门完成。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A1/A2-3 §8.3–10、H04/H05/H06/H07/H10/H11/H12 | §1317 | `test_framework_application_projection.py`、`test_framework_finalization_projection.py`、`test_framework_partial_projection_recovery.py`、质量门 | 118 过，0 skip，真实 PG19/RustFS/Redis | A1/A2/A3 其它公共矩阵、B/C/D/E 各模式、F 跨机与供应商门 | 本节同提交，见 git log |
