@@ -43713,3 +43713,19 @@ Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_so
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、H10 | §1313 | `tests/test_agent_loop_pause.py`、`Agent_Server/docs/test-quality-gates.md` | 1 红测契约补齐后，定向与 34 条回归通过；真实 PG/Redis 入口超时未进入 live | P0 其它恢复窗口、A1/A2/A3 公共矩阵、B/C 真实链、D/E 各模式、F 跨机与供应商质量门 | 本节同提交，见 git log |
+
+## 1314. v4 C §11、A2-2、H04/H10/H11 审批暂停生命周期真实矩阵（2026-12-16）
+
+承接 §1313 `2873aa4fd`。复用现有 `bigdata-major` 服务，仅使用 Redis DB4 和隔离 PG19 临时数据目录，未连接共享 PostgreSQL 19/main。运行 `tests/test_framework_approval_pause_lifecycle.py` 全文件，覆盖审批暂停材料的严格作用域、原件／快照漂移拒绝、暂停提交与结算、冷 Worker 接管、资产前后强杀、兄弟审批保持 pending、普通工具及无 Job 拒绝在继续后的原件保留、重复暂停和附件缺口。
+
+验证命令：
+
+`$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_approval_pause_lifecycle.py -q -rs --tb=short --basetemp=C:/f1314approval-live --junitxml=.codex-logs/f1314approval-live.xml`
+
+结果为 **82 过、0 skip、0 deselect，1492.18 秒**，JUnit SHA256 `fc85c429c1b8c451ef57ed1cb3fec622612f09173b8f3e13c8b9220ae52136a9`。独立 PG19 已正常停机。Redis DB4 测试后只读清点仍为三条历史空浏览器流：`qa:test:6f185488505e42dd:cleanup:browser:local-browser-host`、`qa:test:a3dab29c182b4255:cleanup:browser:local-browser-host`、`qa:test:ccbb1d002a7e45d5:cleanup:browser:local-browser-host`，每条 `XLEN=0`、`TTL=-1`，未删除或重置。中继 `ConnectionResetError` 与客户端断开日志保留，最终 JUnit 全绿。
+
+该子步关闭审批暂停生命周期的真实本机出口，仍不代表 P0 其它图窗口、A1/A3 公共出口、B/C 完整 E3、D 独立人工裁决、各模式 E3、F 跨主机灰度／回滚或供应商质量门完成。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、A2-2、H04/H10/H11 | §1314 | `tests/test_framework_approval_pause_lifecycle.py`、质量门 | 82 过，0 skip，独立 PG19/Redis DB4，三条历史空流保留 | P0 其它恢复窗口、A1/A3 公共矩阵、B/C/D/E 各模式、F 跨机与供应商门 | 本节同提交，见 git log |
