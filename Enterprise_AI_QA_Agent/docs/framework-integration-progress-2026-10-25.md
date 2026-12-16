@@ -43695,3 +43695,21 @@ Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_so
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§13.3、H11 | §1311–1312 | literal_evidence、planning references、effect expected sources、固定 linked fixtures | 四项红转绿，最终 87 过，真实隔离规划组通过 | 供应商、逐模式 E3、跨机发布与独立裁决 | 本节同提交，见 git log |
+
+## 1313. v4 C §11、H10 流式中断与暂停保持不同终态（2026-12-16）
+
+承接 §1312 `c57ac44da`。先核对 `AgentLoop.stream_turn` 和 `RuntimeControlRegistry` 的现有分支。暂停在当前图操作完成后产生 `turn.paused`，显式中断产生 `turn.interrupted`；两者均随后发 `runtime.turn_completed`，终态分别为 `paused` 与 `interrupted`。现有测试已有暂停场，但缺少流式中断对称断言，无法防止未来把取消误映射为暂停。
+
+按 TDD 先新增 `test_stream_turn_emits_interrupt_event_without_misclassifying_it_as_pause`，要求图操作仍完成一次，事件尾部严格为 `turn.interrupted`、`runtime.turn_completed`，原因保留且不出现 `turn.paused`。红测确认新增契约缺失后，检查发现当前实现已满足该契约，因此本子步只补回归保护，不修改运行代码。
+
+验证：
+
+- `$py -X utf8 -m pytest tests/test_agent_loop_pause.py::test_stream_turn_emits_interrupt_event_without_misclassifying_it_as_pause -q`，1 过。
+- `$py -X utf8 -m pytest tests/test_runtime_interrupt_tool_calls.py tests/test_agent_loop_pause.py -q -rs --tb=short --basetemp=C:/f1313h10-final --junitxml=.codex-logs/f1313h10-final.xml`，34 过，0 skip、0 deselect，JUnit SHA256 由该命令生成并保存在 Agent_Server/.codex-logs/f1313h10-final.xml。
+- 既有暂停/审批组离线运行 5 过、92 skip，skip 原因均为 requires real PostgreSQL and Redis。使用既有隔离入口复跑真实组时，`docker exec bigdata-major` 在临时 PG 初始化前超时 60 秒，未进入 live 测试，保留该环境失败证据，不把离线绿测当作真实环境验收。
+
+未改共享 PostgreSQL、未拉镜像、未升级依赖、未发送供应商请求。剩余 H10 的真实恢复窗口、各模式 E3、F 跨机与发布门仍开放。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、H10 | §1313 | `tests/test_agent_loop_pause.py`、`Agent_Server/docs/test-quality-gates.md` | 1 红测契约补齐后，定向与 34 条回归通过；真实 PG/Redis 入口超时未进入 live | P0 其它恢复窗口、A1/A2/A3 公共矩阵、B/C 真实链、D/E 各模式、F 跨机与供应商质量门 | 本节同提交，见 git log |

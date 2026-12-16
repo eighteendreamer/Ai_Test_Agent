@@ -19,18 +19,20 @@ class _FinishingGraph:
         self.started = asyncio.Event()
         self.finish = asyncio.Event()
         self.calls = 0
+        self.last_result = None
 
     async def ainvoke(self, state):
         self.calls += 1
         self.started.set()
         await self.finish.wait()
-        return {
+        self.last_result = {
             **state,
             "model_tool_calls": [{"id": "call-1", "name": "lookup", "arguments": {}}],
             "tool_results": [{"call_id": "call-1", "status": "completed"}],
             "continue_loop": True,
             "termination_reason": "",
         }
+        return self.last_result
 
 
 class _WaitingToolGraph:
@@ -179,6 +181,33 @@ async def test_stream_turn_emits_a_distinct_pause_event_after_graph_operation_re
 
     assert [event.type.value for event in events][-2:] == ["turn.paused", "runtime.turn_completed"]
     assert events[-1].payload["termination_reason"] == "paused"
+
+
+@pytest.mark.asyncio
+async def test_stream_turn_emits_interrupt_event_without_misclassifying_it_as_pause():
+    control = RuntimeControlRegistry()
+    graph = _FinishingGraph()
+    loop = AgentLoop(graph, control)
+
+    async def collect_events():
+        return [event async for event in loop.stream_turn(_state())]
+
+    with control.execution_scope("pause-session"):
+        execution = asyncio.create_task(collect_events())
+        await asyncio.wait_for(graph.started.wait(), timeout=1)
+        control.request_interrupt("pause-session", "stream stop")
+        assert not execution.done()
+        graph.finish.set()
+        events = await asyncio.wait_for(execution, timeout=1)
+
+    assert [event.type.value for event in events][-2:] == [
+        "turn.interrupted", "runtime.turn_completed"
+    ]
+    assert events[-2].payload["reason"] == "stream stop"
+    assert events[-1].payload["termination_reason"] == "interrupted"
+    assert not any(event.type.value == "turn.paused" for event in events)
+    assert graph.last_result["termination_reason"] == "interrupted"
+    assert graph.last_result["control_state"] == "interrupted"
 
 
 def test_paused_graph_state_projects_to_a_distinct_resumable_snapshot_stage():
