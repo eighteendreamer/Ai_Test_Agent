@@ -493,12 +493,25 @@ async def test_separate_workers_reconcile_native_result_after_hard_kill_and_fini
     assert await h.outbox.relay_once(queue) == 1
     ctx = multiprocessing.get_context("spawn")
     processes = []
+    killed_deliveries = {}
 
-    async def replacement(pause_at="none"):
-        assert await h.outbox.relay_once(queue) == 1
-        process = ctx.Process(target=framework_worker_process, args=(h.settings, h.prefix, h.binding, pause_at))
+    def start_worker(pause_at, recovery_mode=None):
+        name = f"approval-recovery-{len(processes)}"
+        process = ctx.Process(name=name, target=framework_worker_process,
+            args=(h.settings, h.prefix, h.binding, pause_at),
+            kwargs={"worker_id": name, "recovery_mode": recovery_mode})
         processes.append(process)
         process.start()
+        return process
+
+    async def record_killed_delivery(process):
+        owned = [item["message_id"] for item in await queue.pending() if item["consumer"] == process.name]
+        assert len(owned) == 1
+        killed_deliveries[owned[0]] = process.name
+
+    async def replacement(pause_at="none", *, drain_count=0):
+        assert await h.outbox.relay_once(queue) == (0 if drain_count else 1)
+        process = start_worker(pause_at, "drain" if drain_count else None)
         if pause_at != "none":
             # Spawned Workers import the full framework fixture before entering
             # the gate; on a cold Windows process this can exceed 20 seconds.
@@ -507,22 +520,34 @@ async def test_separate_workers_reconcile_native_result_after_hard_kill_and_fini
             process.terminate()
             await asyncio.to_thread(process.join, 15)
             assert process.exitcode is not None and process.exitcode != 0
+            await record_killed_delivery(process)
             return
         await asyncio.to_thread(process.join, 45)
         exitcode = process.exitcode
+        processed = await h.redis.get(f"{h.prefix}:worker-processed:{process.name}")
         if exitcode != 0:
             # Capture durable state before fixture cleanup removes the evidence.
             phases = [(item.operation, item.status, item.result_status, item.error_code)
                 for item in await h.tasks.list_session(h.session_id)]
             pending = [(item["message_id"], item["consumer"]) for item in await queue.pending()]
-            processed = await h.redis.get(f"{h.prefix}:worker-processed:separate-framework-worker")
-            pytest.fail(f"Replacement Worker did not finish: pid={process.pid}, exitcode={exitcode}, "
+            pytest.fail(f"Replacement Worker did not finish: worker={process.name}, pid={process.pid}, exitcode={exitcode}, "
                 f"alive={process.is_alive()}, processed={processed}, task_phases={phases}, pending={pending}")
+        assert processed == str(drain_count or 1)
 
-    process = ctx.Process(target=framework_worker_process, args=(h.settings, h.prefix, h.binding, pause_at))
-    processes.append(process)
+    async def terminal_evidence():
+        return {
+            "tasks": await h.tasks.list_session(h.session_id),
+            "receipts": [receipt(h, key) for key in ("A", "B")],
+            "jobs": await h.jobs.list_jobs(session_id=h.session_id),
+            "session": await h.store.get_session(h.session_id),
+            "snapshot": await h.store.get_latest_snapshot(h.session_id),
+            "events": await h.store.list_events(h.session_id, limit=None),
+            "adapter_calls": await h.redis.get(f"{h.prefix}:framework-adapter-calls"),
+            "effects": await h.redis.get(f"{h.prefix}:framework-effects"),
+        }
+
     try:
-        process.start()
+        process = start_worker(pause_at)
         phase = await wait_gate(h.redis, f"{h.prefix}:control:entered", 20, process=process)
         assert phase[1] == pause_at, f"worker exit code: {process.exitcode}"
         job = await h.jobs.get_job(h.proposals["B"].job.id)
@@ -540,6 +565,7 @@ async def test_separate_workers_reconcile_native_result_after_hard_kill_and_fini
         process.terminate()
         await asyncio.to_thread(process.join, 10)
         assert process.exitcode is not None and process.exitcode != 0
+        await record_killed_delivery(process)
         original = await expire(h, await h.tasks.get(accepted.task.id))
         await run_delivery(h, accepted.task.id)
         recovery = next(item for item in await h.tasks.list_session(h.session_id) if item.operation == "framework_reconcile")
@@ -577,6 +603,15 @@ async def test_separate_workers_reconcile_native_result_after_hard_kill_and_fini
         assert (await h.store.get_session(h.session_id)).metadata.get("pending_turn") == {}
         assert await h.tasks.get(accepted.task.id) == original
         assert await h.redis.get(f"{h.prefix}:framework-effects") == expected_effects
+        # Direct expiry observations bypass Redis ACK. Reclaim only the killed
+        # Workers' outstanding deliveries through the normal dispatcher.
+        pending = {item["message_id"]: item["consumer"] for item in await queue.pending()}
+        assert pending == killed_deliveries
+        before = await terminal_evidence()
+        await replacement(drain_count=len(pending))
+        assert await queue.pending() == []
+        assert await h.outbox.relay_once(queue) == 0
+        assert await terminal_evidence() == before
     finally:
         await h.redis.rpush(f"{h.prefix}:control:release", "continue")
         for child in processes:

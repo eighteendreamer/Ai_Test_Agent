@@ -43771,3 +43771,15 @@ Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_so
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A1/A2-3 §8.3–10、H04/H05/H06/H07/H10/H11/H12 | §1317 | `test_framework_application_projection.py`、`test_framework_finalization_projection.py`、`test_framework_partial_projection_recovery.py`、质量门 | 118 过，0 skip，真实 PG19/RustFS/Redis | A1/A2/A3 其它公共矩阵、B/C/D/E 各模式、F 跨机与供应商门 | 本节同提交，见 git log |
+
+## 1318. v4 P0/A2-2 §8.3–9、H04/H07，审批强杀后由冷 Worker 核销原投递（2026-12-16）
+
+承接 §1317 `cc9952f43`。补正历史证据范围：§1313 新增用例在原实现即通过，故障注入只能证明断言能识别错误，不能作为原产品红测。§1314 的另一次实库运行 `f1314pause-live.xml` 覆盖 pause_requests、pause_adapter、pause_material_history，15 过／0 skip，SHA256 `d1ac97d1ac97cde8938b499738a7cf72601eae226586b9bbdb000cb1574a6ae2`。§1316 的 45 秒超时原件仍保留，当时新对账任务 queued，两个过期前驱 recovery_required，三条 pending 共享消费者名。单参重跑不能确定超时根因。
+
+沿 §52–54 的严格 messages 比较继续。对 §1316 原参数 `denied-after_applied-reconcile_before_commit` 先加终态 PEL 为空的断言，`f1318red.xml` 1 败／62.53 秒，实际还有两条投递。原因是测试直接调用 dispatcher 观察失租，不经过 Redis ACK，旧测试在完成兄弟审批后未运行重领。参考 `test_framework_message_pending_recovery.py` 的冷进程 drain 和 `test_framework_task_control.py` 的禁重执端口，每个进程使用独立消费者及 processed 键，强杀时记录原消息归属，终态核对 PEL 后由原 RedisTaskWorker 和 dispatcher 重领。断言 ACK 数精确、PEL 清空、无额外 outbox，全部任务及 attempt、两份审批回执、Job、完整 Session/messages、快照、事件、适配器调用数及工具效果不变。保留原 20/45 秒等待与租约，未改生产逻辑。此处修复的是验证缺口，历史超时仍无唯一归因。
+
+在 Agent_Server 设置 `QA_RUN_LIVE_RUSTFS_TESTS=1`、`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`，用 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_approval_recovery.py tests/test_framework_graph_input_asset.py -v -s -rs --tb=short --basetemp=C:/f1318matrix --junitxml=.codex-logs/f1318matrix.xml`。先定向原参数 1 过／69.33 秒，再按审批、图输入顺序跑两模块 136 过／0 skip／0 deselect，726.41 秒，JUnit SHA256 `43f5d806601769a3aa07735c35dee84d2eebd04de839821a34197bd9ff6ef361`。官方框架、真实隔离 PG19、Redis DB4、独立进程，模型受控。中继 ConnectionResetError 留痕。隔离库已停机，DB4 仅原三条历史空流，未删除。py_compile、diff --check 通过，环境无 ruff/mypy/pyright。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/A2-2 §8.3–9、H04/H07 | §1318 | `tests/test_framework_approval_recovery.py`、质量门 | 1 红、1 绿，扩大 136 过，含 6 场审批强杀和自然失租 | §1316 超时归因、其它公共矩阵、各模式 E3、跨机 E4 与供应商门 | 本节同提交，见 git log |
