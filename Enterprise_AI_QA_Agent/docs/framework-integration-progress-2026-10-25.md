@@ -43507,3 +43507,20 @@ Agent_Server 沿 §1295 独立 PG19、DB4、MySQL、RustFS，FRAMEWORK_BACKUP_PO
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E §10.1、§12.2、§13.4、§17.2.3 | §1295–1296 | perf_metrics_store、test_performance_metrics_schema_lifecycle、test-quality-gates | 2 红转绿、扩大 161 过 | 含本修复的制品、各模式独立 E3、历史待核对和跨机灰度 | 本节同提交，见 git log |
+
+## 1297. v4 P0、A1/A2/A3、F §8.3、§9–10、§14、§17.2 原审批六场、当前制品双向交接和四存储恢复（2026-12-16）
+
+承接 §1296 49dc25ffc，对照 3767ff1c9。§52–54 的五条消息原样本中第 2、3 条工具消息反序，根因为原 Delta 读取按 task_id 排序、实际图按 task_path 合并。此处沿原修复，不改 messages 比较、租约、生产路由或依赖。Agent_Server 沿 §1290 本地 115 个锁定轮包、固定 Saver 源码、独立 PG19 55440／宿主 55439、原服务和备份开关，Redis 改为已核空闲的 DB4。
+
+`& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling tests/test_framework_application_projection.py::test_official_deep_agent_worker_killed_after_commit_recovers_without_second_http_request tests/test_framework_partial_projection_recovery.py::test_successor_second_owner_loss_preserves_lineage_and_ack_only_after_commit tests/test_framework_saver_conformance.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/f1297release --junitxml=.codex-logs/f1297release.xml`
+
+63 过／3038.41s，pytest 0 skip、0 deselect，JUnit SHA256 acbe02e3e8a61e583ad7f1185e500dcd559e00076825e58d5096429f5b3ad995。含 Delta 7、原生终态 32、批准和拒绝审批独立进程强杀 6（含 denied-after_applied-reconcile_after_commit）、提交后恢复和 Memory 3、部分投影第二次失租 2、Saver 及缺 Delta 反例 2、制品退役 10、清单恢复 1。官方内部 66 过，delete_for_runs、copy_thread、prune 各 1 项可选管理能力未运行。该强杀组主动过期，不充作自然失租。
+
+- 两组新旧安装共四个独立环境 pip check 均无依赖错误，每环境 117 项依赖，对应项目根 requirements.lock 摘要 c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243。附加取证首查误在 Agent_Server 内查锁，改用项目根核对。旧／新制品 SHA256 6431d1075b45a8d66f1f9eaf260744f274c752fc66568c9fd51a7852d63151d4、4fe57ffedb686589e8b2e9174cc71d681bb2076e0aa22625899b47abe364384a。升级／回滚 resident-worker-handoff.json SHA256 3dc19f7b0f1cc5f041efad38b64757713b2743727383f5b3291e4c6e8d666440、b5329cdd09c952990bcdea4f67f8a95e5ca87ae222b4a2aeebf6b3d0e32be881。轮询／原消息空闲分别 102／2002、107／2096 ms，阈值 1000 ms。每场 13 份进程证明，6 次本机受控请求、4 条原生消息。迟到任务各延后一次、兼容方 ACK 一次，确认后两方在线，pending=0，无新增执行或模型调用，原记录与流消息保留。
+- 独立恢复 18 份进程证明，installed-application-inventory-result.json SHA256 acb969864f8304f3242de985f14718d2c7bec4cd5c00be1ae9ee4dcac8b47134，manifest-restore-evidence.json SHA256 2eeb03a2dcbd986c275995d85c9073564f54219c08847951f7c06debaf6b88a7。停写验证通过、retention complete，原待批保留并继续。PG 93 表、MySQL 5 表原件和恢复清单一致，Redis 创建 6 键，RustFS 创建 4 对象。目标消费后两源库未变，自有恢复目标无连接后移除。保留 74 条中继断连。DB4 空且无其他连接，DB5／6／12 原摘要未变。自有临时 PG 停机核验后释放。未连共享 PG main，未新增付费请求。
+- 本组只验证本机原制品与当前制品。§1062 的旧排队输入、待审批和未结结果须另按原谱系处置，未重新连接共享库。§1078 依用户决定保留真实端点验收门。没有自动兼容路由、跨主机部署或生产灰度的完成证据。此节仅更新取证记录，未动源码，diff check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、A1/A2/A3、H02–07/H11–12 | §52–54、§1221、§1297 | 原任务、原生消息、唯一投影、强杀与 Saver | 以上 63 项内对应范围 | 其余公共故障窗口及外部派生服务不由此组替代 | 受测 49dc25ffc，本节同提交 |
+| F §14、§17.2 | §1290、§1296–1297 | worker_retirement、installed_application_inventory | 本机同对制品双向交接及四存储恢复 | 实际旧库存处置、跨机、灰度与回滚窗口、各模式 E3 和 D 独立评分 | 3767ff1c9 → 49dc25ffc，记录见 git log |
