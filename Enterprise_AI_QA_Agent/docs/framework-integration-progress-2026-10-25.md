@@ -43613,3 +43613,13 @@ f1305e4 使用 bigdata-major 内已有 PostgreSQL 工具、独立 PG19、Redis D
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1–14.3、§17.2/H12 | §1062/1064、§1297、§1304–1305 | 独立安装、framework_database_backup_inventory、framework_backup_retention_audit、framework_installed_application_inventory、P0 recovery | 41 通过，0 skip/deselect | 真实生产存量处置、跨主机 E4、灰度回滚、供应商 §1078 | 本节同提交，见 git log |
+
+## 1306. v4 D §6.2、§13.4、§17.2.1，质量门拒绝非严格人工裁决字段（2026-12-16）
+
+承接 §1218、§1219 和当前 §1078 保留门。先以真实评分器输入复现 4 个缺陷：数字布尔、浮点布尔、空白 reviewer_id、空白 finding statement 均被接受，最终报告错误为 passed。新增字段校验后，人工完成标志必须是内置 True，评审人和结论必须含非空白文本。修复后定向红绿 4 红→5 过。
+
+Agent_Server 下运行 code review quality gate、capture、CLI、execution contract、failure CLI 和 configured CLI 测试，57 passed、9 skipped、0 deselected／18.56s，JUnit SHA256 4d2619f374965ee9fd3371b690ea053918cb7ae7d1497de75d51b27a5a93a17e。9 个 skip 为现有测试显式要求真实供应商授权或未启动的 PG/MySQL/RustFS/Redis，不代表通过。§1078 无新增调用。compileall 与 diff check 通过。评分仍 release_ready=false，未把离线合成裁决当真实独立人工质量门。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §6.2、§13.4、§17.2.1 | §1218–1219、§1306 | scripts/code_review_quality_gate.py、test_code_review_quality_gate.py、质量门 | 4 红→5 过，扩大 57 过/9 skip | 供应商 §1078、真实独立裁决、D/E 模式闭环 | 本节同提交，见 git log |

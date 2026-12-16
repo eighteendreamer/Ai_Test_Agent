@@ -105,6 +105,22 @@ def test_independently_annotated_pair_scores_actual_counts_without_release_appro
     assert report["capture_kinds"] == ["local_synthetic"]
 
 
+@pytest.mark.parametrize(("field", "value"), [
+    ("all_findings_reviewed", 1),
+    ("all_findings_reviewed", 1.0),
+    ("reviewer_id", "   "),
+    ("statement", " "),
+])
+def test_adjudication_requires_strict_human_review_fields(field, value):
+    dataset, captures, judgements = inputs()
+    if field == "statement":
+        judgements[0]["findings"][0][field] = value
+    else:
+        judgements[0][field] = value
+    with pytest.raises(ValueError):
+        gate().evaluate(dataset, captures, judgements, ROOT)
+
+
 def test_missing_adjudication_or_capture_remains_partial():
     dataset, captures, judgements = inputs()
     report = gate().evaluate(dataset, captures, [], ROOT)

@@ -142,6 +142,13 @@ class FindingJudgement(InputModel):
     outcome: Literal["matched_issue", "false_positive", "valid_out_of_catalog"]
     issue_id: str | None
 
+    @field_validator("statement")
+    @classmethod
+    def statement_must_contain_text(cls, value):
+        if not value.strip():
+            raise ValueError("Finding statement must contain non-whitespace text")
+        return value
+
 
 class Adjudication(InputModel):
     schema_version: Literal[1]
@@ -150,6 +157,20 @@ class Adjudication(InputModel):
     rubric_version: str
     all_findings_reviewed: Literal[True]
     findings: list[FindingJudgement]
+
+    @field_validator("reviewer_id")
+    @classmethod
+    def reviewer_id_must_contain_text(cls, value):
+        if not value.strip():
+            raise ValueError("Adjudication reviewer_id must contain non-whitespace text")
+        return value
+
+    @field_validator("all_findings_reviewed", mode="before")
+    @classmethod
+    def reviewed_flag_must_be_strict_true(cls, value):
+        if type(value) is not bool or value is not True:
+            raise ValueError("all_findings_reviewed requires strict true")
+        return value
 
 
 def digest(value) -> str:
