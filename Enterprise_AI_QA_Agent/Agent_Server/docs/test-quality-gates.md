@@ -2192,3 +2192,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1278 v4 A3/C/E H06/H10。将 test_recording_graph_store 放在 test_memgraph_resource_cleanup 之前执行。录制图 live 测试删除本场子图后必须经 RecordingGraphStore.close 关闭 Bolt driver，六类 owner 关闭场逐一核对实际连接一条、关闭归零和幂等。历史 nested-frame 原始抓包暂从 Git 取相同字节到独立目录复验，原工作树缺件须保留失败记录。
 
 §1279 v4 E 的图知识正式 ID／旧 scope 两场。用项目目录中正式 project_key 对应行的「详情」入口进入项目，核对该项目的具名图谱节点统计与原概览响应。动作筛选须显示原事件加全局行，维持原输入属性、正式项目隔离、API 重启与 PG 事件全等。测试结束确认每个自有子图节点为零。
+
+§1296 v4 E §12.2、§13.4、§17.2.3。HTTP 性能报告以 run_id 唯一入库。首次保存后，同 ID 只确认原项目、计划、引擎、后端、状态、运行意图、目标、JSONB 指标、裁决、起止时刻及来源一致的重放。任何差异保留首份记录并返回保存失败，沿用 performance_metrics_identity_conflict 日志和原 analyzed 报告重试流程。不得通过覆盖同 ID 将失败改成可选基线。新测量须使用新运行。test_performance_metrics_schema_lifecycle 使用原 k6 依赖缺失结果及受限角色验证并发冲突、完全相同的重试和失败基线隔离。test_ai_stream_history_live 另验 SDK 历史身份不可被 HTTP 写入采用。

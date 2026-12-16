@@ -1,6 +1,7 @@
 """Prepared performance history uses original DML without runtime maintenance."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime,timezone
 import hashlib
 import json
@@ -63,6 +64,54 @@ def physical(p):
                 sql.Identifier(p.table)))
             rows=[row["value"] for row in cursor.fetchall()]
     return oid,schema,hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+
+
+@pytest.mark.asyncio
+async def test_same_run_cannot_replace_a_failed_measurement_or_publish_a_baseline(metrics_login):
+    # §1295 load-missing, actual k6 exit 0 and passing SLA but missing dependency.
+    # postgres-metrics.json SHA256 1d5a0f0d0c1e5da0f9be1c9460c3f175fc44f54809b3557cf624825db61a8e5a
+    p=metrics_login
+    run=PerfRun(run_id="perf-run-826f5690",plan_id="",engine="k6",backend="docker",status="completed",
+        started_at="2026-12-16T02:25:27.086987",completed_at="2026-12-16T02:25:30.602648")
+    metrics=PerfMetrics(samples=10,throughput_tps=9.433315761644508,avg_ms=1.6257056000000003,
+        min_ms=1.317339,max_ms=2.300173,p50_ms=1.559279,p90_ms=1.9127005,
+        p95_ms=2.1064367499999994,p99_ms=2.26142575,error_rate=0.0)
+    url="http://127.0.0.1:59269/missing"
+
+    async def save(candidate=run,values=metrics,verdict="fail"):
+        return await p.store.save_run(candidate,values,verdict,url,"regression",project_id=p.project.id)
+
+    assert await save()
+    before=physical(p)
+    assert await PerfMetricsStore(p.settings).save_run(run,metrics,"fail",url,"regression",project_id=p.project.id)
+    accepted={
+        "verdict":await save(verdict="pass"),
+        "metrics":await save(values=metrics.model_copy(update={"samples":11})),
+        "missing_metrics":await save(values=None),
+        "status":await save(run.model_copy(update={"status":"running"})),
+        "start":await save(run.model_copy(update={"started_at":run.completed_at})),
+        "end":await save(run.model_copy(update={"completed_at":None})),
+    }
+    assert not any(accepted.values()),accepted
+    assert physical(p)==before
+    assert await p.store.get_baseline(url,project_id=p.project.id) is None
+    assert [r["verdict"] for r in await p.store.list_runs(project_id=p.project.id)]==["fail"]
+
+
+@pytest.mark.asyncio
+async def test_conflicting_first_reports_have_one_immutable_winner(metrics_login):
+    p=metrics_login
+    run=PerfRun(run_id="race-"+uuid4().hex,plan_id="race",status="completed")
+    url="http://127.0.0.1/owned"
+    async def save(verdict):
+        return await p.store.save_run(run,None,verdict,url,project_id=p.project.id)
+
+    assert await p.store.initialize()
+    outcomes=await asyncio.gather(save("fail"),save("pass"))
+    assert sum(outcomes)==1
+    winner="fail" if outcomes[0] else "pass"
+    assert await save(winner)
+    assert [r["verdict"] for r in await p.store.list_runs(project_id=p.project.id)]==[winner]
 
 
 @pytest.mark.asyncio

@@ -43492,3 +43492,18 @@ Agent_Server 原自有 PG、DB4、MySQL、RustFS，RUN_LIVE_EXECUTION_CLI_TESTS�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E §10.1、§12.2、§13、H06/H11 | §1282、§1294–1295 | performance_live_fixture、fixture_evidence、五个 live 模块 | 4 败和清理遗漏后，22+3 过，92 组创建／资源／回执吻合 | 原 DB5/6 未结、同 ID 结果漂移、各模式 E3/F | 本节同提交，见 git log |
+
+## 1296. v4 A3/E §10.1、§12.2、§13.4、§17.2.3 同一运行的重放不得改写性能裁决和基线（2026-12-16）
+
+承接 §1295 93ce91ae0。取 C:/f1294liveCORRELATION/load-missing-run.json、load-missing-report.json 以及 postgres-metrics.json（后者 SHA256 1d5a0f0d0c1e5da0f9be1c9460c3f175fc44f54809b3557cf624825db61a8e5a）原 k6 退出 0、SLA 通过但依赖缺失的 fail 行，项目替换为本场独立角色的真实项目。项目身份相同、运行 ID 相同再保存，旧 ON CONFLICT DO UPDATE 只检查计划等范围字段，接受裁决、指标、空指标、状态、起止时刻六种差异，两个相反裁决同时返回成功。参考同表 _save_ai_stream_report_sync 将首次结果写入与重复确认分开。PerfMetricsStore 现在按 run_id 插入，冲突时只读核查来源、12 个字段和空值语义，完全一致才确认。冲突沿用 performance_metrics_identity_conflict，唯一生产调用方 PerformanceTestingModeRuntime._handle_report 保留 analyzed 重试契约，禁止重新跑引擎或给原失败发布成功基线。不改 DTO、表或依赖，已同步 test-quality-gates.md。只读回放也适用于外部直接调用 save_run 的记录，此入口不再支持按原 ID 变更历史状态。
+
+Agent_Server 沿 §1295 独立 PG19、DB4、MySQL、RustFS，FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major，内部端口 55440。命令 `& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py <范围> -v -rs --tb=short --basetemp=C:/<组> --junitxml=.codex-logs/<组>.xml`。
+
+- `tests/test_performance_metrics_schema_lifecycle.py::test_same_run_cannot_replace_a_failed_measurement_or_publish_a_baseline tests/test_performance_metrics_schema_lifecycle.py::test_conflicting_first_reports_have_one_immutable_winner`，f1296red 2 败／22.94s（六个 True，sum=2），f1296green 2 过／24.62s。重建存储后同值重放成功，原行和表摘要不变，并发只有一个赢家。
+- f1296wide 另开 RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_PERF_PROJECT_BASELINE、RUN_LIVE_JMETER_REPORT。范围 `tests/test_performance_metrics_schema_lifecycle.py tests/test_ai_stream_history.py tests/test_ai_stream_history_live.py tests/test_performance_project_baseline_live.py tests/test_performance_jmeter_report_live.py tests/test_performance_project_scope.py tests/test_performance_report_persistence.py tests/test_performance_typed_response.py tests/test_performance_request_body.py tests/test_performance_measurement_contract.py tests/test_performance_correlation_contract.py tests/test_performance_evidence_contract.py tests/test_performance_jmeter_adapter.py tests/test_performance_report_builder.py tests/test_performance_runner.py tests/test_performance_result_parser.py tests/test_performance_runtime_artifacts.py`，161 过／691.73s，0 skip、0 deselect。JUnit SHA256 b2193520a17b2021137fe93f3ed9f6f1c588109dafe2d6525f2771f871a17511。含原受限角色／缺列、四协议本地受控模型和 SDK 历史、实际 k6／JMeter、独立 API、跨项目写入及重启、拒写后不新增测量。PG 外键和 owned_reject_perf_write 错误为负例。7+6 个创建／分配／回执一致，Docker 无对应 ID，沿 §1295 拼接摘要 d2d5e2effb43b5b861f89c17f5c43a3e3edb540aecbe9359bd306d0d47584551。
+
+三组中继断连 0／0／12，DB4 空且无其他连接，DB5／6／12 原摘要未变，自有临时 PG 停机核实后释放。两文件 compileall、diff check 通过，Agent 环境未装 ruff、mypy、pyright，未另跑静态工具。§1295 产品浏览器发生在本次存储改动前。本组未接触共享主库、生产路由或供应商。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E §10.1、§12.2、§13.4、§17.2.3 | §1295–1296 | perf_metrics_store、test_performance_metrics_schema_lifecycle、test-quality-gates | 2 红转绿、扩大 161 过 | 含本修复的制品、各模式独立 E3、历史待核对和跨机灰度 | 本节同提交，见 git log |

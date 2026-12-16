@@ -141,43 +141,28 @@ class PerfMetricsStore:
         metrics_json = json.dumps(metrics_data) if metrics_data else None
         started_at = datetime.fromisoformat(run.started_at) if run.started_at else None
         completed_at = datetime.fromisoformat(run.completed_at) if run.completed_at else None
-        with postgres_connect(self._settings) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"""
-                    INSERT INTO {self._table} AS stored
-                        (run_id, plan_id, project_id, engine, backend, status, run_intent, target_url,
-                         metrics_json, verdict, started_at, completed_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)
-                    ON CONFLICT (run_id) DO UPDATE SET
-                        status = EXCLUDED.status,
-                        metrics_json = EXCLUDED.metrics_json,
-                        verdict = EXCLUDED.verdict,
-                        completed_at = EXCLUDED.completed_at
-                    WHERE stored.project_id IS NOT DISTINCT FROM EXCLUDED.project_id
-                      AND stored.source_kind = 'http_engine'
-                      AND stored.plan_id = EXCLUDED.plan_id
-                      AND stored.engine = EXCLUDED.engine
-                      AND stored.backend = EXCLUDED.backend
-                      AND stored.run_intent = EXCLUDED.run_intent
-                      AND stored.target_url IS NOT DISTINCT FROM EXCLUDED.target_url
-                    """,
-                    (
-                        run.run_id,
-                        run.plan_id,
-                        project_id,
-                        run.engine,
-                        run.backend,
-                        run.status,
-                        run_intent,
-                        target_url,
-                        metrics_json,
-                        verdict,
-                        started_at,
-                        completed_at,
-                    ),
-                )
-                return cur.rowcount == 1
+        # As for SDK history, a retry confirms the original report. It cannot
+        # turn a failed validation into a successful baseline for the same run.
+        columns = ("run_id, plan_id, project_id, engine, backend, status, run_intent, "
+                   "target_url, metrics_json, verdict, started_at, completed_at")
+        values = "%s, %s, %s::uuid, %s, %s, %s, %s, %s, %s::jsonb, %s, %s::timestamptz, %s::timestamptz"
+        report = (run.run_id, run.plan_id, project_id, run.engine, run.backend, run.status,
+                  run_intent, target_url, metrics_json, verdict, started_at, completed_at)
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            cur.execute(
+                f"INSERT INTO {self._table} ({columns}, source_kind) "
+                f"VALUES ({values}, 'http_engine') ON CONFLICT (run_id) DO NOTHING",
+                report,
+            )
+            if cur.rowcount == 1:
+                return True
+            # A separate read sees the winner after a concurrent insert commits.
+            cur.execute(
+                f"SELECT 1 FROM {self._table} WHERE run_id = %s AND source_kind = 'http_engine' "
+                f"AND source_json IS NULL AND ROW({columns}) IS NOT DISTINCT FROM ROW({values})",
+                (run.run_id, *report),
+            )
+            return cur.fetchone() is not None
 
     async def get_baseline(self, target_url: str, *, project_id: str | None = None) -> PerfMetrics | None:
         """Get this project's latest successful baseline; no global fallback."""
