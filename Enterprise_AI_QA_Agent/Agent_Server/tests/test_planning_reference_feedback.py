@@ -70,6 +70,27 @@ def test_actual_t_excerpt_is_accepted_when_bound_to_the_fixed_original():
     assert state.completed[-1].task == "cleanup"
 
 
+@pytest.mark.parametrize("excerpt", ["11", "line-111"])
+def test_t_anchor_rejects_overlapping_positions(excerpt):
+    from src.application.runtime.case_action_binding import _digest
+    from src.application.test_cases.planning_evidence_references import bind_evidence_references
+    from src.schemas.case_planning_references import ReferencedEvidenceDecisionV2
+
+    sample = captured()
+    document = next(e for e in sample["evidence"] if e["kind"] == "document")
+    document["payload"]["content"] += "\nline-111"
+    document["content_hash"] = _digest(document["payload"])
+    evidence = [PlanningEvidence.model_validate(e) for e in sample["evidence"]]
+    catalog = evidence_reference_catalog(evidence)
+    text_id = next(key for key, anchor in catalog["texts"].items() if anchor["text"] == "line-111")
+    wire = sample["invalid_t_excerpt_cleanup"]
+    ref = wire["bindings"][0]["effect_declarations"][0]["select_when"][0]["expected_source"]
+    ref.update(reference=text_id, excerpt=excerpt, literal="11")
+    decision = ReferencedEvidenceDecisionV2.model_validate({k: v for k, v in wire.items() if k != "task"})
+    with pytest.raises(ValueError, match="原文短引用.*唯一"):
+        bind_evidence_references(decision, catalog, evidence, reference_protocol=REFERENCE_PROTOCOL_V2)
+
+
 @pytest.mark.parametrize("mutation", ["outside-anchor", "literal-not-in-excerpt"])
 def test_t_excerpt_cannot_escape_its_anchor_or_drop_the_literal(mutation):
     sample = captured()

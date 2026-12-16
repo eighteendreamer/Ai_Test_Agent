@@ -27,6 +27,12 @@ from src.runtime.planning_task_handler import PlanningTaskHandler
 from src.runtime.postgres_planning_task_store import PostgresPlanningTaskStore
 
 ROOT=Path(__file__).resolve().parents[2]
+LINKED_FIXTURES = Path(__file__).parent / "fixtures" / "expected_sources"
+
+
+def linked_document_bytes():
+    # JSON retains the captured CRLFs independently of checkout conversion.
+    return json.loads((LINKED_FIXTURES / "linked-document.json").read_bytes()).encode("utf-8")
 
 
 def linked_policy():
@@ -36,7 +42,7 @@ def linked_policy():
 
 
 async def linked_case(env, project, refs, key='linked'):
-    content=json.loads((ROOT/'docs/upgrade_2026-10-03/p4-item-operation-default-first/full-case.json').read_bytes())
+    content=json.loads((LINKED_FIXTURES / "linked-input.json").read_bytes())
     bundle=await env.cases.create_draft(project_id=project.id,payload=DraftRequest(case_key=key,title=content['objective'],
         case_type='json',mode_key='api_testing',content_json=content,execution_notes='读取全部八步及来源，不使用生成模板',
         source_refs=refs,model_key='manual',prompt_version='manual-v1',skill_versions={'manual':'v1'},generation_metadata={}))

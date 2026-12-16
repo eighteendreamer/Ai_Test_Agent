@@ -4,7 +4,7 @@ import json
 import logging
 
 from src.application.runtime.case_action_binding import _digest
-from src.application.test_runs.literal_evidence import literal_value
+from src.application.test_runs.literal_evidence import literal_occurrences, literal_value
 
 logger = logging.getLogger(__name__)
 
@@ -14,8 +14,8 @@ def referenced_expected_value(reference, payload, proof, *, item_key, label):
     value = literal_value(payload, reference["payload_path_tokens"])
     if reference.get("excerpt") is not None:
         excerpt, literal = reference["excerpt"], reference["literal"]
-        excerpt_count = value.count(excerpt) if isinstance(value, str) else 0
-        literal_count = excerpt.count(literal)
+        excerpt_count = literal_occurrences(value, excerpt) if isinstance(value, str) else 0
+        literal_count = literal_occurrences(excerpt, literal)
         if excerpt_count != 1 or literal_count != 1:
             logger.warning("case_effect_text_reference_rejected", extra={"item_key": item_key,
                 "evidence_id": proof.get("evidence_id"), "payload_path_tokens": reference["payload_path_tokens"],

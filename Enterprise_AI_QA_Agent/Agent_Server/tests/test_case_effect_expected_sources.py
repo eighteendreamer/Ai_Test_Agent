@@ -87,3 +87,19 @@ def test_expected_source_cannot_coexist_with_guessed_own_path():
     with pytest.raises(ValueError,match='之一'):
         SourceEffectCheck.model_validate({'output_path_tokens':[],'operator':'equals','expected_path_tokens':[],
             'expected_source':item.effect_declarations[0].checks[0].expected_source.model_dump(mode='json')})
+
+
+@pytest.mark.parametrize("excerpt,counts", [("11", (2, 1)), ("line-111", (1, 2))])
+def test_overlapping_document_positions_are_ambiguous(excerpt, counts, caplog):
+    # p4-evidence-reference-regression-linked/reads/pagination/requirements.md
+    _, item, doc, content = saved_basis()
+    doc.payload["content"] = "line-111"
+    doc.content_hash = _digest(doc.payload)
+    for entry in item.effect_declarations[0].checks + item.effect_declarations[0].select_when:
+        ref = entry.expected_source
+        ref.content_hash = doc.content_hash
+        ref.excerpt, ref.literal, ref.encoding = excerpt, "11", "json"
+    with pytest.raises(ValueError, match="歧义"):
+        compile_relations(item, content, [doc], SOURCE_PROTOCOL)
+    record = next(r for r in caplog.records if r.message == "case_effect_text_reference_rejected")
+    assert (record.excerpt_occurrences, record.literal_occurrences) == counts

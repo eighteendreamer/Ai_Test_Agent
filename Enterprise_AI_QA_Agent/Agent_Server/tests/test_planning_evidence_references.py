@@ -20,6 +20,7 @@ from src.schemas.case_planning_references import (
 from src.schemas.case_planning_task import PlanningTaskSeed, PlanningTaskCheckpoint
 
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).parent / "fixtures" / "expected_sources"
 
 
 def reference_wire(value, catalog, reference_protocol=REFERENCE_PROTOCOL):
@@ -67,7 +68,7 @@ def reference_wire(value, catalog, reference_protocol=REFERENCE_PROTOCOL):
 
 
 def actual():
-    raw = json.loads((ROOT / "docs/upgrade_2026-10-03/p4-linked-source-identity-final/relations/linked-selection-identity-prefetch-document-internal-all/verification.json").read_bytes())
+    raw = json.loads((FIXTURES / "linked-plan.json").read_bytes())
     plan = CasePlanRecord.model_validate(raw["frozen_plan"])
     canonical = plan.rounds[-1]["decision"]
     catalog = evidence_reference_catalog(plan.evidence)
@@ -213,7 +214,7 @@ def test_rejects_invalid_reference_from_actual_business_response(mutation):
 
 
 def test_v10_seed_checkpoint_and_prompts_are_unchanged():
-    raw = json.loads((ROOT/'docs/upgrade_2026-10-03/p4-linked-source-default-fixed/PG-planning.json').read_bytes())
+    raw = json.loads((FIXTURES / "linked-v10.json").read_bytes())
     seed=PlanningTaskSeed.model_validate(raw['seed'])
     assert seed.model_dump(mode='json') == raw['seed']
     assert PlanningTaskCheckpoint.model_validate(raw['checkpoint']).model_dump(mode='json') == raw['checkpoint']
@@ -240,7 +241,8 @@ async def test_actual_durable_references_survive_response_commit_and_current_cha
     async with tasks_environment(tmp_path) as env:
         project_key = 'references-' + fault + '-' + reference_protocol.rsplit('-', 1)[-1]
         project = await env.projects.create(ProjectCreateRequest(project_key=project_key, name='固定证据短引用'))
-        raw = (ROOT/'docs/upgrade_2026-10-03/p4-linked-source-default-fixed/requirements.md').read_bytes()
+        from test_planning_linked_sources import linked_document_bytes
+        raw = linked_document_bytes()
         source_path = tmp_path/'requirements.md'; source_path.write_bytes(raw)
         document = await env.docs.upload_document(project_id=project.id,filename=source_path.name,content_base64=base64.b64encode(raw).decode())
         case, content = await linked_case(env, project, [{'source_type':'api_doc','source_id':document.id}])

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from test_case_planning_tasks import tasks_environment, delivery, expire, live
-from test_planning_linked_sources import linked_case, linked_policy
+from test_planning_linked_sources import linked_case, linked_policy, linked_document_bytes
 from test_planning_evidence_references import reference_wire
 from test_case_effect_relations import document_declaration
 from src.application.test_cases.planning_workflow import PlanningCheckpointUnavailable
@@ -19,9 +19,6 @@ from src.runtime.planning_task_handler import PlanningTaskHandler
 from src.runtime.postgres_planning_task_store import PostgresPlanningTaskStore
 from src.infrastructure.postgres_runtime import postgres_connect
 
-ROOT = Path(__file__).resolve().parents[2]
-
-
 @pytest.mark.asyncio
 @live
 @pytest.mark.parametrize("reference_protocol", [REFERENCE_PROTOCOL, REFERENCE_PROTOCOL_V2])
@@ -29,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 async def test_actual_separate_receipts_restore_without_resending_completed_tasks(tmp_path, monkeypatch, fault, reference_protocol):
     async with tasks_environment(tmp_path) as env:
         project = await env.projects.create(ProjectCreateRequest(project_key="tasks-"+fault, name="分任务证据"))
-        raw = (ROOT / "docs/upgrade_2026-10-03/p4-linked-source-default-fixed/requirements.md").read_bytes()
+        raw = linked_document_bytes()
         if fault.startswith("ambiguous"):
             from test_planning_reference_feedback import captured
             raw = next(e["payload"]["content"] for e in captured()["evidence"] if e["kind"] == "document").encode("utf8")

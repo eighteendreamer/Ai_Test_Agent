@@ -2214,3 +2214,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1310 v4 A3 §10.1、H06/H11。test_execution_cli_database_cleanup 用真实 Redis 消费组和 PG 回执复现仅有逻辑 Agent 的清理。浏览器流须为空且仅有本轮指定消费组，pending 与 lag 均为零，才可在原 WATCH 事务内一起退出。未决流和来源不明的消费组须保留原键及交付，逻辑 Agent 仍要留下原 SQL 回执。
 
 §1311 v4 E §12.1–12.2、H11。test_case_effect_expected_sources、test_scene_expectation_contract 从 tests/fixtures/expected_sources 读取固定历史文档、用例、场景和候选回执，来源与脱敏变换见 provenance.json。场景使用实际 live-delivery 样本，保留人工预期 2、5、0、false、null 及无预期步骤。不得用实际响应代替人工预期。
+
+§1312 v4 E §12.1、§13.3、H11。统一原文短引用和文档预期的重叠位置计数，使用逐偏移扫描，"11" 在 "111" 中计两个位置。规划 T/V 短引用、文档 expected compiler 和 scene 共享 literal_occurrences。

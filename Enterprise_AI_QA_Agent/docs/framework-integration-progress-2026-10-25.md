@@ -43687,3 +43687,11 @@ Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_so
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12、H11 | §1308–1311 | 上述两测试、expected_sources 与质量门 | 缺件红测，最终 66 过 | 重叠文本唯一性、其他历史报告依赖、逐模式 E3、跨机和供应商 | 本节同提交，见 git log |
+
+## 1312. v4 E §12.1、§13.3、H11，原文短引用重叠位置统一拒绝（2026-12-16）
+
+承接 §1311 b9bc925c9。先以真实固定样本复现：现有 `str.count` 把 `11` 在 `111` 中的重叠出现误判为一次，T 短引用和正式文档预期两条路径不一致。新增逐偏移 `literal_occurrences`，规划 T 锚点、文档 expected 和场景共享该规则。四项红测覆盖 excerpt 与 literal 的重叠，改后全过。沿 §1312 隔离入口修复缺失工作区历史报告的路径依赖，固定 linked plan、linked v10 seed/checkpoint、用例和原文，并在 provenance 记录 Git blob／摘要。f1312fixed 87 过／70.39s，0 skip、0 deselect，JUnit SHA256 61db0c398870808dbd14aaba60fe0c76a2007e0535825f9f4a0fe61b4378bcc8。未复制模型配置中的敏感字段；原 linked plan 未纳入，仅取必要 frozen_plan。原文不改内容。修改文件 compileall/diff check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§13.3、H11 | §1311–1312 | literal_evidence、planning references、effect expected sources、固定 linked fixtures | 四项红转绿，最终 87 过，真实隔离规划组通过 | 供应商、逐模式 E3、跨机发布与独立裁决 | 本节同提交，见 git log |

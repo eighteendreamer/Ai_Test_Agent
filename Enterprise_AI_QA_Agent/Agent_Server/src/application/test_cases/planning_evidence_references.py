@@ -1,5 +1,6 @@
 """Bind only actual delivered evidence; keep business selection with the model."""
 from src.application.runtime.case_action_binding import _digest
+from src.application.test_runs.literal_evidence import literal_occurrences
 from src.schemas.case_planning_stages import EvidencePlanningDecisionV3
 from src.schemas.case_planning_references import (
     REFERENCE_PROTOCOL, REFERENCE_PROTOCOL_V2, REFERENCE_PROTOCOL_V3,
@@ -82,9 +83,9 @@ def bind_evidence_references(decision, catalog, evidence, *, query_decision_type
             return anchor["text"]
         anchored_text = anchor.get("text")
         literal = reference.get("literal")
-        if not isinstance(anchored_text, str) or anchored_text.count(excerpt) != 1:
+        if not isinstance(anchored_text, str) or literal_occurrences(anchored_text, excerpt) != 1:
             raise ValueError(f"原文短引用 {text_id} 的excerpt不是固定锚点中唯一的连续子串")
-        if not isinstance(literal, str) or excerpt.count(literal) != 1:
+        if not isinstance(literal, str) or literal_occurrences(excerpt, literal) != 1:
             raise ValueError(f"原文短引用 {text_id} 的literal未在excerpt中唯一出现")
         return excerpt
 
