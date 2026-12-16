@@ -26,13 +26,16 @@ def test_repeated_summary_binds_original_prefix_and_exact_anonymous_sdk_summary(
     state = repeated_summary()
     original = deepcopy(state)
     summary = state["_summarization_event"]["summary_message"]
-    ids, digest = summary_source_proof([summary, state["messages"][2]], state)
+    ids, digest, version = summary_source_proof([summary, state["messages"][2]], state)
+    assert version == 2
     assert ids == ["old", "answer", "current"]
-    require_summary_source_proof(state, ids, digest)
+    require_summary_source_proof(state, ids, digest, version)
+    with pytest.raises(ValueError):
+        require_summary_source_proof(state, ids, digest, None)
     assert summary.id is None and state == original
     direct = state["messages"][2:]
     assert summary_source_proof(direct, state) == (
-        ["current", "request", "result"], approval_value_hash(messages_to_dict(direct)))
+        ["current", "request", "result"], approval_value_hash(messages_to_dict(direct)), None)
     require_summary_source_proof(state, *summary_source_proof(direct, state))
 
 
@@ -65,7 +68,7 @@ def test_repeated_summary_rejects_checkpoint_or_source_drift(changed):
 
     state = repeated_summary()
     event = state["_summarization_event"]
-    ids, digest = summary_source_proof([event["summary_message"], state["messages"][2]], state)
+    ids, digest, version = summary_source_proof([event["summary_message"], state["messages"][2]], state)
     if changed == "summary":
         event["summary_message"].content = "different"
     elif changed in {"prefix", "tail"}:
@@ -79,7 +82,7 @@ def test_repeated_summary_rejects_checkpoint_or_source_drift(changed):
     else:
         ids[:2] = reversed(ids[:2])
     with pytest.raises(ValueError):
-        require_summary_source_proof(state, ids, digest)
+        require_summary_source_proof(state, ids, digest, version)
 
 
 @pytest.mark.parametrize("changed", ["missing", "forged", "later", "ordinary"])

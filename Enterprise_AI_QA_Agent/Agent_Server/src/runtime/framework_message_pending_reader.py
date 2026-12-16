@@ -102,7 +102,7 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
             "Summary model response has no graph source proof")
         try:
             require_summary_source_proof(snapshot.values, intent.summary_source_message_ids,
-                intent.summary_source_sha256)
+                intent.summary_source_sha256, intent.summary_source_version)
         except ValueError as exc:
             raise FrameworkMessageStageRecoveryRequired(
                 "Summary model response source messages differ from native checkpoint") from exc

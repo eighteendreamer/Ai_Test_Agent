@@ -322,8 +322,8 @@ class FrameworkWorkerCapabilities:
             raise TaskDeferred(reason)
         # Budget v2 includes the existing request-profile/mapping protocols.
         # Their Literal versions are format selectors, not semantic failures.
-        self._read_compatible(model.model_validate, value, reason,
-            literal_fields=("request_mapping_version", "version") if kind == "budget" else ())
+        selectors = {"budget": ("request_mapping_version", "version"), "call": ("summary_source_version",)}
+        self._read_compatible(model.model_validate, value, reason, literal_fields=selectors.get(kind, ()))
 
     def require_message_stage_format(self, value: object) -> FrameworkMessageStage:
         from src.runtime.framework_message_stages import message_stage_material_readers

@@ -275,13 +275,14 @@ async def test_admitted_context_reaches_sdk_and_next_turn_reuses_the_published_n
                             if any(f"{task.name}:{task.id}" == repeated.checkpoint_namespace for task in snapshot.tasks)]
                         prior = pending.values["_summarization_event"]
                         assert prior["summary_message"].id is None
+                        assert initial.summary_source_version is None and repeated.summary_source_version == 2
                         assert repeated.summary_source_message_ids[:prior["cutoff_index"]] == initial.summary_source_message_ids
                         require_summary_source_proof(pending.values, repeated.summary_source_message_ids,
-                            repeated.summary_source_sha256)
+                            repeated.summary_source_sha256, repeated.summary_source_version)
                         drift = {**pending.values, "_summarization_event": {**prior, "file_path": "/changed"}}
                         with pytest.raises(ValueError, match="differ"):
                             require_summary_source_proof(drift, repeated.summary_source_message_ids,
-                                repeated.summary_source_sha256)
+                                repeated.summary_source_sha256, repeated.summary_source_version)
                 assert not terminal.next and not terminal.tasks and not terminal.interrupts
                 assert messages_to_dict(terminal.values["messages"]) == asset["framework_messages"]
                 event = terminal.values["_summarization_event"]

@@ -286,7 +286,7 @@ class FrameworkModelCallPolicy:
     async def invoke(self, *, owner, model, model_key: str, execution_info, branch_name: str | None,
                      purpose: str, messages: list, tools: list, options: dict,
                      send: Callable[[], Awaitable[Any]], completed_response=None, ready_call=None,
-                     summary_source_message_ids=None, summary_source_sha256=None) -> Any:
+                     summary_source_message_ids=None, summary_source_sha256=None, summary_source_version=None) -> Any:
         """Reserve, commit intent, send once, then settle or retain uncertainty.
 
         No upstream counterpart (checked: LangChain model wrap hooks,
@@ -297,6 +297,8 @@ class FrameworkModelCallPolicy:
             raise ValueError("A model call cannot select both an unsent reservation and a completed response")
         # Compare the callback's current source proof against the frozen intent.
         # A byte-identical prompt alone does not establish message identity.
+        source = dict(summary_source_message_ids=summary_source_message_ids,
+            summary_source_sha256=summary_source_sha256, summary_source_version=summary_source_version)
         if ready_call is not None:
             try:
                 await self._calls.execution_deadline(owner, before_execution=True)
@@ -304,9 +306,7 @@ class FrameworkModelCallPolicy:
                 intent, envelope, model_visible_input_tokens = await self._require_graph_original(
                     owner=owner, expected=ready_call, model=model, model_key=model_key,
                     execution_info=execution_info, branch_name=branch_name, purpose=purpose,
-                    messages=messages, tools=tools, options=options,
-                    summary_source_message_ids=summary_source_message_ids,
-                    summary_source_sha256=summary_source_sha256)
+                    messages=messages, tools=tools, options=options, **source)
                 current = (owner.task_id, owner.attempt_id, owner.owner_epoch)
                 previous = (ready_call.owner_task_id, ready_call.owner_attempt_id, ready_call.owner_epoch)
                 if current != previous:
@@ -325,23 +325,19 @@ class FrameworkModelCallPolicy:
         if completed_response is not None:
             result = await self.restore_completed_graph(owner=owner, expected=completed_response,
                 model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
-                purpose=purpose, messages=messages, tools=tools, options=options,
-                summary_source_message_ids=summary_source_message_ids,
-                summary_source_sha256=summary_source_sha256)
+                purpose=purpose, messages=messages, tools=tools, options=options, **source)
             await self._capture_checkpoint_budget(owner)
             await self._calls.verify_completed(owner, expected=completed_response)
             return result
         intent, envelope, model_visible_input_tokens = self._graph_intent(owner=owner,
             model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
-            purpose=purpose, messages=messages, tools=tools, options=options,
-            summary_source_message_ids=summary_source_message_ids,
-            summary_source_sha256=summary_source_sha256)
+            purpose=purpose, messages=messages, tools=tools, options=options, **source)
         return await self._invoke_intent(owner=owner, intent=intent, send=send, usage_reader=model_usage,
             envelope=envelope, response_kind="langchain_messages", model_visible_input_tokens=model_visible_input_tokens)
 
     def _graph_intent(self, *, owner, model, model_key, execution_info, branch_name,
                       purpose, messages, tools, options, summary_source_message_ids=None,
-                      summary_source_sha256=None):
+                      summary_source_sha256=None, summary_source_version=None):
         """Use one request/position contract for initial sends and original reads."""
         config = self._model_config_resolver(model_key)
         if config is None:
@@ -373,13 +369,15 @@ class FrameworkModelCallPolicy:
             # frozen root's estimator before comparing or reserving intent.
             reserved_input_tokens=len(envelope) + 1024, reserved_output_tokens=output_tokens,
             summary_source_message_ids=summary_source_message_ids,
-            summary_source_sha256=summary_source_sha256)
+            summary_source_sha256=summary_source_sha256,
+            **({"summary_source_version": summary_source_version} if summary_source_version is not None else {}))
         return intent, envelope, model_visible_input_tokens
 
     async def restore_completed_graph(self, *, owner, expected, model, model_key: str,
                                       execution_info, branch_name: str | None, purpose: str,
                                       messages: list, tools: list, options: dict,
-                                      summary_source_message_ids=None, summary_source_sha256=None):
+                                      summary_source_message_ids=None, summary_source_sha256=None,
+                                      summary_source_version=None):
         """Read a settled graph response without granting graph execution authority.
 
         No upstream counterpart (checked: restore_completed_dto, FrameworkModelEvidence,
@@ -393,7 +391,7 @@ class FrameworkModelCallPolicy:
                 model_key=model_key, execution_info=execution_info, branch_name=branch_name,
                 purpose=purpose, messages=messages, tools=tools, options=options,
                 summary_source_message_ids=summary_source_message_ids,
-                summary_source_sha256=summary_source_sha256)
+                summary_source_sha256=summary_source_sha256, summary_source_version=summary_source_version)
         except Exception as exc:
             logger.warning("framework_model_completed_graph_rejected", extra={
                 "binding_id": owner.binding.binding_id, "model_attempt_id": expected.intent.attempt_id,

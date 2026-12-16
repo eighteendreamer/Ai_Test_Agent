@@ -97,6 +97,31 @@ def test_new_graph_input_budget_is_readable_without_changing_legacy_reservations
             FrameworkModelBudget.model_validate(changed)
 
 
+def test_repeated_summary_format_is_explicit_without_rewriting_original_calls():
+    from datetime import datetime, timezone
+
+    proof = dict(summary_source_message_ids=["first", "second"], summary_source_sha256="a" * 64)
+    direct = intent(position_version=1, purpose="summary", **proof)
+    record = FrameworkModelCallRecord(schema_version=3, binding_id="fixture-binding", intent=direct,
+        owner_epoch=1, owner_task_id="task", owner_attempt_id="attempt", phase="ready",
+        created_at=datetime.now(timezone.utc))
+    original = record.model_dump(mode="json")
+    assert "summary_source_version" not in original["intent"]
+    current = FrameworkWorkerCapabilities("a" * 64, True)
+    current.require_model_ledger_format("call", original)
+    repeated = {**original, "intent": {**original["intent"], "summary_source_version": 2}}
+    current.require_model_ledger_format("call", repeated)
+    assert FrameworkModelCallRecord.model_validate(repeated).model_dump(mode="json") == repeated
+    assert FrameworkModelCallRecord.model_validate(original).model_dump(mode="json") == original
+    for invalid in (True, False, "2", 2.0, None):
+        with pytest.raises(ValidationError):
+            intent(position_version=1, purpose="summary", **proof, summary_source_version=invalid)
+    with pytest.raises(ValidationError):
+        intent(position_version=1, purpose="summary", summary_source_version=2)
+    with pytest.raises(ValidationError):
+        intent(position_version=1, purpose="agent", summary_source_version=2)
+
+
 @pytest.mark.asyncio
 async def test_legacy_worker_defers_exact_new_graph_budget_before_claim_and_leaves_originals_unchanged(admission):
     h = admission
@@ -121,6 +146,7 @@ async def test_legacy_worker_defers_exact_new_graph_budget_before_claim_and_leav
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path,value", [
     (["schema_version"], 4),
+    (["intent", "summary_source_version"], 3),
     (["future_field"], "private-format-diagnostic"),
     (["intent", "future_field"], "private-format-diagnostic"),
 ])

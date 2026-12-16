@@ -106,7 +106,7 @@ def summary_source_proof(messages, values):
     if not ids or ids[0] == "" or not all(ids[1:]) or len(set(ids)) != len(ids):
         raise ValueError("Summary source messages require stable identities")
     if ids[0]:
-        return ids, approval_value_hash(rows)
+        return ids, approval_value_hash(rows), None
     # Deep Agents 0.7.13 _apply_event_to_messages prepends the prior
     # summary HumanMessage without an ID. Only the exact checkpoint event
     # can stand for its covered prefix. Never assign an ID to the SDK message.
@@ -116,14 +116,14 @@ def summary_source_proof(messages, values):
     ids = [*coverage.covered_message_ids, *ids[1:]]
     if len(set(ids)) != len(ids):
         raise ValueError("Summary source overlaps its original native prefix")
-    return ids, _repeated_summary_hash(coverage, rows)
+    return ids, _repeated_summary_hash(coverage, rows), 2
 
 
 def _repeated_summary_hash(coverage, rows):
     return approval_value_hash({"coverage": coverage.model_dump(mode="json"), "input": rows})
 
 
-def require_summary_source_proof(values, ids, digest):
+def require_summary_source_proof(values, ids, digest, version):
     """Resolve a settled summary from native state without executing the model."""
     from langchain_core.messages import BaseMessage, messages_to_dict
 
@@ -135,13 +135,19 @@ def require_summary_source_proof(values, ids, digest):
     selected = [message for message in messages if message.id in wanted]
     if len(wanted) != len(ids) or [message.id for message in selected] != ids:
         raise ValueError("Summary model response has no exact native source messages")
-    if approval_value_hash(messages_to_dict(selected)) == digest:
-        return
-    coverage = _summary_coverage(values)
-    if coverage is not None and ids[:len(coverage.covered_message_ids)] == coverage.covered_message_ids:
+    if version is None:
+        expected = approval_value_hash(messages_to_dict(selected))
+    elif type(version) is int and version == 2:
+        coverage = _summary_coverage(values)
+        if (coverage is None or coverage.summary_message["data"].get("id") is not None
+            or ids[:len(coverage.covered_message_ids)] != coverage.covered_message_ids):
+            raise ValueError("Summary model response differs from its original native summary event")
         tail = messages_to_dict(selected[len(coverage.covered_message_ids):])
-        if _repeated_summary_hash(coverage, [coverage.summary_message, *tail]) == digest:
-            return
+        expected = _repeated_summary_hash(coverage, [coverage.summary_message, *tail])
+    else:
+        raise ValueError("Unsupported summary source version")
+    if expected == digest:
+        return
     raise ValueError("Summary model response source messages differ from native checkpoint")
 
 

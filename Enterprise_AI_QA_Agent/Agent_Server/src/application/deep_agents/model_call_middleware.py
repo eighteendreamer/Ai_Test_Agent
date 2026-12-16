@@ -53,7 +53,7 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
         prompt = DEEPAGENTS_DEFAULT_SUMMARY_PROMPT.format(messages=get_buffer_string(messages, format="xml"))
         request_messages = [HumanMessage(content=prompt)]
         try:
-            source_ids, source_sha256 = summary_source_proof(messages, _summary_state.get() or {})
+            source_ids, source_sha256, source_version = summary_source_proof(messages, _summary_state.get() or {})
         except ValueError as exc:
             logger.warning("framework_summary_source_rejected", extra={
                 "binding_id": owner.binding.binding_id, "source_message_count": len(messages)})
@@ -61,7 +61,8 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
         execution_info = get_runtime().execution_info
         arguments = dict(owner=owner, model_key=model_key, execution_info=execution_info,
             branch_name=branch_name, purpose="summary", messages=request_messages, tools=[], options={},
-            summary_source_message_ids=source_ids, summary_source_sha256=source_sha256)
+            summary_source_message_ids=source_ids, summary_source_sha256=source_sha256,
+            summary_source_version=source_version)
         if completed_response is not None and (not selected_consumed
             or graph_model_logical_call_id(owner.binding, branch_id="root",
                 checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id,

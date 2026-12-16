@@ -89,6 +89,16 @@ class FrameworkModelCallIntent(_ModelCallValue):
     retry_of_attempt_id: str | None = Field(default=None, min_length=1, max_length=160)
     summary_source_message_ids: list[str] | None = None
     summary_source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # Direct inputs retain their exact original wire form. Older strict readers
+    # must defer before claiming a call that requires a native summary event.
+    summary_source_version: Literal[2] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @field_validator("summary_source_version", mode="before")
+    @classmethod
+    def require_summary_source_version(cls, value):
+        if type(value) is not int:
+            raise ValueError("An explicit summary source version must be an integer")
+        return value
 
     @model_validator(mode="after")
     def validate_lineage(self):
@@ -101,13 +111,17 @@ class FrameworkModelCallIntent(_ModelCallValue):
         if self.retry_of_attempt_id == self.attempt_id:
             raise ValueError("Model retry must have a new attempt identity")
         if self.purpose == "summary":
+            if self.summary_source_version is not None and (
+                self.position_version is None or self.summary_source_message_ids is None):
+                raise ValueError("Repeated summary requires a graph position and source proof")
             if ((self.summary_source_message_ids is None) != (self.summary_source_sha256 is None)
                 or (self.summary_source_message_ids is not None and (
                     not self.summary_source_message_ids
                     or len(set(self.summary_source_message_ids)) != len(self.summary_source_message_ids)
                     or any(not item for item in self.summary_source_message_ids)))):
                 raise ValueError("Summary model call source material must be complete or absent")
-        elif self.summary_source_message_ids is not None or self.summary_source_sha256 is not None:
+        elif (self.summary_source_message_ids is not None or self.summary_source_sha256 is not None
+              or self.summary_source_version is not None):
             raise ValueError("Only summary model calls may carry source message material")
         return self
 
