@@ -43831,3 +43831,17 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §6.2、§13.4、§17.2 | §1322 | `scripts/code_review_quality_gate.py`、`test_code_review_quality_gate.py`、质量门 | CLI 6 红转绿，79 过、独立进程 5 过 | 独立评审、§1078 供应商质量门、各模式 E3 与跨机 E4 | 本节同提交，见 git log |
+
+## 1323. v4 F §14.1–14.3、H12、§17.2，本轮控制改动的双向交接与两场四存储恢复（2026-12-16）
+
+承接 §1322 `c9e62f252`。按 §1297、§1305 的既有交接与维护入口，选择最近两个实际变更 Agent_Server/src 的版本 §1319 `147d18f81` 和 §1320 `c6fbe0205`。使用本地 115 个锁定 wheel，四个独立环境均通过 pip check，观察到的依赖数均为 117。两组生成的旧／新源码归档 SHA256 分别一致，为 `8804d850a71ffa2381a4524ce6e88bab6fc1078bc14b77d04316c505a6822621` 与 `f4e7332c4a137a70dc4f3f2d136c5d2c028576571719930afdbd44af2a58e065`。手工提取首次读取不存在的 dependency_count 字段失败，改按实际 observations.dependencies 核对。未更新锁或运行环境。
+
+沿 §1280 的备份容器、内部 55440 端口、官方源码、轮包和七个开关，指定 `QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/3`（运行前空库、无其他客户端），`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`。Agent_Server 下 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_saver_conformance.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/f1323release --junitxml=.codex-logs/f1323release.xml`，14 过、0 skip、0 deselect，2807.52 秒，JUnit SHA256 `fc92cf06a674c637f66cf18fb829266dc22b83f530244ecc08821090bcaf6d18`。官方子套件 66 过，未提供 delete_for_runs、copy_thread、prune 三项可选能力各 1 skip；缺 Delta 负对照被本项目拒绝。
+
+- 升级和回滚的原投递空闲 2023／2060 ms，重领阈值 1000 ms。两个方向均确认后 pending=0、两个 Worker 在线、流条目及原数据库行不变。resident-worker-handoff.json SHA256 分别为 `4e728bd273271292374d6b738cb01a59174b83ea80153c6a894cfaf892d61ce5`、`b24860de85bd390d8ef0aa7d72a164611041c0f4f7e19ee251d05d7ab525769c`。
+- 两场独立维护分别覆盖原待审批后应用、工作清单原 ToolJob。每场 PG 93 表、MySQL 5 表源目标清单一致，Redis 创建 6 键、RustFS 创建 4 对象。retention complete，消费后源清单不变，两个自有数据库目标均在无连接后移除。manifest-restore-evidence.json SHA256 分别为 `5eb2c62e8e6a2d4308dcd10f04f75085b0a63114a9465af17aea019a943f3f84`、`b8bde3a2057fa6ddb88f4feeeddea0d0a4764bcd978e8bc247c9880887a836e7`。
+- 33 条中继 ConnectionResetError 留痕，独立 PG 正常停机且保留自有目录，DB3 结束为空，DB4 原三条空流 XLEN 0、TTL -1。未操作共享 PG main、拉镜像、调用付费模型或开放生产路由。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、H12、§17.2 | §1323 | test_framework_saver_conformance、test_framework_worker_retirement、test_framework_installed_application_inventory，质量门 | 本机两制品、四环境、两个方向、两场恢复，14 通过 | 真实跨主机、灰度与回滚窗口、生产存量清点，D/E 独立评测与 §1078 | 本节同提交，见 git log |

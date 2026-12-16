@@ -2236,3 +2236,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1321 v4 §13.4、§17.3。run_test_quality_gate.py 的每个分组在收集前丢弃继承的 RUN_LIVE_* 与 QA_RUN_LIVE_* 变量，只按 PROFILES 还原已声明的开关。报告只含已知开关，targeted/diagnostic 不继承模型请求权限。对直接执行 pytest 无影响。正式脚本的定向控制回归 50 过，release_ready=false。
 
 §1322 v4 D §13.4。代码审查评分 CLI 在目录、捕获、裁决、基线报告及归档原件、比较策略解析时拒绝任意层重复键。冲突输入应退出 1，保留脱敏失败报告。六场原误判已拒绝，评分及导出 79 过，独立 API／Worker／CLI 与本机模型 5 过。真实供应商和独立人工评分保持待验。
+
+§1323 v4 F §14、H12。本机 147d18f81 与 c6fbe0205 两个源码制品双向交接和两场四存储恢复 14 过。官方内部 66 过，三项未提供的可选管理能力各 1 skip。两组归档摘要一致，确认后 pending=0，原记录及源清单不变。只覆盖本机独立环境，没有启用生产灰度或进行跨主机切换。
