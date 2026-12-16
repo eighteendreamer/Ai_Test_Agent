@@ -28,28 +28,38 @@ class _BoundSummarizationMiddleware(SummarizationMiddleware):
     # Keep the pinned SDK slot: a second summarizer would bypass the ledger.
     name = "SummarizationMiddleware"
 
+    def __init__(self, *, selected_summary, **kwargs):
+        super().__init__(**kwargs)
+        self.pending_summary = selected_summary
+
     async def awrap_model_call(self, request, handler):
+        async def after_summary(updated_request):
+            if self.pending_summary is not None:
+                logger.warning("framework_selected_summary_not_consumed", extra={
+                    "model_purpose": self.pending_summary.intent.purpose})
+                raise DeepAgentRuntimeError("The selected summary must be consumed before the main model call.")
+            return await handler(updated_request)
+
         # The SDK callback receives only trimmed messages. Keep the originating
         # native event local to this model invocation, including child branches.
         token = _summary_state.set(request.state)
         try:
-            return await super().awrap_model_call(request, handler)
+            return await super().awrap_model_call(request, after_summary)
         finally:
             _summary_state.reset(token)
 
 
 def governed_summarization(*, policy, owner, model, model_key, backend, branch_name=None,
-                           completed_response=None):
+                           completed_response=None, ready_call=None):
     """Replace the official same-name slot using its custom summarizer API.
 
     LangChain 1.4.6 defaults to model.with_retry inside summarization. A custom
     callable receives the officially trimmed history and owns each actual
     request explicitly, avoiding that implicit retry loop.
     """
-    selected_consumed = False
+    selected = ready_call if ready_call is not None else completed_response
 
     async def summarize(messages):
-        nonlocal selected_consumed
         prompt = DEEPAGENTS_DEFAULT_SUMMARY_PROMPT.format(messages=get_buffer_string(messages, format="xml"))
         request_messages = [HumanMessage(content=prompt)]
         try:
@@ -63,10 +73,11 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
             branch_name=branch_name, purpose="summary", messages=request_messages, tools=[], options={},
             summary_source_message_ids=source_ids, summary_source_sha256=source_sha256,
             summary_source_version=source_version)
-        if completed_response is not None and (not selected_consumed
+        original_position = selected is not None and (middleware.pending_summary is not None
             or graph_model_logical_call_id(owner.binding, branch_id="root",
                 checkpoint_namespace=execution_info.checkpoint_ns, task_id=execution_info.task_id,
-                purpose="summary") == completed_response.intent.logical_call_id):
+                purpose="summary") == selected.intent.logical_call_id)
+        if original_position and completed_response is not None:
             async def forbid_send():
                 raise DeepAgentRuntimeError("A selected summary response cannot send a new model request.")
 
@@ -77,10 +88,12 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
                 raise DeepAgentRuntimeError("Restored Deep Agents summary requires one AI message.")
             result = result.result[0]
         else:
+            if original_position and middleware.pending_summary is None:
+                raise DeepAgentRuntimeError("A consumed summary reservation cannot send twice.")
             async with observe_framework_model(model,
                     logical_call_id=f"summary:{owner.task_id}:{execution_info.checkpoint_ns}",
                     transport=policy.model_transport(model_key)) as observed_model:
-                result = await policy.invoke(model=observed_model, **arguments,
+                result = await policy.invoke(model=observed_model, ready_call=middleware.pending_summary, **arguments,
                     send=lambda: observed_model.ainvoke(request_messages,
                         config={"metadata": {"lc_source": "summarization", **internal_call_metadata()}}))
         summary = result.text.strip()
@@ -90,23 +103,28 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
             logger.warning("framework_summary_empty", extra={"binding_id": owner.binding.binding_id,
                 "model_key": model_key, "branch_name": branch_name, "source_message_count": len(messages)})
             raise DeepAgentRuntimeError("Deep Agents summarization returned an empty summary.")
-        if completed_response is not None:
-            selected_consumed = True
+        middleware.pending_summary = None
         return summary
 
     defaults = compute_summarization_defaults(model)
-    return _BoundSummarizationMiddleware(model=model, backend=backend, trigger=defaults["trigger"],
-        keep=defaults["keep"], truncate_args_settings=defaults["truncate_args_settings"], summarizer=summarize)
+    middleware = _BoundSummarizationMiddleware(model=model, backend=backend, trigger=defaults["trigger"],
+        keep=defaults["keep"], truncate_args_settings=defaults["truncate_args_settings"], summarizer=summarize,
+        selected_summary=selected)
+    return middleware
 
 
 def configure_model_policy(kwargs, *, policy, owner, model, model_key, completed_response=None, ready_call=None):
     """Explicitly wire every exposed model branch; do not assume inheritance."""
     backend = kwargs.get("backend") or StateBackend()
-    summary_response = None
-    if completed_response is not None and completed_response.intent.purpose == "summary":
-        if ready_call is not None or completed_response.intent.branch_id != "root":
+    if ready_call is not None and completed_response is not None:
+        raise DeepAgentRuntimeError("A restored model requires an exclusive selection.")
+    selected = ready_call if ready_call is not None else completed_response
+    summary_response = summary_ready = None
+    if selected is not None and selected.intent.purpose == "summary":
+        if selected.intent.branch_id != "root":
             raise DeepAgentRuntimeError("A restored summary requires an exclusive root model selection.")
-        summary_response, completed_response = completed_response, None
+        summary_response, summary_ready = completed_response, ready_call
+        completed_response = ready_call = None
     subagent_response = None
     subagent_ready_call = None
     if completed_response is not None and completed_response.intent.purpose == "subagent":
@@ -121,7 +139,8 @@ def configure_model_policy(kwargs, *, policy, owner, model, model_key, completed
     def middleware(existing, branch_name=None, branch_model=model):
         return [*existing, governed_summarization(policy=policy, owner=owner, model=branch_model,
             model_key=model_key, backend=backend, branch_name=branch_name,
-            completed_response=summary_response if branch_name is None else None),
+            completed_response=summary_response if branch_name is None else None,
+            ready_call=summary_ready if branch_name is None else None),
             FrameworkModelCallMiddleware(policy=policy, owner=owner, model_key=model_key, branch_name=branch_name,
                 completed_response=(subagent_response if branch_name is not None else completed_response),
                 ready_call=(subagent_ready_call if branch_name is not None else ready_call))]

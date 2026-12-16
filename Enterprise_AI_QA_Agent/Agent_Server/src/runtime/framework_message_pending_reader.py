@@ -825,6 +825,9 @@ def pending_recovery_sha256_matches(read, link, *, stage_schema_version):
         call = read.ready_model_call or read.completed_model_call
         if stage_schema_version < 49 + version or call is None or read.source != link.pending_source:
             return False
+        summary_attempt = call.intent.attempt_id if call.intent.purpose == "summary" else None
+        if link.pending_summary_attempt_id != summary_attempt:
+            return False
         transfers = call.reservation_transfers
         settled = read.completed_model_call is not None
         if settled and (not transfers or call.owner_task_id != link.task_id):

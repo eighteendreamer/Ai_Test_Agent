@@ -50,16 +50,16 @@ def _pending_model_purpose_is_bound(call, pending_read, *, checkpoint_calls=()):
     if call.intent.purpose == "agent":
         return True
     selected = pending_read.completed_model_call if pending_read is not None else None
-    # Only the selected response is imported. Earlier summaries already
-    # consumed by the graph must match the checkpoint's complete records.
-    return (
-        call.intent.purpose == "summary"
-        and call.phase == "completed"
-        and call.intent.branch_id == "root"
-        and bool(call.intent.summary_source_message_ids)
-        and call.intent.summary_source_sha256 is not None
-        and (call.settled_response_id is not None if call == selected else call in checkpoint_calls)
-    )
+    if (call.intent.purpose != "summary" or call.intent.branch_id != "root"
+        or not call.intent.summary_source_message_ids or call.intent.summary_source_sha256 is None):
+        return False
+    # The reader proves the unique unsent reservation against the native task
+    # and ledger. A checkpoint member alone never gives permission to send.
+    if call.phase == "ready":
+        return (pending_read is not None and selected is None and call == pending_read.ready_model_call
+            and call.settled_response_id is None)
+    return (call.phase == "completed"
+        and (call.settled_response_id is not None if call == selected else call in checkpoint_calls))
 
 
 def _exists(cur, table):
@@ -205,6 +205,11 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
                 or not _pending_model_purpose_is_bound(call, pending_read, checkpoint_calls=checkpoint.calls)
                 for call in snapshot.calls):
                 _reject("Ordinary native continuation has unresolved model attempts")
+            # Strict lineage readers defer this new selection before claim.
+            # Retain the original graph's submission-source format.
+            ready = pending_read.ready_model_call
+            if ready is not None and ready.intent.purpose == "summary":
+                proof["pending_summary_attempt_id"] = ready.intent.attempt_id
         digest_version = pending_recovery_digest_version(pending_read)
         proof.update(resume_phase="native_continuing", source_sha256=stage.source_sha256,
             execution_sha256=stage.execution_sha256, model_calls_sha256=model_hash,

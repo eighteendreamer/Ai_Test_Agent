@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from src.schemas.framework_graph_input import FrameworkPauseResumeIntent
 from src.schemas.runtime_binding import RuntimeCheckpointSource
@@ -38,7 +38,16 @@ class FrameworkMessageRecoveryLink(BaseModel):
     native_pending_proof: dict[str, Any] | None = None
     native_event_references: list[dict[str, Any]] | None = None
     pending_source: RuntimeCheckpointSource | None = None
+    pending_summary_attempt_id: str | None = Field(default=None, min_length=1)
     pause_request_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def require_summary_reservation_proof(self):
+        if self.pending_summary_attempt_id is not None and (
+            self.resume_phase != "native_continuing" or self.pending_sha256_version not in {5, 6}
+        ):
+            raise ValueError("A selected summary reservation requires a native ready proof")
+        return self
 
     @model_serializer(mode="wrap")
     def preserve_legacy_pending_digest(self, handler):
@@ -49,6 +58,8 @@ class FrameworkMessageRecoveryLink(BaseModel):
             value.pop("native_event_references", None)
         if self.pending_source is None:
             value.pop("pending_source", None)
+        if self.pending_summary_attempt_id is None:
+            value.pop("pending_summary_attempt_id", None)
         if self.pause_request_sha256 is None:
             value.pop("pause_request_sha256", None)
         return value

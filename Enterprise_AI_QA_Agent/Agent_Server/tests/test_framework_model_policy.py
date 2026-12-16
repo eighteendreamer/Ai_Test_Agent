@@ -307,6 +307,57 @@ async def test_summary_callback_consumes_only_one_original_model_message(monkeyp
 
 
 @pytest.mark.asyncio
+async def test_summary_reservation_is_consumed_once_and_only_on_the_root(monkeypatch):
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from src.application.deep_agents import model_call_middleware as middleware
+    from src.application.models.framework_model_call_policy import graph_model_logical_call_id
+
+    execution = SimpleNamespace(checkpoint_ns="model:original", task_id="original")
+    monkeypatch.setattr(middleware, "get_runtime", lambda: SimpleNamespace(execution_info=execution))
+    owner = SimpleNamespace(binding=SimpleNamespace(binding_id="binding"), task_id="owner")
+    selected = SimpleNamespace(intent=SimpleNamespace(purpose="summary", branch_id="root",
+        logical_call_id=graph_model_logical_call_id(owner.binding, branch_id="root",
+            checkpoint_namespace=execution.checkpoint_ns, task_id=execution.task_id, purpose="summary")))
+    policy = SimpleNamespace(model_transport=lambda key: "openai_chat_completions",
+        invoke=AsyncMock(return_value=AIMessage(content="restored")))
+    configured = middleware.configure_model_policy({"subagents": [{"name": "reviewer"}]},
+        policy=policy, owner=owner, model=FakeListChatModel(responses=["unexpected"]),
+        model_key="model", ready_call=selected)
+    summary, graph = configured["middleware"]
+    child_summary, child_graph = configured["subagents"][0]["middleware"]
+    assert graph._ready_call is child_graph._ready_call is child_summary.pending_summary is None
+    source = [HumanMessage(content="original", id="source")]
+    assert await summary._acreate_summary(source) == "restored"
+    assert policy.invoke.await_args.kwargs["ready_call"] is selected
+    with pytest.raises(DeepAgentRuntimeError, match="cannot send twice"):
+        await summary._acreate_summary(source)
+    policy.invoke.assert_awaited_once()
+    execution.checkpoint_ns, execution.task_id = "model:next", "next"
+    assert await summary._acreate_summary(source) == "restored"
+    assert policy.invoke.await_count == 2 and policy.invoke.await_args.kwargs["ready_call"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("selection", ["ready_call", "completed_response"])
+async def test_selected_summary_cannot_be_skipped_when_sdk_does_not_trigger(selection):
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from src.application.deep_agents.model_call_middleware import configure_model_policy
+
+    selected = SimpleNamespace(intent=SimpleNamespace(purpose="summary", branch_id="root"))
+    owner = SimpleNamespace(binding=SimpleNamespace(binding_id="binding"))
+    configured = configure_model_policy({}, policy=None, owner=owner,
+        model=FakeListChatModel(responses=["unexpected"]), model_key="model", **{selection: selected})
+    summary, graph = configured["middleware"]
+    assert graph._ready_call is graph._completed_response is None
+    request = SimpleNamespace(state={}, messages=[HumanMessage(content="short", id="m")],
+        system_message=None, tools=[], override=lambda **kwargs: request)
+    handler = AsyncMock()
+    with pytest.raises(DeepAgentRuntimeError, match="selected summary"):
+        await summary.awrap_model_call(request, handler)
+    handler.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_automatic_summary_and_main_request_share_root_ledger(harness, monkeypatch):
     force_summary(monkeypatch)
     with _provider("openai_chat_completions") as (url, requests):

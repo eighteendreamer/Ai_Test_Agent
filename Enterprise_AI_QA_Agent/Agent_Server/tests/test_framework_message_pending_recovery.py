@@ -1121,7 +1121,7 @@ def ordinary_followup_tool_provider(monkeypatch):
 @pytest.mark.parametrize("root_budget_provider,mode", [*((transport, "continue") for transport in TRANSPORTS),
     *((transport, "unsaved") for transport in TRANSPORTS),
     *(("openai_chat_completions", mode) for mode in (
-        "unsaved-old-reader", "unsaved-attached", "unattached-upload", "before-reserve", "before-reserve-repeated",
+        "summary-ready", "summary-unsaved", "unsaved-old-reader", "unsaved-attached", "unattached-upload", "before-reserve", "before-reserve-repeated",
         "before-reserve-settled", "transferred-settled", "transferred-settled-twice",
         "reclaim", "transferred", "claim-proof", "invoking", "old-reader")),
 ], indirect=["root_budget_provider"])
@@ -1145,7 +1145,9 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
     h = ordinary_pending_message
     caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
     transport, (url, requests) = root_budget_provider
-    unstored = mode.startswith("unsaved") or mode == "unattached-upload"
+    summary = mode.startswith("summary-")
+    summary_mode = "settled-summary-continue" if summary else None
+    unstored = mode == "summary-unsaved" or mode.startswith("unsaved") or mode == "unattached-upload"
     unreserved = mode.startswith("before-reserve")
     settled_after_recovery = mode in {"before-reserve-settled", "transferred-settled", "transferred-settled-twice"}
     reserve_after_recovery = mode in {"before-reserve-repeated", "before-reserve-settled"}
@@ -1162,7 +1164,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
             args=(h.settings, h.prefix, h.binding,
                 "before_model_reserve" if unreserved else "after_request_upload_intent" if mode == "unattached-upload"
-                else "before_request_persist" if unstored else "before_model_send", None,
+                else "before_request_persist" if unstored else "before_model_send", summary_mode,
                 "inspect_value", True, transport, url, "unsent-model-producer"))
         worker.start()
         await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
@@ -1173,6 +1175,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             assert before.reserved_calls == 1 and before.calls[0].phase == "completed"
         else:
             ready, = [call for call in before.calls if call.phase == "ready"]
+            assert ready.intent.purpose == ("summary" if summary else "agent")
             assert (ready.request is None) == unstored and ready.started_at is None
             if unstored:
                 uploads = await h.calls.evidence_uploads(h.binding, attempt_id=ready.intent.attempt_id)
@@ -1218,6 +1221,17 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         prefix_messages = messages_to_dict(pending.native_read.snapshot.values["messages"])
         stage = h.pending_stages.get(h.owner.id, h.session_id)
         assert stage.schema_version == (56 if unreserved else 55 if unstored else 54)
+        link = stage.recoveries[-1]
+        if summary:
+            from src.runtime.framework_message_pending_reader import pending_recovery_sha256_matches
+
+            assert link.pending_summary_attempt_id == ready.intent.attempt_id
+            assert pending_recovery_sha256_matches(pending, link, stage_schema_version=stage.schema_version)
+            for changed_id in (None, "different-attempt"):
+                altered = link.model_copy(update={"pending_summary_attempt_id": changed_id})
+                assert not pending_recovery_sha256_matches(pending, altered, stage_schema_version=stage.schema_version)
+        else:
+            assert "pending_summary_attempt_id" not in link.model_dump(mode="json")
         assert stage.recoveries[-1].pending_sha256_version == (7 if unreserved else 6 if unstored else 5)
         if mode == "claim-proof":
             raw = stage.model_dump(mode="json")
@@ -1346,7 +1360,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
                 assert advanced.schema_version == (58 if settled_after_recovery else 57)
                 assert advanced.recoveries[-1].pending_sha256_version == (4 if settled_after_recovery else 5)
             assert await h.outbox.relay_once(queue) == 1
-        if mode in {"old-reader", "unsaved-old-reader", "before-reserve"} or reserve_after_recovery or settled_after_recovery:
+        if mode in {"summary-ready", "old-reader", "unsaved-old-reader", "before-reserve"} or reserve_after_recovery or settled_after_recovery:
             from pathlib import Path
             from src.runtime.framework_release_archive import archive_release, restore_release
             from tests.test_framework_model_reader_admission import database_state
@@ -1354,13 +1368,13 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
 
             release_store = tmp_path / "previous-release"
             reference = await asyncio.to_thread(archive_release, Path(__file__).resolve().parents[2], release_store,
-                revision="0c4ac68bb" if mode in {"transferred-settled", "transferred-settled-twice"} else
+                revision="eaf4bddbd" if summary else "0c4ac68bb" if mode in {"transferred-settled", "transferred-settled-twice"} else
                 "b1cc6d504" if settled_after_recovery else "b3bbf4eab" if reserve_after_recovery else
                 "28bea4076" if unreserved else "58db9db45" if unstored else "4497a4f99")
             source = tmp_path / "previous-source"
             manifest = restore_release(release_store, reference, source)
             assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == (
-                58 if mode in {"transferred-settled", "transferred-settled-twice"}
+                66 if summary else 58 if mode in {"transferred-settled", "transferred-settled-twice"}
                 else 57 if settled_after_recovery else 56 if reserve_after_recovery else
                 55 if unreserved else 54 if unstored else 53)
             assert manifest.environment["worker_capabilities"]["dependency_lock_sha256"] == h.binding.dependency_lock_sha256
@@ -1374,12 +1388,13 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             assert old["seen"] == 2
             assert old["message_id"] == entries[-1][0]
             assert json.loads(entries[-1][1]["payload"])["task_id"] == resumed.id
-            assert old["reasons"] == ["framework_message_stage_unavailable"] * old["seen"]
+            reason = "framework_message_stage_format_unavailable" if summary else "framework_message_stage_unavailable"
+            assert old["reasons"] == [reason] * old["seen"]
             assert database_state(h) == state_before_old and await h.redis.xrange(queue.stream) == entries
             assert len(requests) == (2 if settled_after_recovery else 1)
         worker.close()
         worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-            args=(h.settings, h.prefix, h.binding, "none", "settled-model-continue",
+            args=(h.settings, h.prefix, h.binding, "none", summary_mode or "settled-model-continue",
                 "inspect_value", True, transport, url, "unsent-model-successor"))
         worker.start()
         await asyncio.to_thread(worker.join, 90)
@@ -1390,11 +1405,15 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
             f"processed={await h.redis.get(f'{h.prefix}:worker-processed:unsent-model-successor')}, "
             f"pending={await queue.pending()}, entries={len(await h.redis.xrange(queue.stream))}")
         after = await h.calls.snapshot(h.binding)
-        assert len(requests) == 2 and after.reserved_calls == before.reserved_calls + int(unreserved) == 2
-        assert after.policy == before.policy and len(after.calls) == len(before.calls) + int(unreserved) == 2
+        expected = 2 + int(summary)
+        assert len(requests) == after.reserved_calls == before.reserved_calls + int(unreserved) + int(summary) == expected
+        assert after.policy == before.policy and len(after.calls) == len(before.calls) + int(unreserved) + int(summary) == expected
+        if summary:
+            assert [bool(request["body"].get("tools")) for request in requests] == [True, False, True]
         original_completed, = [call for call in before.calls if call.phase == "completed"]
         assert original_completed in after.calls
-        saved, = [call for call in after.calls if call != original_completed]
+        saved, = [call for call in after.calls if call != original_completed
+            and (not summary or call.intent.attempt_id == ready.intent.attempt_id)]
         if unreserved:
             assert saved.request is not None and saved.request.sha256 == saved.intent.request_sha256
             if reserve_after_recovery:
@@ -1424,15 +1443,19 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         assert snapshot.stage == "completed" and snapshot.graph_state["framework_messages"][:len(prefix_messages)] == prefix_messages
         from src.application.models.framework_model_evidence import FrameworkModelEvidence
 
-        response = next(item for item in saved.response_observations if item.observation_id == saved.settled_response_id)
-        payload = await FrameworkModelEvidence(objects=storage).read_response(h.binding, saved.intent, response.response)
+        final_call = after.calls[-1]
+        assert final_call.intent.purpose == "agent" and final_call.phase == "completed"
+        assert (final_call != saved) == summary
+        response = next(item for item in final_call.response_observations
+            if item.observation_id == final_call.settled_response_id)
+        payload = await FrameworkModelEvidence(objects=storage).read_response(h.binding, final_call.intent, response.response)
         assert snapshot.graph_state["framework_messages"] == prefix_messages + payload["data"]["messages"]
         assert h.effects == h.pending_original_effects
         assert await h.redis.get(f"{h.prefix}:framework-effects") is None and not await queue.pending()
         events = await h.store.list_events(h.session_id)
         await run_delivery(h, resumed.id)
         assert await h.tasks.get(resumed.id) == completed and await h.calls.snapshot(h.binding) == after
-        assert len(requests) == 2 and await h.store.list_events(h.session_id) == events
+        assert len(requests) == expected and await h.store.list_events(h.session_id) == events
     finally:
         if worker is not None:
             if worker.is_alive():

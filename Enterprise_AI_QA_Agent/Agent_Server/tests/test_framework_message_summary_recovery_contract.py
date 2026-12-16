@@ -115,6 +115,41 @@ def call(*, purpose, phase="completed", branch="root", source_ids=("message-1",)
     )
 
 
+def test_summary_attempt_marker_only_belongs_to_a_native_ready_proof():
+    from datetime import datetime, timezone
+    from pydantic import ValidationError
+    from src.schemas.framework_message_stage import FrameworkMessageRecoveryLink
+
+    link = FrameworkMessageRecoveryLink(task_id="next", predecessor_task_id="original",
+        predecessor_attempt_id="producer", predecessor_owner_epoch=1, budget_sha256="budget",
+        admitted_at=datetime.now(timezone.utc)).model_dump(mode="json")
+    assert "pending_summary_attempt_id" not in link
+    for version in (5, 6):
+        raw = {**link, "resume_phase": "native_continuing", "pending_sha256_version": version,
+            "pending_summary_attempt_id": "summary-attempt"}
+        parsed = FrameworkMessageRecoveryLink.model_validate(raw)
+        assert parsed.model_dump(mode="json") == raw
+        for changes in ({"resume_phase": "submitted"}, {"pending_sha256_version": 4},
+                        {"pending_summary_attempt_id": ""}):
+            with pytest.raises(ValidationError):
+                FrameworkMessageRecoveryLink.model_validate({**raw, **changes})
+
+
+def test_only_the_selected_unsent_root_summary_can_transfer():
+    ready = call(purpose="summary", phase="ready", settled_id=None)
+    pending = SimpleNamespace(completed_model_call=None, ready_model_call=ready)
+    assert _pending_model_purpose_is_bound(ready, pending)
+    assert not _pending_model_purpose_is_bound(ready, None, checkpoint_calls=(ready,))
+    for change in ({"source_ids": None}, {"source_hash": None}, {"branch": "child"},
+                   {"phase": "invoking"}, {"phase": "unknown"}, {"settled_id": "unexpected"}):
+        other = call(**{"purpose": "summary", "phase": "ready", "settled_id": None, **change})
+        assert not _pending_model_purpose_is_bound(other, pending)
+        assert not _pending_model_purpose_is_bound(other,
+            SimpleNamespace(completed_model_call=None, ready_model_call=other))
+    pending.completed_model_call = call(purpose="summary")
+    assert not _pending_model_purpose_is_bound(ready, pending)
+
+
 def test_exact_completed_summary_producer_can_join_native_continuation():
     selected = call(purpose="summary")
     assert _pending_model_purpose_is_bound(
