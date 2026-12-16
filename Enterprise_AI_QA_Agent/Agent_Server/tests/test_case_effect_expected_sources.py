@@ -12,13 +12,14 @@ from src.schemas.case_effect_sources import SOURCE_PROTOCOL, SourceEffectCheck
 from src.schemas.case_planning import PlanningDecisionV3, PlanningEvidence
 from src.schemas.case_planning_stages import RELATION_PROMPT_VERSION
 
-ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).parent / "fixtures" / "expected_sources"
 
 
 def saved_basis():
-    saved = json.loads((ROOT/'docs/upgrade_2026-10-03/p4-formal-effects-default-first/PG-planning.json').read_bytes())
-    doc = next(entry for entry in saved['checkpoint']['plan']['evidence'] if entry['kind'] == 'document')
-    logical = deepcopy(saved['checkpoint']['stages']['logical_decision'])
+    saved = json.loads((FIXTURES/'document-basis.json').read_bytes())
+    doc = saved['document']
+    assert doc['kind'] == 'document'
+    logical = deepcopy(saved['logical_decision'])
     for entry in logical['items']:
         entry['effect_schema'] = 3
     item = PlanningDecisionV3.model_validate(logical).items[1]
@@ -31,7 +32,7 @@ def saved_basis():
         'object_path_tokens':['task_result','response_body','order.id'],
         'checks':[{'output_path_tokens':['task_result','response_status'],'expected_source':{**reference,'literal':'200','encoding':'json'},'operator':'equals'}],
         'select_when':[{'input_path_tokens':['task','method'],'expected_source':reference}]}))
-    content = json.loads((ROOT/'docs/upgrade_2026-10-03/p4-formal-effects-default-first/full-case.json').read_bytes())
+    content = json.loads((FIXTURES/'full-case.json').read_bytes())
     return saved, item, PlanningEvidence.model_validate(doc), content
 
 
@@ -45,8 +46,8 @@ def test_actual_default_case_uses_document_expected_without_added_fields_and_pre
     assert doc.payload['content'][proof['char_start']:proof['char_end']] == 'DELETE'
     assert proof['line'] == 4 and proof['version'] == doc.version
     assert content == original and '证据契约' not in content
-    frozen_prompts = saved['seed']['stage_prompts']
-    assert 'case-planning-staged-evidence-v5' in saved['seed']['plan']['prompt_version']
+    frozen_prompts = saved['stage_prompts']
+    assert 'case-planning-staged-evidence-v5' in saved['prompt_version']
     assert '已读取的项目正式用例' not in frozen_prompts['logic']
     current_prompts = build_stage_prompts('case-planning-staged-evidence-v2')
     assert current_prompts.model_dump(mode='json') != frozen_prompts

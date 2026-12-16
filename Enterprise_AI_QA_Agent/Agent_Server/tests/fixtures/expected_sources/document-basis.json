@@ -1,0 +1,91 @@
+{
+  "document": {
+    "id": "document:2e853de3-efa4-56ba-be4b-6a8c5464158e:03625e36d94a59e7",
+    "kind": "document",
+    "payload": {
+      "title": "requirements",
+      "content": "# 实际查询及准备清理\nPOST http://127.0.0.1:51735/orders 不需要鉴权和请求体，每次创建一个订单，返回201，JSON键order.id是完整键（含点号）。\n本次需要准备两条订单，第二条作为未查询的独立记录，两个ID均要保存。第一条count=1，第二条count=0；flag=false、nullable=null。\nGET http://127.0.0.1:51735/orders/{id} 返回200及该订单完整JSON。DELETE同一路径返回200及刚删除的订单JSON。\n查询第一条并验证其返回；最后逐条清理本次两个订单。没有已存在ID，需依据本文件准备，不能猜ID。原生工具api-test-runner的execute_task可调用这些接口。",
+      "end_line": 5,
+      "has_more": false,
+      "source_uri": "rustfs://upload-safe/api-docs/2e853de3-efa4-56ba-be4b-6a8c5464158e/a95971c8-e858-475c-9911-a2297c7ac968/original/safe/requirements.md",
+      "start_line": 1,
+      "content_sha256": "881b357822b678a1a99be65b729d3e9be9ed1a1c839a1a8bed6756086ee9e679",
+      "catalog_revision": 0,
+      "content_asset_id": "53a04ddc-bbf9-44c7-9202-eae2f877ca61"
+    },
+    "version": "a95971c8-e858-475c-9911-a2297c7ac968",
+    "source_id": "2e853de3-efa4-56ba-be4b-6a8c5464158e",
+    "content_hash": "03625e36d94a59e78a398b02ed123bce1189f09b8d85ac610559e201bc3f5c9a"
+  },
+  "logical_decision": {
+    "items": [
+      {
+        "key": "prepare-orders",
+        "kind": "prepare",
+        "reason": "正式用例 requires 包含 actual_order_id，且 requirements.md 明确当前没有已存在ID、需创建两条订单并保存完整 order.id；据此使用 api-test-runner 执行 POST /orders 作为必要前置，不虚构接口。",
+        "case_id": null,
+        "depends_on": [],
+        "evidence_ids": [
+          "case:f4097636-b132-4493-ad28-d56bc776ce42",
+          "document:2e853de3-efa4-56ba-be4b-6a8c5464158e:03625e36d94a59e7"
+        ],
+        "instructions": {
+          "tool": "api-test-runner",
+          "notes": "POST /orders 不需要鉴权和请求体；两次返回 JSON 中的 order.id 为完整键（含点号），必须保存为两个实际ID供后续用例使用。",
+          "base_url": "http://127.0.0.1:51735",
+          "requests": [
+            {
+              "url": "http://127.0.0.1:51735/orders",
+              "method": "POST",
+              "capture": {
+                "first_order_id": "$.order.id"
+              },
+              "expect_status": 201
+            },
+            {
+              "url": "http://127.0.0.1:51735/orders",
+              "method": "POST",
+              "capture": {
+                "second_order_id": "$.order.id"
+              },
+              "expect_status": 201
+            }
+          ],
+          "operation": "execute_task"
+        },
+        "effect_schema": 2,
+        "input_bindings": {},
+        "case_version_id": null
+      },
+      {
+        "key": "default-query",
+        "kind": "target",
+        "reason": "项目目标是查询第一条实际订单、保留未查询订单并在结束时清理全部本次记录；固定版本正式用例 default-query 覆盖保存两条记录、GET /orders/{id}、核对 code/count/flag/nullable、逐条删除；执行时使用 prepare 提供的实际ID。",
+        "case_id": "5e4c085c-ae7d-4e44-b393-c4dadca1ae96",
+        "depends_on": [
+          "prepare-orders"
+        ],
+        "evidence_ids": [
+          "case:f4097636-b132-4493-ad28-d56bc776ce42",
+          "document:2e853de3-efa4-56ba-be4b-6a8c5464158e:03625e36d94a59e7"
+        ],
+        "effect_schema": 2,
+        "input_bindings": {},
+        "case_version_id": "f4097636-b132-4493-ad28-d56bc776ce42",
+        "cleanup_sources": [
+          "prepare-orders"
+        ]
+      }
+    ],
+    "action": "finish",
+    "queries": [],
+    "summary": "目标与固定版本正式用例 default-query 一致；该用例 requires 实际订单ID且项目 current 无既有ID，依据 requirements.md 需先创建两条订单并保存完整 order.id。故规划 prepare 项通过 api-test-runner 创建两条订单，target 正式项依赖该 prepare 完成查询与验证，并负责清理 prepare 产生的两条订单。无未解析缺口。",
+    "unresolved": []
+  },
+  "stage_prompts": {
+    "logic": "你为当前正式项目只读制定测试计划，不执行业务、不报告通过。只返回符合Schema的JSON。完整content/execution_notes是执行依据，不读取生成模板、不按historical_mode_key过滤。引用已读evidence_ids；目录不是原文，has_more可继续；document按source_id/start_line/max_lines读。constraints.required_case_versions是固定回归目标，不换版本；business_environment是固定环境。两阶段共享remaining_rounds和原总时限，validation_feedback说明具体错误。逻辑阶段：理解用户目标→当前项目选用例→初排→判断必要信息或状态由谁提供→补全→最终依赖排序。正式项引用完整固定case_id/case_version_id；必要前置可不直接匹配用户目标，优先查询正式用例。没有正式前置而项目原文有可靠依据才补prepare.instructions；不虚构接口/元素；负向条件不补正向。完整正式用例可自行创建、查询和清理，也可清理prepare产生的数据，不强制拆成多个用例或准备项。谁实际执行清理就由谁声明cleanup_sources，正式项也可声明；prepare创建、target清理时来源写在target，不能写在只创建的prepare。同项内部创建后清理可cleanup_sources引用自身，表示操作效果来源，不添加depends_on自身。外部来源应先提供条件；共享清理需在必要消费者之后，依赖不能循环；不凭标题/HTTP方法猜关系。input_bindings为空，effect_declarations不填：下一阶段绑定技术证据。只查询业务用例、文档、录制。finish的items仅有必要目标/前置/准备；缺依据写unresolved，没有目标说明原因。\nJSON Schema: {\"$defs\":{\"BusinessPlanningQuery\":{\"additionalProperties\":false,\"properties\":{\"kind\":{\"enum\":[\"cases\",\"documents\",\"document\",\"recordings\",\"recording\"],\"title\":\"Kind\",\"type\":\"string\"},\"max_lines\":{\"default\":200,\"maximum\":500,\"minimum\":1,\"title\":\"Max Lines\",\"type\":\"integer\"},\"offset\":{\"default\":0,\"maximum\":100000,\"minimum\":0,\"title\":\"Offset\",\"type\":\"integer\"},\"operation\":{\"default\":null,\"title\":\"Operation\",\"type\":\"null\"},\"query\":{\"default\":\"\",\"maxLength\":1000,\"title\":\"Query\",\"type\":\"string\"},\"source_id\":{\"anyOf\":[{\"maxLength\":160,\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Source Id\"},\"start_line\":{\"default\":1,\"minimum\":1,\"title\":\"Start Line\",\"type\":\"integer\"}},\"required\":[\"kind\"],\"title\":\"BusinessPlanningQuery\",\"type\":\"object\"},\"LogicalFormalCaseItemV2\":{\"additionalProperties\":false,\"properties\":{\"case_id\":{\"maxLength\":160,\"minLength\":1,\"title\":\"Case Id\",\"type\":\"string\"},\"case_version_id\":{\"maxLength\":160,\"minLength\":1,\"title\":\"Case Version Id\",\"type\":\"string\"},\"cleanup_sources\":{\"anyOf\":[{\"items\":{\"maxLength\":80,\"minLength\":1,\"type\":\"string\"},\"maxItems\":200,\"minItems\":1,\"type\":\"array\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Cleanup Sources\"},\"depends_on\":{\"items\":{\"type\":\"string\"},\"maxItems\":200,\"title\":\"Depends On\",\"type\":\"array\"},\"effect_declarations\":{\"default\":null,\"title\":\"Effect Declarations\",\"type\":\"null\"},\"effect_evidence\":{\"default\":null,\"title\":\"Effect Evidence\",\"type\":\"null\"},\"effect_schema\":{\"const\":2,\"default\":2,\"title\":\"Effect Schema\",\"type\":\"integer\"},\"evidence_ids\":{\"items\":{\"type\":\"string\"},\"maxItems\":50,\"minItems\":1,\"title\":\"Evidence Ids\",\"type\":\"array\"},\"input_bindings\":{\"additionalProperties\":true,\"maxProperties\":0,\"title\":\"Input Bindings\",\"type\":\"object\"},\"key\":{\"maxLength\":80,\"minLength\":1,\"pattern\":\"^[a-zA-Z0-9_-]+$\",\"title\":\"Key\",\"type\":\"string\"},\"kind\":{\"enum\":[\"target\",\"dependency\"],\"title\":\"Kind\",\"type\":\"string\"},\"reason\":{\"maxLength\":4000,\"minLength\":1,\"title\":\"Reason\",\"type\":\"string\"}},\"required\":[\"key\",\"reason\",\"evidence_ids\",\"kind\",\"case_id\",\"case_version_id\"],\"title\":\"LogicalFormalCaseItemV2\",\"type\":\"object\"},\"LogicalPreparationItemV2\":{\"additionalProperties\":false,\"properties\":{\"case_id\":{\"default\":null,\"title\":\"Case Id\",\"type\":\"null\"},\"case_version_id\":{\"default\":null,\"title\":\"Case Version Id\",\"type\":\"null\"},\"cleanup_sources\":{\"anyOf\":[{\"items\":{\"maxLength\":80,\"minLength\":1,\"type\":\"string\"},\"maxItems\":200,\"minItems\":1,\"type\":\"array\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Cleanup Sources\"},\"depends_on\":{\"items\":{\"type\":\"string\"},\"maxItems\":200,\"title\":\"Depends On\",\"type\":\"array\"},\"effect_declarations\":{\"default\":null,\"title\":\"Effect Declarations\",\"type\":\"null\"},\"effect_evidence\":{\"default\":null,\"title\":\"Effect Evidence\",\"type\":\"null\"},\"effect_schema\":{\"const\":2,\"default\":2,\"title\":\"Effect Schema\",\"type\":\"integer\"},\"evidence_ids\":{\"items\":{\"type\":\"string\"},\"maxItems\":50,\"minItems\":1,\"title\":\"Evidence Ids\",\"type\":\"array\"},\"input_bindings\":{\"additionalProperties\":true,\"maxProperties\":0,\"title\":\"Input Bindings\",\"type\":\"object\"},\"instructions\":{\"additionalProperties\":true,\"minProperties\":1,\"title\":\"Instructions\",\"type\":\"object\"},\"key\":{\"maxLength\":80,\"minLength\":1,\"pattern\":\"^[a-zA-Z0-9_-]+$\",\"title\":\"Key\",\"type\":\"string\"},\"kind\":{\"const\":\"prepare\",\"title\":\"Kind\",\"type\":\"string\"},\"reason\":{\"maxLength\":4000,\"minLength\":1,\"title\":\"Reason\",\"type\":\"string\"}},\"required\":[\"key\",\"reason\",\"evidence_ids\",\"kind\",\"instructions\"],\"title\":\"LogicalPreparationItemV2\",\"type\":\"object\"},\"PlanningGap\":{\"additionalProperties\":false,\"properties\":{\"condition\":{\"maxLength\":2000,\"minLength\":1,\"title\":\"Condition\",\"type\":\"string\"},\"item_key\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Item Key\"},\"reason\":{\"maxLength\":4000,\"minLength\":1,\"title\":\"Reason\",\"type\":\"string\"}},\"required\":[\"condition\",\"reason\"],\"title\":\"PlanningGap\",\"type\":\"object\"}},\"additionalProperties\":false,\"properties\":{\"action\":{\"enum\":[\"query\",\"finish\"],\"title\":\"Action\",\"type\":\"string\"},\"items\":{\"items\":{\"discriminator\":{\"mapping\":{\"dependency\":\"#/$defs/LogicalFormalCaseItemV2\",\"prepare\":\"#/$defs/LogicalPreparationItemV2\",\"target\":\"#/$defs/LogicalFormalCaseItemV2\"},\"propertyName\":\"kind\"},\"oneOf\":[{\"$ref\":\"#/$defs/LogicalFormalCaseItemV2\"},{\"$ref\":\"#/$defs/LogicalPreparationItemV2\"}]},\"maxItems\":200,\"title\":\"Items\",\"type\":\"array\"},\"queries\":{\"items\":{\"$ref\":\"#/$defs/BusinessPlanningQuery\"},\"maxItems\":8,\"title\":\"Queries\",\"type\":\"array\"},\"summary\":{\"maxLength\":4000,\"minLength\":1,\"title\":\"Summary\",\"type\":\"string\"},\"unresolved\":{\"items\":{\"$ref\":\"#/$defs/PlanningGap\"},\"maxItems\":200,\"title\":\"Unresolved\",\"type\":\"array\"}},\"required\":[\"action\",\"summary\"],\"title\":\"LogicalPlanningDecisionV2\",\"type\":\"object\"}",
+    "effects": "你为当前正式项目只读制定测试计划，不执行业务、不报告通过。只返回符合Schema的JSON。完整content/execution_notes是执行依据，不读取生成模板、不按historical_mode_key过滤。引用已读evidence_ids；目录不是原文，has_more可继续；document按source_id/start_line/max_lines读。constraints.required_case_versions是固定回归目标，不换版本；business_environment是固定环境。两阶段共享remaining_rounds和原总时限，validation_feedback说明具体错误。证据阶段：logical_plan/hash固定，不换项、用例、instructions、depends_on、cleanup_sources或业务理由。bindings只能为现有item_key追加evidence_ids、input_bindings、effect_declarations和缺口。input_bindings引用外部依赖实际输出或runtime_context的input_key；字面量output_path_tokens不拆含点号的键。tool_catalog只是导航；operations.detail_query可读取具体operation及其完整models/model_ref；没有结构依据先query，不猜路径。每份效果声明有唯一declaration_id、produced或cleanup角色、select_when操作输入匹配条件、object_path_tokens、collection及checks。select_when.expected_path_tokens和checks.expected_path_tokens均来自该项完整固定content或prepare.instructions，不能写猜测常量。produced.sources为空；cleanup.sources引用产生声明的item_key/declaration_id，来源项必须与固定cleanup_sources一致。同一正式项内创建/清理由不同声明匹配实际操作，sources可引用同项的produced声明，但不能引用cleanup声明。重复真实调用分别保存对象，不以最后输出代替所有对象；声明不证明实际成功，未知写unresolved。不能删逻辑缺口或清理关系。完成finish，否则query固定技术依据。\nJSON Schema: {\"$defs\":{\"EffectEvidenceCheck\":{\"additionalProperties\":false,\"properties\":{\"expected_path_tokens\":{\"items\":{\"maxLength\":256,\"type\":\"string\"},\"maxItems\":32,\"title\":\"Expected Path Tokens\",\"type\":\"array\"},\"operator\":{\"enum\":[\"equals\",\"not_equals\",\"contains\",\"not_contains\",\"lt\",\"lte\",\"gt\",\"gte\"],\"title\":\"Operator\",\"type\":\"string\"},\"output_path_tokens\":{\"items\":{\"maxLength\":256,\"type\":\"string\"},\"maxItems\":32,\"title\":\"Output Path Tokens\",\"type\":\"array\"}},\"required\":[\"output_path_tokens\",\"expected_path_tokens\",\"operator\"],\"title\":\"EffectEvidenceCheck\",\"type\":\"object\"},\"EffectOperationSelector\":{\"additionalProperties\":false,\"properties\":{\"expected_path_tokens\":{\"items\":{\"maxLength\":256,\"type\":\"string\"},\"maxItems\":32,\"title\":\"Expected Path Tokens\",\"type\":\"array\"},\"input_path_tokens\":{\"items\":{\"maxLength\":256,\"type\":\"string\"},\"maxItems\":32,\"title\":\"Input Path Tokens\",\"type\":\"array\"}},\"required\":[\"input_path_tokens\",\"expected_path_tokens\"],\"title\":\"EffectOperationSelector\",\"type\":\"object\"},\"EffectRelationDeclaration\":{\"additionalProperties\":false,\"properties\":{\"checks\":{\"items\":{\"$ref\":\"#/$defs/EffectEvidenceCheck\"},\"maxItems\":200,\"minItems\":1,\"title\":\"Checks\",\"type\":\"array\"},\"collection\":{\"default\":false,\"title\":\"Collection\",\"type\":\"boolean\"},\"declaration_id\":{\"maxLength\":80,\"minLength\":1,\"pattern\":\"^[a-zA-Z0-9_-]+$\",\"title\":\"Declaration Id\",\"type\":\"string\"},\"object_path_tokens\":{\"items\":{\"maxLength\":256,\"type\":\"string\"},\"maxItems\":32,\"title\":\"Object Path Tokens\",\"type\":\"array\"},\"role\":{\"enum\":[\"produced\",\"cleanup\"],\"title\":\"Role\",\"type\":\"string\"},\"select_when\":{\"items\":{\"$ref\":\"#/$defs/EffectOperationSelector\"},\"maxItems\":20,\"minItems\":1,\"title\":\"Select When\",\"type\":\"array\"},\"sources\":{\"items\":{\"$ref\":\"#/$defs/EffectSourceReference\"},\"maxItems\":200,\"title\":\"Sources\",\"type\":\"array\"}},\"required\":[\"role\",\"object_path_tokens\",\"checks\",\"select_when\",\"declaration_id\"],\"title\":\"EffectRelationDeclaration\",\"type\":\"object\"},\"EffectSourceReference\":{\"additionalProperties\":false,\"properties\":{\"declaration_id\":{\"maxLength\":80,\"minLength\":1,\"title\":\"Declaration Id\",\"type\":\"string\"},\"item_key\":{\"maxLength\":80,\"minLength\":1,\"title\":\"Item Key\",\"type\":\"string\"}},\"required\":[\"item_key\",\"declaration_id\"],\"title\":\"EffectSourceReference\",\"type\":\"object\"},\"EvidenceItemBindingV2\":{\"additionalProperties\":false,\"properties\":{\"effect_declarations\":{\"anyOf\":[{\"items\":{\"$ref\":\"#/$defs/EffectRelationDeclaration\"},\"maxItems\":200,\"minItems\":1,\"type\":\"array\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Effect Declarations\"},\"effect_evidence\":{\"default\":null,\"title\":\"Effect Evidence\",\"type\":\"null\"},\"evidence_ids\":{\"items\":{\"type\":\"string\"},\"maxItems\":50,\"minItems\":1,\"title\":\"Evidence Ids\",\"type\":\"array\"},\"input_bindings\":{\"additionalProperties\":{\"$ref\":\"#/$defs/PlanInputBinding\"},\"title\":\"Input Bindings\",\"type\":\"object\"},\"item_key\":{\"maxLength\":80,\"minLength\":1,\"title\":\"Item Key\",\"type\":\"string\"}},\"required\":[\"item_key\",\"evidence_ids\"],\"title\":\"EvidenceItemBindingV2\",\"type\":\"object\"},\"PlanInputBinding\":{\"additionalProperties\":false,\"properties\":{\"input_key\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Input Key\"},\"output_path\":{\"default\":\"\",\"maxLength\":1000,\"title\":\"Output Path\",\"type\":\"string\"},\"output_path_tokens\":{\"anyOf\":[{\"items\":{\"maxLength\":256,\"type\":\"string\"},\"maxItems\":32,\"type\":\"array\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Output Path Tokens\"},\"required\":{\"default\":true,\"title\":\"Required\",\"type\":\"boolean\"},\"source_item\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Source Item\"}},\"title\":\"PlanInputBinding\",\"type\":\"object\"},\"PlanningGap\":{\"additionalProperties\":false,\"properties\":{\"condition\":{\"maxLength\":2000,\"minLength\":1,\"title\":\"Condition\",\"type\":\"string\"},\"item_key\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Item Key\"},\"reason\":{\"maxLength\":4000,\"minLength\":1,\"title\":\"Reason\",\"type\":\"string\"}},\"required\":[\"condition\",\"reason\"],\"title\":\"PlanningGap\",\"type\":\"object\"},\"PlanningQuery\":{\"additionalProperties\":false,\"properties\":{\"kind\":{\"enum\":[\"cases\",\"documents\",\"document\",\"recordings\",\"recording\",\"tools\",\"tool\"],\"title\":\"Kind\",\"type\":\"string\"},\"max_lines\":{\"default\":200,\"maximum\":500,\"minimum\":1,\"title\":\"Max Lines\",\"type\":\"integer\"},\"offset\":{\"default\":0,\"maximum\":100000,\"minimum\":0,\"title\":\"Offset\",\"type\":\"integer\"},\"operation\":{\"anyOf\":[{\"maxLength\":160,\"minLength\":1,\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Operation\"},\"query\":{\"default\":\"\",\"maxLength\":1000,\"title\":\"Query\",\"type\":\"string\"},\"source_id\":{\"anyOf\":[{\"maxLength\":160,\"type\":\"string\"},{\"type\":\"null\"}],\"default\":null,\"title\":\"Source Id\"},\"start_line\":{\"default\":1,\"minimum\":1,\"title\":\"Start Line\",\"type\":\"integer\"}},\"required\":[\"kind\"],\"title\":\"PlanningQuery\",\"type\":\"object\"}},\"additionalProperties\":false,\"properties\":{\"action\":{\"enum\":[\"query\",\"finish\"],\"title\":\"Action\",\"type\":\"string\"},\"bindings\":{\"items\":{\"$ref\":\"#/$defs/EvidenceItemBindingV2\"},\"maxItems\":200,\"title\":\"Bindings\",\"type\":\"array\"},\"queries\":{\"items\":{\"$ref\":\"#/$defs/PlanningQuery\"},\"maxItems\":8,\"title\":\"Queries\",\"type\":\"array\"},\"summary\":{\"maxLength\":4000,\"minLength\":1,\"title\":\"Summary\",\"type\":\"string\"},\"unresolved\":{\"items\":{\"$ref\":\"#/$defs/PlanningGap\"},\"maxItems\":200,\"title\":\"Unresolved\",\"type\":\"array\"}},\"required\":[\"action\",\"summary\"],\"title\":\"EvidencePlanningDecisionV2\",\"type\":\"object\"}",
+    "protocol": "case-planning-staged-evidence-v2"
+  },
+  "prompt_version": "case-planning-staged-evidence-v5"
+}

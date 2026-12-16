@@ -2212,3 +2212,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1309 v4 E §6.2、§10.1、§12.1、H09/H11。test_agent_case_receipt_correction 对首次评估和接手使用同一持久请求与响应。两份原件均须属于原项目、运行、条目、原执行 attempt、纠正调用、阶段和摘要，大小与 SHA256 相符。请求必须无工具，原 trace 与固定图吻合。只有 invoking 的旧调用保留未知，已保存响应不取当前模型配置或重新发送。目标桶依当前对象服务解析，桶变更需核对原件，不自动改写引用。
 
 §1310 v4 A3 §10.1、H06/H11。test_execution_cli_database_cleanup 用真实 Redis 消费组和 PG 回执复现仅有逻辑 Agent 的清理。浏览器流须为空且仅有本轮指定消费组，pending 与 lag 均为零，才可在原 WATCH 事务内一起退出。未决流和来源不明的消费组须保留原键及交付，逻辑 Agent 仍要留下原 SQL 回执。
+
+§1311 v4 E §12.1–12.2、H11。test_case_effect_expected_sources、test_scene_expectation_contract 从 tests/fixtures/expected_sources 读取固定历史文档、用例、场景和候选回执，来源与脱敏变换见 provenance.json。场景使用实际 live-delivery 样本，保留人工预期 2、5、0、false、null 及无预期步骤。不得用实际响应代替人工预期。

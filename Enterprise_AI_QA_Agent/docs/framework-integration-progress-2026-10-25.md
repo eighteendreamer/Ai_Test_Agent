@@ -43677,3 +43677,13 @@ Agent_Server 使用 §1308 的 Agent Python 与隔离命令，额外 RUN_LIVE_CA
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3 §10.1、§11、H06/H11 | §1271、§1282、§1307、§1310 | test_execution_worker_cli、test_execution_cli_database_cleanup、质量门 | 真实 Redis 四败转绿，扩大 34 过 | 实际强杀后流清点、外部派生服务及 §1309 剩余门 | 本节同提交，见 git log |
+
+## 1311. v4 E §12.1–12.2、H11，固定文档和场景原文断言样本（2026-12-16）
+
+§1310 95f459c5f。沿 §1308 固定实际消费字段及来源清单。旧测试对已不在工作区的报告目录存在运行时依赖。live-first/frozen-execution.json 在 HEAD 及该路径历史中未找到；查证 cdd2ce1c5 的 test_scene_expectation_live 和 active_case 后，改用 live-delivery 同契约的实际场景，不能算原 live-first 复验。测试前后均未恢复或提交旧报告目录。原场景有本机用户目录，20 处 URL 统一替换为测试 URI；最初叶值核对未计入两处带 URL 的前置条件，另查 formal-draft 的版本 ID 与冻结版本不同，排除该草稿。按原 active_case 组装重算核准原 case hash，脱敏后联动重算 draft、scene、引用、投影和 case 摘要。逐一比较仅上述 30 个叶值变化，其余三份样本 JSON 与清单指定原值相同。新增原录制摘要断言。清单含源 blob 和文件 SHA256。
+
+Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_sources.py tests/test_scene_expectation_contract.py tests/test_planning_reference_feedback.py，f1311red 35 败 14 过／8.03s，FileNotFoundError。f1311green 49 过／6.07s，补齐版本摘要后 f1311final 加 tests/test_receipt_stream_response.py，66 过／33.28s。各组无 skip、deselect，含固定历史 JSON、官方 SDK 与本地 HTTP 流，不代表当前真实浏览器和供应商。两个文件 compileall、限定 diff check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12、H11 | §1308–1311 | 上述两测试、expected_sources 与质量门 | 缺件红测，最终 66 过 | 重叠文本唯一性、其他历史报告依赖、逐模式 E3、跨机和供应商 | 本节同提交，见 git log |

@@ -15,13 +15,14 @@ from src.schemas.case_planning import CasePlanningPolicy
 from src.schemas.model_config import ModelInvocationResult
 from src.application.test_runs.agent_case_assessment import AgentCaseAssessmentService
 
-ROOT = Path(__file__).resolve().parents[2]/"docs/upgrade_2026-10-03"
+FIXTURES = Path(__file__).parent / "fixtures" / "expected_sources"
 
 
 def recorded():
-    context = AgentCaseExecutionContext.model_validate(json.loads((ROOT/
-        "p5-scene-expectation-live-first/frozen-execution.json").read_bytes()))
+    context = AgentCaseExecutionContext.model_validate(json.loads((FIXTURES/"scene-execution.json").read_bytes()))
     scene = next(e for e in context.evidence if e.kind == "scene")
+    source = scene.payload["source"]
+    assert source["original_hash"] == _digest(source["original_draft"])
     ref = SceneExpectedReference(evidence_id=scene.id,content_hash=scene.content_hash,
         payload_path_tokens=["content","assertions","0","expected"])
     return context,scene,ref,context.steps[0].item
@@ -77,7 +78,7 @@ def test_new_check_requires_exactly_one_criterion(sources):
 
 
 def test_original_schema_remains_selected_and_does_not_accept_scene_wire():
-    original = json.loads((ROOT/"p5-scene-expectation-before/scene-expectation-proposed-receipt.json").read_bytes())
+    original = json.loads((FIXTURES/"scene-proposed.json").read_bytes())
     assert case_receipt_type() is AgentCaseExecutionReceipt
     with pytest.raises(ValueError): AgentCaseExecutionReceipt.model_validate(original)
     updated = deepcopy(original);updated["schema_version"] = 2
@@ -121,7 +122,7 @@ def test_natural_language_expectations_require_semantic_assessment():
 
 
 def test_actual_scene_wire_is_parsed_only_for_the_frozen_new_protocol():
-    value = json.loads((ROOT/"p5-scene-expectation-before/scene-expectation-proposed-receipt.json").read_bytes())
+    value = json.loads((FIXTURES/"scene-proposed.json").read_bytes())
     value["schema_version"] = 2
     response = ModelInvocationResult(text=json.dumps(value,ensure_ascii=False),
         response_summary={"mode":"ok","finish_reason":"stop"})
