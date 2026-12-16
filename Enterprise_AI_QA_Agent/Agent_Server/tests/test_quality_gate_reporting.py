@@ -55,6 +55,43 @@ def test_existing_opt_in_browser_tests_are_not_reported_as_passed(tmp_path):
     assert all(case["phases"][0]["reason"] for case in report["cases"])
 
 
+def test_targeted_profile_does_not_inherit_unlisted_live_opt_ins(tmp_path, monkeypatch):
+    # Observe collection-time flags without importing a provider or opening a connection.
+    flags = ("RUN_LIVE_AGENT_CASE_CONTEXT_MODEL", "RUN_LIVE_PLAN_RUN_CREATION",
+             "QA_RUN_LIVE_RUSTFS_TESTS", "QA_RUN_LIVE_FUTURE_FIXTURE")
+    for flag in flags:
+        monkeypatch.setenv(flag, "1")
+    monkeypatch.setenv("QA_GATE_UNRELATED", "preserved")
+    sample = tmp_path / "test_live_environment.py"
+    sample.write_text(
+        "import os\n"
+        f"enabled = [key for key in {flags!r} if os.getenv(key) == '1']\n"
+        "def test_profile():\n"
+        "    assert enabled == []\n"
+        "    assert os.environ['QA_GATE_UNRELATED'] == 'preserved'\n",
+        encoding="utf-8",
+    )
+    process, _, report = run_gate(tmp_path / "reports", str(sample))
+    assert process.returncode == 0, process.stdout + process.stderr
+    assert report["counts"]["passed"] == report["selected"] == 1
+    assert set(report["environment_flags"].values()) == {"0"}
+    assert "QA_RUN_LIVE_FUTURE_FIXTURE" not in report["environment_flags"]
+    assert all(os.environ[flag] == "1" for flag in flags)
+
+
+def test_each_profile_enables_exactly_its_declared_live_flags(monkeypatch):
+    from scripts.run_test_quality_gate import LIVE_FLAGS, PROFILES, configure_live_environment
+
+    # Exercise profile selection only. Never run the paid profiles here.
+    for profile, spec in PROFILES.items():
+        inherited = {flag: "1" for flag in LIVE_FLAGS}
+        inherited.update(RUN_LIVE_AGENT_CASE_CONTEXT_MODEL="1", QA_RUN_LIVE_RUSTFS_TESTS="1")
+        monkeypatch.setattr(os, "environ", inherited)
+        recorded = configure_live_environment(profile)
+        assert inherited == recorded
+        assert {key for key, value in recorded.items() if value == "1"} == set(spec["flags"])
+
+
 def test_reporter_does_not_count_successful_call_with_failed_teardown(tmp_path):
     # A reporter protocol fixture; this is not evidence of an application defect.
     sample = tmp_path / "test_teardown_contract.py"

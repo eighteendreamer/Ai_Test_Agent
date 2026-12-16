@@ -199,6 +199,19 @@ def classify_run(evidence: dict, pytest_exit_code: int, *, diagnostic: bool) -> 
     return "partial", 0 if diagnostic else 2
 
 
+def configure_live_environment(profile: str) -> dict[str, str]:
+    """Only a declared profile can opt this pytest process into live tests."""
+    enabled = PROFILES[profile]["flags"]
+    # Newly added suites can read their own opt-ins at collection time. Clear
+    # inherited names without ever copying arbitrary values into the report.
+    for key in tuple(os.environ):
+        if key.upper().startswith(("RUN_LIVE_", "QA_RUN_LIVE_")):
+            del os.environ[key]
+    flags = {flag: "1" if flag in enabled else "0" for flag in LIVE_FLAGS}
+    os.environ.update(flags)
+    return flags
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True, choices=PROFILES)
@@ -212,9 +225,7 @@ def main() -> int:
 
     os.chdir(PROJECT_ROOT)
     sys.path.insert(0, str(PROJECT_ROOT))
-    enabled = PROFILES[args.profile]["flags"]
-    for flag in LIVE_FLAGS:
-        os.environ[flag] = "1" if flag in enabled else "0"
+    environment_flags = configure_live_environment(args.profile)
     # Profiles own selection; inherited pytest options must not silently hide
     # tests or redirect reports. Plugin versions remain recorded below.
     os.environ.pop("PYTEST_ADDOPTS", None)
@@ -233,7 +244,7 @@ def main() -> int:
         "dirty": bool(git_output("status", "--porcelain", "--", ".")),
         "platform": platform.platform(), "python": platform.python_version(),
         "dependencies": sorted({f"{d.metadata['Name']}=={d.version}" for d in distributions()}),
-        "environment_flags": {flag: os.environ[flag] for flag in LIVE_FLAGS},
+        "environment_flags": environment_flags,
         "pytest_args": pytest_args, "release_ready": False,
         "scope": "diagnostic" if args.profile == "diagnostic" else "declared_tests_only",
         "source_manifest": "sources.json", "source_sha256": manifest["sha256"],

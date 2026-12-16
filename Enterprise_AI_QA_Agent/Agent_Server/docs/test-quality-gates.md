@@ -2232,3 +2232,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1319 v4 C §11/H10。AgentLoop 普通与流式入口在图前后等待暂停查询时收到显式中断，均须在该边界中断，分别执行零次／一次图操作，保留原因和唯一终态。已知中断不阻塞在查询上，查询失败向上传递。定向 10 过，实库消费组 172 过，真实模型读取冻结用例 1 skip，供应商门保留。
 
 §1320 v4 C H07/H10。暂停查询前后的执行 owner 与注册记录必须一致，注销并重新注册同一函数也视为新的注册。迟到结果不得进入图、覆盖或借用后继暂停原因。6 个交错反例通过，扩大 211 过、1 个真实模型用例跳过。官方框架与本地受控模型、独立 Worker、真实存储的范围见实施记录。
+
+§1321 v4 §13.4、§17.3。run_test_quality_gate.py 的每个分组在收集前丢弃继承的 RUN_LIVE_* 与 QA_RUN_LIVE_* 变量，只按 PROFILES 还原已声明的开关。报告只含已知开关，targeted/diagnostic 不继承模型请求权限。对直接执行 pytest 无影响。正式脚本的定向控制回归 50 过，release_ready=false。

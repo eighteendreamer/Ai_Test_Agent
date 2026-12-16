@@ -43807,3 +43807,15 @@ Agent_Server 内 `$py -X utf8 -m pytest tests/test_agent_loop_pause.py tests/tes
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、H07/H10 | §1320 | `src/runtime/control.py`、`tests/test_agent_loop_pause.py`、质量门 | 定向 6 红转绿，扩大 211 过／1 skip | 供应商、各模式 E3、独立裁决和跨机 E4 | 本节同提交，见 git log |
+
+## 1321. v4 D/E/F §13.4、§17.2–17.3，质量门隔离父进程的实测开关（2026-12-16）
+
+承接 §1320 `c6fbe0205`。§1319 的真实模型用例通过 `RUN_LIVE_AGENT_CASE_CONTEXT_MODEL` 选择，复核现有质量门发现 targeted 声明关闭所有 live 开关，实际只设置有限的 LIVE_FLAGS。用正式 CLI 的无网络收集样本令父进程携带真实模型、正式用例存储、RustFS 和一个未来开关，原实现 1 败，收集时四项均开启。样本仅观察环境，不发真实请求。
+
+沿现有 PROFILES 的选择权及本地《评测工程化与CICD》版本化执行环境要求，在 pytest 收集前清除继承的 `RUN_LIVE_*`、`QA_RUN_LIVE_*`，再只为固定声明设置开关，报告仍仅记录已知布尔值。无关变量及父进程不变。未改变直接 pytest 的显式实测配置。该约束仅针对既有两类开关，不担保测试自身没有其它网络调用。
+
+Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quality_gate_reporting.py tests/test_integration_route_status.py -q -rs --tb=short`，17 过、0 skip、0 deselect，包含仅验证各分组开关的隔离用例。报告器内部预期失败和跳过样本仅用于核对报告分类。`$py -X utf8 scripts/run_test_quality_gate.py --profile targeted --target tests/test_agent_loop_pause.py --target tests/test_runtime_interrupt_tool_calls.py --output-root .codex-logs/f1321gate` 实际 50 过、0 skip、0 deselect，退出 0，所有报告开关为 0，release_ready=false，报告 SHA256 `72303e37edcfa320c7b75070591108967062a80e761b3ef33ac32c287765d5cb`。py_compile 与 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E/F §13.4、§17.2–17.3 | §1321 | `scripts/run_test_quality_gate.py`、`test_quality_gate_reporting.py`、质量门 | 实际 CLI 反例 1 红转绿，17 过、定向门 50 过 | 真实模型按 §1078 保留，未据此批准模式或发布 | 本节同提交，见 git log |
