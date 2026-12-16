@@ -43745,3 +43745,15 @@ Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_so
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0 §8.3–9、C §11、H04/H07/H10/H11/H12 | §1315 | `test_framework_message_pending_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、质量门 | 默认 86 过/42 skip，RustFS live 最终 128 过/0 skip | P0 其它恢复窗口、A1/A3 公共矩阵、B/C/D/E 各模式、F 跨机与供应商门 | 本节同提交，见 git log |
+
+## 1316. v4 P0/A2-2 §8.3–9、H04/H07/H10/H11/H12 图输入与审批恢复扩大矩阵（2026-12-16）
+
+承接 §1315 `0ed9b6875`。沿真实 RustFS、隔离 PG19 和 Redis DB4 运行 `tests/test_framework_graph_input_asset.py` 与 `tests/test_framework_approval_recovery.py`。图输入文件覆盖冻结摘要、stage37–45、原生暂停继续、fresh Worker、资产前后窗口；审批恢复文件覆盖协调器、过期、重投、审批决定、兄弟审批、原生终态恢复和独立 Worker 强杀。
+
+扩大命令首次得到 **135 过、1 失败、0 skip、0 deselect**，JUnit SHA256 `b21300fdb10f101204f7b8db574546fa3bf041a4235a20daa0cc9db96a7939f2`。失败样本为 `denied-after_applied-reconcile_before_commit`，替换 Worker 在窗口内未完成，现场记录 recovery 任务仍为 `recovery_required`，三个同组 Redis pending 消息和 `processed=None`。该失败原件保留，未删 pending、未改断言、未宣称扩大组全绿。
+
+随后只重跑该精确参数，命令使用同一隔离入口，结果 **1 过／88.95 秒**，JUnit SHA256 `c4a6b061e774b91840090b1cddba999fb86e42246f7dc1459c88dae9d8997085`。该复跑说明失败不是稳定复现的确定性代码缺陷，但不足以抹除首轮失败。未修改生产代码。独立 PG19 正常停机，未接触共享 PostgreSQL main，未拉镜像或调用供应商。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/A2-2 §8.3–9、H04/H07/H10/H11/H12 | §1316 | `test_framework_graph_input_asset.py`、`test_framework_approval_recovery.py`、质量门 | 扩大 135 过/1 失败，失败参数复跑 1 过，真实 PG19/RustFS/Redis | P0 其它窗口、A1/A3 公共矩阵、B/C/D/E 各模式、F 跨机与供应商门 | 本节同提交，见 git log |
