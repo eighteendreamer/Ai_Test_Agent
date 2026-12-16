@@ -43451,3 +43451,15 @@ Agent_Server 下使用 Agent Python、§1280 的离线轮包及 Saver 源码、�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§16、§17.2.3 | §1292 | ProjectFormModal、TestCaseTemplateEditor、CaseImportDialog、完整产品浏览器测试 | 21 组件测试、1 场真实产品全链通过 | 各模式 E3、跨机 F、供应商质量门 | 本节同提交，见 git log |
+
+## 1293. v4 E §12.1、§16、§17.2.3 复原模板回载断言并核实完整导入矩阵（2026-12-16）
+
+承接 §1292 b27f4ccb9，追加更正。上节浏览器脚本用控件位置，且漏掉了默认名称回载精确比较。复用上节产品的 aria 名称，恢复模板初值、回载名称和指导原值校验，按具名弹窗与字段选择可见选项，同时核对服务端返回的布局及模式。未改产品、API 或依赖。
+
+§1292 的 f1292fullu JUnit SHA256 06004a21545addbb72d3f2f76e3e03b1b2183810a0c397758712742c8298012f，实际 17 条中继断连。此前未对该时点 DB5 独立取样，撤回“3 条”和“DB5 空”的结论。最初项目标识超时 81.15s 的 f1292full 名称被模板失败 86.03s 复用，未保留全部最初原件。当前可定位的 f1292full 和 b–u 共 21 组（20 败 1 过）自有 PG 目录已在本节逐组核实停机并释放，未处理不明目录。此前类型检查曾报 TS2322、TS1127，已修正。后续性能组 DB5 的五键另记，不以本批结果代替。
+
+Agent_Server 使用 §1291 开关，独立 PG19 55440／宿主 55439、原 MySQL、RustFS 夹具和已核空闲 Redis DB4。执行 `& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_case_import_service.py tests/test_case_import_parser.py tests/test_case_import_process.py tests/test_case_import_schema_lifecycle.py tests/test_case_import_full_product.py -v -rs --tb=short --basetemp=C:/f1293strict --junitxml=.codex-logs/f1293strict.xml`，55 过／212.59s，0 skip、0 deselect，JUnit SHA256 852ce9a1c98306e38fbfea4cfc73bb4255d12bc2abcb9c442b104d60584a9b47。真实 Chromium 和独立 API 的 facts.json 共四次导入、三次提交，新增 v2 的 custom.revision 为 2，仍启用 v1，跨项目读原件 404，重启后读回一致，页面错误和未计划 API 错误均为 0。两条 PG 唯一约束冲突来自负例。保留 15 条中继断连，已核实自有 PG 停机并释放。DB4 空且无其他连接，DB5 五键、DB6 六键与 DB12 原流摘要未变。定向 compileall、diff check 通过，未另跑 Python 静态工具。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16、§17.2.3 | §1293 | test_case_import_full_product | 55 过，严格模板和版本断言 | 各模式 E3、跨机 F、供应商质量门 | 本节同提交，见 git log |

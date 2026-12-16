@@ -83,13 +83,13 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         default = (await client.get(template_path)).json()
                         assert default["is_default"] and default["payload"]["example_json"]["steps"]
                         await page.get_by_role("button", name="用例生成模板", exact=True).click()
-                        editor = page.locator("""[role="dialog"]""").filter(has_text="用例生成模板").last
-                        await expect(editor).to_be_visible(timeout=30000)
-                        await expect(editor).to_contain_text("系统默认模板", timeout=30000)
-                        await editor.locator("input").first.fill("本项目生成模板")
-                        await editor.locator("textarea").nth(0).fill("依据本项目文档，保留负向场景和原字段")
-                        await editor.locator("textarea").nth(1).fill("本用例执行说明")
-                        await editor.locator("textarea").nth(2).fill(json.dumps(custom, ensure_ascii=False))
+                        editor = page.get_by_role("dialog", name="用例生成模板", exact=True)
+                        await expect(editor).to_contain_text("系统默认模板")
+                        await expect(editor.get_by_label("模板名称", exact=True)).to_have_value(default["payload"]["name"])
+                        await editor.get_by_label("模板名称", exact=True).fill("本项目生成模板")
+                        await editor.get_by_label("AI 写作指导", exact=True).fill("依据本项目文档，保留负向场景和原字段")
+                        await editor.get_by_label("随用例保存的执行说明", exact=True).fill("本用例执行说明")
+                        await editor.get_by_label("JSON 结构与示例", exact=True).fill(json.dumps(custom, ensure_ascii=False))
                         async with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(template_path)) as pending:
                             await editor.get_by_role("button", name="保存项目模板", exact=True).click()
                         response = await pending.value
@@ -99,9 +99,17 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         mysql = MySQLApplicationConfigStore(settings)
                         assert mysql.get("test_case.generation_template", scope_key=project["id"]).payload == saved["payload"]
                         await editor.get_by_role("button", name="载入系统默认内容", exact=True).click()
+                        await expect(editor.get_by_label("模板名称", exact=True)).to_have_value(default["payload"]["name"])
+                        await expect(editor.get_by_label("AI 写作指导", exact=True)).to_have_value(default["payload"]["writing_guidance"])
                         assert (await client.get(template_path)).json() == saved, "loading defaults must not silently save"
                         await editor.get_by_role("button", name="关闭", exact=True).click()
                         facts["template_saved"] = saved
+
+                        async def choose_option(dialog, label, option):
+                            field = dialog.get_by_label(label, exact=True)
+                            await field.locator(".n-base-selection").click()
+                            await page.locator(".n-base-select-option:visible").get_by_text(option, exact=True).click()
+                            await expect(field).to_contain_text(option)
 
                         async def upload_preview(filename, layout, *, commit):
                             await page.get_by_role("button", name="导入 Excel / JSON", exact=True).click()
@@ -120,16 +128,16 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                                 await dialog.get_by_role("link", name="下载原件", exact=True).click()
                             assert Path(await (await pending_download.value).path()).read_bytes() == original
                             if layout != "json":
-                                await dialog.locator(".n-base-selection").nth(0).click()
-                                await page.get_by_text(("每行一条用例" if layout == "rows" else "用例与步骤分表"), exact=True).last.click()
-                            await dialog.locator(".n-base-selection").nth(1).click()
-                            await page.get_by_text("API接口测试模式", exact=True).last.click()
+                                await choose_option(dialog, "导入布局", {"rows": "每行一条用例", "split": "用例与步骤分表"}[layout])
+                            await choose_option(dialog, "测试模式", "API接口测试模式")
                             async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/previews")) as pending:
                                 await dialog.get_by_role("button", name="生成导入预览", exact=True).click()
                             response = await pending.value
                             assert response.status == 200, await response.text()
                             preview = await response.json()
                             batch = preview["batch"]
+                            assert batch["preview"]["options"]["layout"] == layout
+                            assert batch["preview"]["options"]["mode_key"] == "api_testing"
                             await expect(dialog.get_by_role("button", name="下载预览与错误报告", exact=True)).to_be_visible()
                             async with page.expect_download() as pending_download:
                                 await dialog.get_by_role("button", name="下载预览与错误报告", exact=True).click()
@@ -211,9 +219,9 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         # rewrite either the enabled V1 or the new V2 draft.
                         template_before_change = saved
                         await page.get_by_role("button", name="用例生成模板", exact=True).click()
-                        editor = page.locator("""[role="dialog"]""").filter(has_text="用例生成模板").last
-                        await expect(editor.locator("textarea").nth(0)).to_have_value(saved["payload"]["writing_guidance"])
-                        await editor.locator("textarea").nth(0).fill("仅后续生成使用新指导；旧用例及启用指针不变")
+                        editor = page.get_by_role("dialog", name="用例生成模板", exact=True)
+                        await expect(editor.get_by_label("AI 写作指导", exact=True)).to_have_value(saved["payload"]["writing_guidance"])
+                        await editor.get_by_label("AI 写作指导", exact=True).fill("仅后续生成使用新指导；旧用例及启用指针不变")
                         async with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(template_path)) as pending:
                             await editor.get_by_role("button", name="保存项目模板", exact=True).click()
                         response = await pending.value
@@ -236,13 +244,12 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         response = await pending.value
                         assert response.status == 201, await response.text()
                         await expect(dialog.get_by_role("link", name="下载原件", exact=True)).to_be_visible()
-                        await dialog.locator(".n-base-selection").nth(0).click()
-                        await page.get_by_text("每行一条用例", exact=True).last.click()
-                        await dialog.locator(".n-base-selection").nth(1).click()
-                        await page.get_by_text("UI自动化模式", exact=True).last.click()
+                        await choose_option(dialog, "导入布局", "每行一条用例")
+                        await choose_option(dialog, "测试模式", "UI自动化模式")
                         async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/previews")) as pending:
                             await dialog.get_by_role("button", name="生成导入预览", exact=True).click()
                         conflict = await (await pending.value).json()
+                        assert conflict["batch"]["preview"]["options"]["mode_key"] == "ui_automation"
                         assert conflict["conflicting_case_keys"] == ["product-rows"]
                         await expect(dialog.get_by_role("button", name="提交草稿", exact=True)).to_be_disabled()
                         await dialog.get_by_role("button", name="关闭", exact=True).click()
