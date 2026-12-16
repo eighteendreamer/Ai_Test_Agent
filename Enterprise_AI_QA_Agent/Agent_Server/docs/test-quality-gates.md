@@ -2206,3 +2206,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1303 v4 F §14.2–14.3、H12。私有清单 v7 为只读观察，v8 必须与原生 PG 归档同一导出快照，审计 v4 合并已绑定和无绑定任务计数，另报无绑定数、ToolJob 覆盖与保留 ID。任务未知状态及暂停、恢复中、等待审批、未决 Job 和关联审批都要保留。缺表不能等同零条。test_framework_database_manifest 覆盖旧版往返、缺字段、身份重复、跨 Session 审批和快照冲突。审计 complete 只表示观察范围齐全，不证明已排空。旧 v1–6 不补新字段，本节无新格式默认写入。
 
 §1304 v4 F §14.2–14.3、H12。test_framework_postgres_inventory_backup 使用隔离源库和恢复库，按 §1062、§1064 形状创建三个排队消息和一个已批仍等待的工具任务。显式 --include-work-activity 在原有只读事务中采集 v7，配对导出 v8。清点前后全库表摘要必须相同，导出后并发改变源 Job 不能改变恢复结果。CLI 观察、原生 dump 及附带 checkpoint 闭包的导出均核对对应版本。旧命令仍输出 v5/v6，未匹配同会话的审批不可归到 Job。
+
+§1308 v4 E §12.1、H09/H11。tests/fixtures/receipt_contracts/provenance.json 记录历史回执样本的 Git blob、来源摘要、选取路径和文件摘要。路径 -1 表示末条，空路径表示完整 JSON。用历史混合报告验证仅一次纠正，保留错误引用、数字路径、截断、旧序列化与 200/false/0/null 断言。受控 CLI 中的合成错引与原始报告分别验证。

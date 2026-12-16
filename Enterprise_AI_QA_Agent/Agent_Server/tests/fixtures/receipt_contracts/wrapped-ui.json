@@ -1,0 +1,38 @@
+{
+  "model_response_text": "执行完成，实际计数为 **1**，与用例预期一致。\n\n```json\n{\n  \"schema_version\": 1,\n  \"steps\": [\n    {\n      \"item_key\": \"count-one\",\n      \"status\": \"passed\",\n      \"summary\": \"已按冻结用例执行：先通过 knowledge-rag scene_read 读取固定场景（按钮别名「计数一次」/「计数按钮」，定位 #increment）；再使用 browser-control 打开 http://127.0.0.1:51426，真实点击「增加一次」按钮一次；最后只读 eval 读取 #count 与 #page-id。实际计数为 1，与 expected_count 一致。\",\n      \"checks\": [\n        {\n          \"name\": \"点击一次后当前计数等于预期值 1\",\n          \"expected_path_tokens\": [\"expected_count\"],\n          \"observations\": [\n            {\n              \"call_id\": \"chatcmpl-tool-95929a1ac91afb7a\",\n              \"output_path_tokens\": [\"stdout\"]\n            }\n          ],\n          \"operator\": \"semantic\",\n          \"verdict\": \"passed\",\n          \"reason\": \"eval 只读返回 {\\\"count\\\":\\\"1\\\",\\\"page_id\\\":\\\"fa9e878b210942d5b571659506b4bd4d\\\",\\\"url\\\":\\\"http://127.0.0.1:51426/\\\",\\\"title\\\":\\\"场景计数验收\\\"}。实际 #count 文本为 \\\"1\\\"，与用例 expected_count=\\\"1\\\" 一致；页面 URL 与标题与固定场景基线相符。读取过程中未重新打开页面、未注入 DOM、未改变点击次数，录制观察值未被当作本次实际值使用。\"\n        }\n      ],\n      \"output_source\": {\n        \"call_id\": \"chatcmpl-tool-95929a1ac91afb7a\",\n        \"output_path_tokens\": [\"stdout\"]\n      }\n    }\n  ]\n}\n```",
+  "model_response_summary": {
+    "mode": "ok",
+    "usage": {
+      "total_tokens": 22977,
+      "cached_tokens": 7424,
+      "prompt_tokens": 21498,
+      "completion_tokens": 1479,
+      "prompt_tokens_details": {
+        "text_tokens": null,
+        "audio_tokens": null,
+        "image_tokens": null,
+        "cached_tokens": 7424,
+        "cache_write_tokens": null
+      },
+      "completion_tokens_details": {
+        "text_tokens": null,
+        "audio_tokens": null,
+        "reasoning_tokens": 0,
+        "accepted_prediction_tokens": null,
+        "rejected_prediction_tokens": null
+      }
+    },
+    "provider": "openai",
+    "transport": "openai_chat_completions",
+    "response_id": "f0ec987231d59f60110d960da03ada5b.0a6c48ccdaa63fdcabd3a8f3199ffa01",
+    "stop_reason": null,
+    "finish_reason": "stop",
+    "tool_fallback": "",
+    "content_preview": "执行完成，实际计数为 **1**，与用例预期一致。 ```json { \"schema_version\": 1, \"steps\": [ { \"item_key\": \"count-one\", \"status\": \"passed\", \"summary\": \"已按冻结用例执行：先通过 knowledge-rag scene_read 读取固定场景（按钮别名「...",
+    "tool_call_count": 0,
+    "tool_call_names": [],
+    "provider_profile": "openai",
+    "completion_status": "complete",
+    "stream_terminal_received": true
+  }
+}

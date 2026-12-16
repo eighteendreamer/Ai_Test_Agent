@@ -15,7 +15,7 @@ from src.schemas.case_planning import CasePlanningPolicy
 from src.schemas.case_execution import CaseReceiptCorrectionCheckpoint
 from test_agent_case_receipt_correction import ReceiptAgent, finish_graph, export, cleanup
 from test_agent_case_execution import adapter_environment, approval_continuation
-from test_agent_case_assessment import business_http
+from test_agent_case_assessment import business_http, receipt_sample
 from test_case_plan_run_creation import LIVE
 from pydantic import ValidationError
 
@@ -49,8 +49,7 @@ def test_receipt_settings_keep_old_serialization_and_require_enabled_protocol():
     assert CasePlanningPolicy.model_validate(old.model_dump(mode="json")).model_dump(mode="json") == old.model_dump(mode="json")
     with pytest.raises(ValidationError, match="需要启用"):
         CasePlanningPolicy(receipt_correction_transport_options=ModelTransportOptions(timeout_seconds=60, max_retries=0))
-    raw = json.loads((Path(__file__).resolve().parents[2] /
-        "docs/upgrade_2026-10-03/p0-receipt-correction-plan-review/passed-postgres.json").read_bytes())["checkpoint"]["receipt_correction"]
+    raw = receipt_sample("plan-review")
     with pytest.raises(ValidationError, match="阶段不一致"):
         CaseReceiptCorrectionCheckpoint.model_validate({**raw, "phase": "invoking"})
     with pytest.raises(ValidationError, match="只消耗一次"):

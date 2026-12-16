@@ -30,6 +30,10 @@ from src.schemas.tool_job import ToolJobStatus
 from tests.test_live_postgres_concurrency import _drop_tables
 
 
+def receipt_sample(name):
+    return json.loads((Path(__file__).parent / "fixtures/receipt_contracts" / (name + ".json")).read_bytes())
+
+
 @pytest.fixture
 def business_http():
     requests = []
@@ -456,10 +460,9 @@ async def test_present_false_is_not_satisfied_by_actual_numeric_zero(tmp_path, b
 @pytest.mark.asyncio
 async def test_rejected_real_model_source_reference_is_visible_to_read_only_correction(tmp_path, business_http):
     from src.application.test_runs.agent_case_assessment import AgentCaseAssessmentService
-    sample = json.loads(Path('../docs/upgrade_2026-10-03/p2-agent-assessment-model-source-error-references.json').read_text(encoding='utf-8'))
+    bad = receipt_sample("wrong-source")
     async with execution(tmp_path, business_http) as env:
         data = receipt()
-        bad = sample['steps'][0]['checks'][0]
         data['steps'][0]['checks'][0] = {'name': '实际模型错误来源样本', **bad}
         with pytest.raises(ValueError, match='expected_path_tokens') as failure:
             await assess(env, data)
@@ -609,10 +612,7 @@ def test_response_parser_extracts_one_complete_receipt_after_actual_style_prose(
 
 def captured_wrapped_ui_response():
     from src.schemas.model_config import ModelInvocationResult
-    path = Path(__file__).resolve().parents[2] / 'docs/upgrade_2026-10-03/p5-default-ui-live2/positive/postgres-public.json'
-    rows = json.loads(path.read_bytes())['postgres_snapshot_table']
-    final = next(row['public_graph'] for row in reversed(rows)
-        if '```json' in row.get('public_graph', {}).get('model_response_text', ''))
+    final = receipt_sample("wrapped-ui")
     return ModelInvocationResult(text=final['model_response_text'], response_summary=final['model_response_summary'])
 
 
@@ -644,7 +644,7 @@ def test_wrapped_ui_receipt_never_repairs_ambiguous_or_incomplete_output(corrupt
 def test_actual_captured_length_response_never_becomes_a_passing_receipt():
     from src.application.test_runs.agent_case_assessment import AgentCaseAssessmentService
     from src.schemas.model_config import ModelInvocationResult
-    samples = json.loads(Path('../docs/upgrade_2026-10-03/p2-agent-assessment-model-length-sample.json').read_text(encoding='utf-8'))
+    samples = receipt_sample("length")
     sample = next(entry for entry in samples if entry['item_key'] == 'target' and entry['finish_reason'] == 'length')
     assert sample['received_text_chars'] == 0
     assert sample['usage']['completion_tokens'] == sample['max_output_tokens'] == 8192

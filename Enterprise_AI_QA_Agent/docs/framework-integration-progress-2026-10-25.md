@@ -43640,3 +43640,15 @@ TDD 证据与验证如下。
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0、A3 §8.3/§10.1、F §17.2 | §52–54、§1297、§1305、§1307 | `test_receipt_process_recovery_live.py`、`test_execution_worker_cli.py` | 真实 invoking/response 各 1 过，保留 1 次真实失败证据，compileall/diff check 通过 | P0 其他图内恢复窗口、供应商 §1078、真实独立裁决、B/C/D/E 各模式 E3、跨主机与发布门 | 待本节提交 |
+
+## 1308. v4 P0/E §8.3、§12.1、H09/H11，恢复历史回执与传输回归（2026-12-16）
+
+承接 §1307 的提交 97337ba39。更正该节红测文件名为 f1307-rerun6.xml，原始 queued 失败保留。该节两场强杀验证的是 TestRun 回执，原生 messages 由下列独立 P0 测试验证。§52–54 的并行工具顺序差异仍用 task_path 排序修复，未改比较器。DB4 有三条原测试空浏览器流，长度、pending 和 lag 均 0，本节未删除。原有文档删除未恢复或提交。
+
+Agent_Server 下沿 §1299 独立 PG19、Redis DB4、MySQL、RustFS，RUN_LIVE_EXECUTION_CLI_TESTS=1、RUN_LIVE_PLAN_RUN_CREATION=1、QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/4。命令为 `& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py <选择> -v -rs --tb=short --basetemp=C:/<标签> --junitxml=.codex-logs/<标签>.xml`。f1308baseline 选择 §1297 原 denied-after_applied-reconcile_after_commit、test_framework_delta_replay_order、test_framework_native_terminal、test_execution_worker_cli 中三场 test_production_api_and_execution_cli_preserve_approval_then_complete_and_ignore_terminal_replay 及 test_actual_captured_mixed_report_corrects_from_owned_evidence_once_then_replays。43 过、4 败／320.63s。P0 40 项及正常、预算耗尽、纠正三场 CLI 通过。两份原模型报告在内存及实库均因缺失文件被 L5 终止，图停在 interrupted。
+
+单独 python -m pytest -q --tb=short 的 f1308red 四败、f1308fixture-red 一败，f1308assessment-red 七败 40 过 3 跳过（两项实库、一项供应商）。沿 legacy_case_contracts 从上述提交提取十份实际消费的 JSON 值，逐一用 git cat-file blob 和 SHA256 核对全等，未复制完整数据库或密钥。f1308wide 选择 tests/test_agent_case_assessment.py tests/test_agent_case_receipt_correction.py tests/test_agent_receipt_transport.py tests/test_receipt_stream_response.py tests/test_receipt_process_fixture.py。101 过、3 跳过／206.27s，JUnit SHA256 27f0e18c87cfcd4d37574d2ad30ec279da9e32885d69cb04b0081a773d48252d。三项真实模型依 §1078 保留，未调用。以上各组无 deselect，重叠不累加。五文件 compileall 和限定 diff check 通过，无独立 ruff/mypy/pyright。独立 PG 停机保留目录，未连接共享 main。另用 §1307 response 原件离线追加一字节到请求，生产 correct 仅读响应仍返回三步，待补独立回归。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/E §8.3、§12.1、H09/H11 | §52–54、§1307–1308 | 上述五模块、receipt_contracts、质量门 | P0 40 过，历史回执红转绿，扩大 101 过 3 跳过 | 请求原件漂移、空流、供应商、独立裁决及跨机发布 | 本节同提交，见 git log |

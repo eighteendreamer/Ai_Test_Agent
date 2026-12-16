@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from test_agent_case_assessment import business_http, receipt
+from test_agent_case_assessment import business_http, receipt, receipt_sample
 from test_agent_case_execution import adapter_environment, approval_continuation
 from test_agent_case_session import ControlledAgent
 from test_case_plan_run_creation import LIVE
@@ -14,8 +14,6 @@ from src.application.test_runs.agent_case_execution import AgentCaseApprovalWait
 from src.schemas.case_planning import CasePlanningPolicy
 from src.schemas.model_config import ModelCapabilities, ModelConfigRecord, ModelInvocationResult, ModelTransportOptions, model_invocation_parameters
 from src.schemas.tool_runtime import ModelToolCall
-
-DOCS = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03"
 
 
 class ReceiptAgent(ControlledAgent):
@@ -71,11 +69,7 @@ class ReceiptAgent(ControlledAgent):
                 return response
             if self.original == "truncated":
                 return ModelInvocationResult(text=response.text[:30], response_summary={"mode": "ok", "finish_reason": "length"})
-            if self.original == "captured-current":
-                original = json.loads((DOCS / "p2-receipt-executor-before/PG-public-receipt-snapshots.json").read_bytes())[-1]["model_response_text"]
-                return ModelInvocationResult(text=original, response_summary={"mode": "ok", "finish_reason": "stop"})
-            tables = json.loads((DOCS / "p0-tool-evidence-production-final/trusted-parent/postgres-execution.json").read_bytes())
-            original = tables["tables"]["postgres_snapshot_table"]["records"][-1]["graph_state"]["model_response_text"]
+            original = receipt_sample(self.original)
             return ModelInvocationResult(text=original, response_summary={"mode": "ok", "finish_reason": "stop"})
         return response
 

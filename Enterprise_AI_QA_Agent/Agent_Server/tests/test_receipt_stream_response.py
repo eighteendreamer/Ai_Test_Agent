@@ -7,7 +7,7 @@ import pytest
 
 from test_agent_case_receipt_correction import ReceiptAgent, finish_graph, cleanup, export
 from test_agent_case_execution import adapter_environment, approval_continuation
-from test_agent_case_assessment import business_http
+from test_agent_case_assessment import business_http, receipt_sample
 from test_model_completion_http import provider, Registry
 from src.application.models.model_runtime_service import ModelRuntimeService
 from src.application.test_runs.agent_case_assessment import AgentCaseAssessmentService
@@ -18,8 +18,7 @@ from src.schemas.model_config import ModelConfigRecord, ModelInvocationResult, M
 
 
 def test_old_captured_response_checkpoint_is_byte_semantically_unchanged():
-    path = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-ui-observation-default5/positive/final-run.json"
-    raw = json.loads(path.read_bytes())["results"][0]["actual"]["execution_checkpoint"]["receipt_correction"]
+    raw = receipt_sample("legacy-response")
     assert "response_transport_protocol" not in raw
     saved = CaseReceiptCorrectionCheckpoint.model_validate(raw)
     assert saved.response_transport_protocol is None
@@ -27,8 +26,7 @@ def test_old_captured_response_checkpoint_is_byte_semantically_unchanged():
 
 
 def test_captured_default_numeric_path_is_rejected_without_conversion():
-    path = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p2-receipt-stream-default-fixed/correction-response.json"
-    response = ModelInvocationResult.model_validate(json.loads(path.read_bytes()))
+    response = ModelInvocationResult.model_validate(receipt_sample("numeric-path"))
     raw = json.loads(response.text)
     assert type(raw["steps"][1]["checks"][0]["expected_path_tokens"][1]) is int
     with pytest.raises(ValueError, match="string"):
