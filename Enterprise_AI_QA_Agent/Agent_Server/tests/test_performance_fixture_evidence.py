@@ -14,7 +14,8 @@ from redis.asyncio import Redis
 from src.application.docker_management_service import DockerCommandError
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
-from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
+from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore, reconcile_cleanup_receipt
+from src.schemas.resource_cleanup_receipt import cleanup_snapshot, validate_cleanup_result_commit
 from src.schemas.resource_cleanup import DockerResourceAbsenceObservation, DockerResourceQueryObservation
 from test_execution_worker_cli import isolated_runtime
 from test_performance_public_http_live import verify_redis_baseline
@@ -162,6 +163,44 @@ async def test_failed_runtime_exports_original_allocations_and_cleanup_receipts(
     for field, rows in expected.items():
         assert field in saved, "Failed fixture must export allocation and receipt originals before dropping its database"
         assert saved[field] == rows
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("RUN_LIVE_POSTGRES_TESTS") != "1", reason="requires isolated PostgreSQL/MySQL and explicit Redis")
+async def test_exported_cleanup_postimages_reconcile_after_database_release(tmp_path):
+    # §1282 had four completed rows and a fifth delivery without a receipt.
+    # Include a failed transition too, and retain only synthetic identities.
+    deliveries, originals = {}, {}
+    async with isolated_runtime(tmp_path, seed_workspace_config=False) as (settings, *_):
+        store = PostgresResourceCleanupStore(settings)
+        await store.initialize()
+        for index, status in enumerate(["completed"] * 4 + [None, "failed"]):
+            task_id = "fixture-cleanup-" + uuid4().hex
+            lease = replace(expired_lease("docker", f"slot-{index}", uuid4().hex * 2),
+                allocation_id=uuid4().hex, lease_token=uuid4().hex)
+            deliveries[task_id] = (lease, status)
+            if status is None:
+                continue
+            await store.begin(task_id, lease, worker_id="fixture-cleanup", namespace="qa")
+            await store.finish(task_id, worker_id="fixture-cleanup", status=status, lease=lease,
+                error_type="DockerCommandError" if status == "failed" else None)
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                originals[task_id] = store._receipt(cur, task_id)["original"]
+
+    saved = json.loads((tmp_path / "postgres-finally.json").read_bytes())
+    for row in saved["postgres_resource_cleanup_table"]:
+        with pytest.raises(ValueError, match="complete SQL postimage"):
+            validate_cleanup_result_commit(row)
+    assert saved["resource_cleanup_postimages"] == originals
+    for task_id, (lease, status) in deliveries.items():
+        snapshot = saved["resource_cleanup_postimages"].get(task_id)
+        row = None if snapshot is None else {**cleanup_snapshot(snapshot).model_dump(), "original": snapshot}
+        result = reconcile_cleanup_receipt(task_id, lease, row)
+        assert result.receipt_status == status
+        assert result.status == ("completed" if status == "completed" else "unknown")
+        if row is not None:
+            altered = {**row, "original": {**snapshot, "updated_at": "2020-01-01T00:00:00+00:00"}}
+            assert reconcile_cleanup_receipt(task_id, lease, altered).status == "drifted"
 
 
 @pytest.mark.asyncio

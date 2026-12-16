@@ -328,8 +328,16 @@ async def isolated_runtime(
                     table = getattr(settings.database, field)
                     cur.execute("SELECT to_regclass(%s) AS existing", (table,))
                     if cur.fetchone()["existing"]:
-                        cur.execute(f"SELECT * FROM {table}")
-                        original_tables[field] = [dict(row) for row in cur.fetchall()]
+                        # Preserve the same SQL image used by the receipt commit.
+                        # default=str on a driver datetime cannot reproduce that hash.
+                        cleanup = field == "postgres_resource_cleanup_table"
+                        projection = "r.*, to_jsonb(r) AS original" if cleanup else "r.*"
+                        cur.execute(f"SELECT {projection} FROM {table} r")
+                        rows = [dict(row) for row in cur.fetchall()]
+                        if cleanup:
+                            original_tables["resource_cleanup_postimages"] = {
+                                row["task_id"]: row.pop("original") for row in rows}
+                        original_tables[field] = rows
                 queries = derived_postgres_table(postgres_relation_sql((settings.database.postgres_resource_cleanup_table,)), "query")
                 cur.execute("SELECT to_regclass(%s) AS existing", (queries,))
                 if cur.fetchone()["existing"]:

@@ -43536,3 +43536,15 @@ Agent_Server 沿 §1295 独立 PG19、DB4、MySQL、RustFS，FRAMEWORK_BACKUP_PO
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§16、§17.2.3 | §1291、§1293、§1296–1298 | CaseImportDialog、组件和产品回归 | 12 红转绿，前端全量 695 过，跨层 56 过 | 各模式外部 E3、§1078 供应商和独立评分、库存和跨机发布 | 本节同提交，见 git log |
+
+## 1299. v4 A3/F §10.1、§17.2.5、H06/H11 释放测试库后仍能复核清理原提交（2026-12-16）
+
+承接 §1298 cd7b3f30d。只读核对 §1282 和 §1295 未结交付，原 postgres-finally.json SHA256 依次为 9c19ca1fe26a5cd2a99c3062eb8d8b94040c6e56bafb32ceb967c3dff1c6811c、987accfdb512528e06d8ea0e5ad8599698b683f19b099729f228ea0bd37eb819。DB6 5 条交付（pending 0、lag 1）、DB5 8 条交付（无消费组），按原命名空间从分配与消息分别构造 ExpiredResourceLease，13 对均相等，docker ps -a --no-trunc 未见对应实体。4 条有 completed 原行却全部报 Cleanup result commit requires its complete SQL postimage，另 9 条没有回执。原 SELECT * 经 default=str 导出时间，遗漏生产 _receipt 使用的 to_jsonb(r) 原件。当前测试夹具同一 SQL 取两种视图，按 task_id 另存快照，原行和查询字段原样保留。已检索 postgres-finally.json 消费方，未改生产校验、依赖或服务配置。
+
+- 旧件只读复核首次沿 PG 默认 Asia/Singapore 时区，原行往返不相等。切换时原临时实例已停机，连接超时。下一组自有 PG19 沿 sqlalchemy_runtime.py 的 UTC 会话，以 READ ONLY 事务按原表八列类型 SELECT jsonb_to_record、to_jsonb，不插表。逐行核对驱动原格式往返全等、原 result_commit 哈希与 adapter_return、原流租约，4 条可离线验证为 completed。9 条仍 unknown。没有重建原库、改写历史导出、触发清理、ACK 或释放历史配额。
+- Agent_Server 沿 §1298 的自有独立 PG19 55440、DB4、MySQL、RustFS 和 RUN_LIVE_EXECUTION_CLI_TESTS=1。命令为 `& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py <选择> -v -rs --tb=short --basetemp=C:/<标签> --junitxml=.codex-logs/<标签>.xml`。f1299red 选择 tests/test_performance_fixture_evidence.py::test_exported_cleanup_postimages_reconcile_after_database_release，真实回执重现缺失快照，1 败 KeyError: resource_cleanup_postimages。f1299green 选择 tests/test_performance_fixture_evidence.py tests/test_execution_cli_database_cleanup.py，27 过／21.44s，JUnit SHA256 f0b91c093e5ce7e81ad0def51034403536eba9e83e553bf828fb6205aca27f3e。脱敏重建四完成一缺失并额外加入失败和篡改，外部身份合成，PG 与 Redis 真实。
+- f1299cross 选择 tests/test_execution_worker_cli.py::test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys tests/test_execution_worker_cli.py::test_isolated_runtime_releases_only_persisted_session_event_caches tests/test_default_collaboration_cli.py::test_default_mixed_approvals_keep_original_order_after_worker_restart tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py，43 过／257.15s，JUnit SHA256 76840a5d2032e13fe2b36b7d30e1cc4e1478efbe979edcb7397a6ebc96a703e2。原 §52–54 严格校验仍生效。API 重启、独立 Worker 先批准 B 后拒绝 A，五条原生消息 human、ai、tool A、tool B、ai，第二次请求工具顺序 A、B，待批 2→1→0，终态重投没有新增请求或改写历史。default-approval.json SHA256 3c554c719c9b3486932cccb56d8f1493ea6c4078e90a5a60cb663146fc3be673。模型是 loopback，2 请求、20 合成 Token、51 事件，进程 stderr 无 traceback。保留 5 次中继断连。各组 0 skip、0 deselect，DB4 空无其他连接，DB5/6/12 摘要未变，自有 PG 停机核验释放。两文件 compileall 和限定 diff check 通过，环境无 ruff/mypy/pyright。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/F §10.1、§17.2.5，P0 H02/H06/H11 | §52–54、§1282、§1295、§1299 | test_execution_worker_cli、test_performance_fixture_evidence、质量门 | 1 红，27 过，跨层 43 过 | 9 条历史交付未知，独立离线复核不等于原账结清。另发现首次 Docker 执行和查询对分配漂移判断不一致，待实库红测。§1078 与外部发布门保留 | 本节同提交，见 git log |
