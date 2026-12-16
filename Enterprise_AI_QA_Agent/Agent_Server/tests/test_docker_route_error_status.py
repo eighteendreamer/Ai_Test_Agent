@@ -136,3 +136,61 @@ async def test_docker_inventory_failure_has_safe_diagnostics(monkeypatch, caplog
     assert diagnostics["error_type"] == "DockerCommandError"
     assert private not in rendered and private not in caplog.text
     assert "{{json .}}" not in rendered and not record.exc_info
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("damage", ["truncated", "mixed", "array", "missing", "short", "no_labels", "no_name"])
+async def test_invalid_docker_inventory_cannot_authorize_cleanup_or_partial_overview(monkeypatch, caplog, damage):
+    from src.runtime.docker_resource_cleanup import DockerResourceCleanup
+    from src.runtime.resource_cleanup_worker import ResourceCleanupTaskHandler
+    from tests.test_resource_cleanup_worker import Manager, ReceiptStore, expired_lease
+
+    # Sanitized docker ps -a --no-trunc row. A successful exit alone cannot
+    # certify absence when a line was truncated or its identity was lost.
+    private = "private-command-argument"
+    row = {"ID": "a" * 64, "Names": "owned", "Labels": "", "Command": private}
+    valid = json.dumps(row)
+    broken = {"truncated": valid[:-1], "mixed": valid + "\n" + valid[:-1], "array": "[]",
+        "missing": "{}", "short": json.dumps({**row, "ID": "a" * 12}),
+        "no_labels": json.dumps({**row, "Labels": None}), "no_name": json.dumps({**row, "Names": ""})}[damage]
+    commands = []
+
+    async def run(args, *, timeout, check=True):
+        commands.append(args[0])
+        assert args[0] in {"ps", "image", "--version", "info"}
+        return subprocess.CompletedProcess(args, 0, broken if args[0] == "ps" else "", "")
+
+    service = DockerManagementService(Settings())
+    monkeypatch.setattr(service, "_run", run)
+    monkeypatch.setattr(docker_management_service.shutil, "which", lambda _: "docker-test")
+    manager, store = Manager(), ReceiptStore()
+    callback = DockerResourceCleanup(Settings(), docker=service)
+    handler = ResourceCleanupTaskHandler(store, {"docker": callback}, manager=manager)
+    with pytest.raises(DockerCommandError) as caught:
+        await handler.execute(expired_lease("docker", "slot", "b" * 64), task_id="fixture-inventory")
+    assert store.statuses == ["failed"] and manager.finalized == [] and commands == ["ps"]
+    assert private not in str(caught.value)
+    assert any(getattr(r, "docker_failure_reason", None) == "invalid_inventory" for r in caplog.records)
+    app = FastAPI()
+    app.state.docker_management_service = service
+    app.include_router(docker_router, prefix="/api/v1")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://test") as client:
+        response = await client.get("/api/v1/docker/overview")
+    assert response.status_code == 502 and response.json() == {"detail": "Docker command failed."}
+    assert private not in response.text and private not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("empty", [False, True])
+async def test_docker_inventory_keeps_complete_rows_and_empty_success(monkeypatch, empty):
+    row = {"ID": "a" * 64, "Names": "owned", "Labels": "", "Command": "first\u2028second"}
+    output = "" if empty else json.dumps(row, ensure_ascii=False) + "\r\n"
+
+    async def run(args, *, timeout):
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    service = DockerManagementService(Settings())
+    monkeypatch.setattr(service, "_run", run)
+    containers = await service.list_containers()
+    assert [(c["id"], c["command"]) for c in containers] == ([] if empty else [(row["ID"], row["Command"])])

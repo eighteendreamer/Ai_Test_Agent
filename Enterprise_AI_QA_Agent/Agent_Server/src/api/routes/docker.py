@@ -38,7 +38,10 @@ def _raise_docker_error(exc: Exception, *, operation: str) -> None:
 
 @router.get("/overview")
 async def docker_overview(request: Request):
-    return await _service(request).overview()
+    try:
+        return await _service(request).overview()
+    except Exception as exc:
+        _raise_docker_error(exc, operation="overview")
 
 
 @router.post("/images/pull")

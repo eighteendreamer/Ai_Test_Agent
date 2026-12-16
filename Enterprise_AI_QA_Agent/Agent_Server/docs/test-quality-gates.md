@@ -2198,3 +2198,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1299 v4 A3/F §10.1、§17.2.5。isolated_runtime 释放测试库前，postgres-finally.json 保留原始 postgres_resource_cleanup_table 行和查询历史，并从同一条 SQL 保存以 task_id 为键的 resource_cleanup_postimages。test_performance_fixture_evidence.py 在释放后以 cleanup_snapshot 还原类型，原 SQL JSON 直接用于 validate_cleanup_result_commit 和 reconcile_cleanup_receipt。完成须匹配原提交，失败和缺失仍为未知，修改时间戳即为漂移。旧导出缺少快照时不能仅按 status 结清、确认交付或释放配额。
 
 §1300 v4 A3/C §10.1、H06/H11。Docker 清理首次执行和只读查询使用同一份持久分配与完整租约。两端已绑定时必须是同一个完整容器 ID。首次执行允许 PG/Redis 尚未完成双写，仍须核对实际清单的 UUID、名称、命名空间与围栏。只读缺失证明要求 PG 已绑定。test_resource_cleanup_query_journal 在首次交付逐项改动十个身份字段，必须保留失败回执、原待清理资源及配额，不能调用 Docker。test_resource_cleanup_entrypoint 覆盖四种绑定组合，真实容器另跑 test_live_resource_leases 的迟到创建、失租、强杀与原回执恢复。
+
+§1301 v4 A3/H06/H11。docker ps -a --no-trunc 的容器清单须完整解析。test_docker_route_error_status.py 验证截断、混入坏行、非对象、短或缺失 ID、名称或标签类型异常不得形成空清单或部分成功。清理失败不结算，GET /api/v1/docker/overview 走现有脱敏 502，保留合法空清单、空标签、CRLF 与 JSON 字符串内的 Unicode 分隔符。日志只记录操作、失败类别、错误类型和退出码。

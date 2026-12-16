@@ -175,12 +175,25 @@ class DockerManagementService:
             timeout=30,
         )
         containers = []
-        for payload in self._parse_json_lines(proc.stdout):
-            labels = str(payload.get("Labels") or "")
+        # An incomplete ps result cannot certify absence. Split only on the
+        # JSON Lines delimiter, not Unicode separators inside string values.
+        for line in proc.stdout.split("\n"):
+            if not line.strip():
+                continue
+            payload = self._parse_json(line)
+            if (payload is None or not isinstance(payload.get("ID"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", payload["ID"])
+                or not isinstance(payload.get("Names"), str) or not payload["Names"].strip()
+                or not isinstance(payload.get("Labels"), str)):
+                LOGGER.warning("docker_command_failed", extra={"error_type": "DockerCommandError",
+                    "docker_operation": "ps", "docker_failure_reason": "invalid_inventory",
+                    "docker_exit_code": proc.returncode})
+                raise DockerCommandError("Docker container inventory is incomplete", exit_code=proc.returncode)
+            labels = payload["Labels"]
             containers.append(
                 {
-                    "id": str(payload.get("ID") or ""),
-                    "name": str(payload.get("Names") or ""),
+                    "id": payload["ID"],
+                    "name": payload["Names"],
                     "image": str(payload.get("Image") or ""),
                     "image_id": str(payload.get("ImageID") or ""),
                     "command": str(payload.get("Command") or ""),

@@ -43560,3 +43560,14 @@ f1300wide 另设 RUN_LIVE_DOCKER_TESTS=1，选择 tests/test_resource_cleanup_en
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/C §10.1、H06/H11 | §1282、§1295、§1299–1300 | docker_resource_cleanup、cleanup_entrypoint、cleanup_query_journal、质量门 | 10 红→14 过，扩大 205 过 | 原未结交付仍保留。另查到损坏清单行可被忽略，待独立验证。新源码未做制品 E4、外部 E3 或生产灰度 | 本节同提交，见 git log |
+
+## 1301. v4 A3/H06/H11、§16 清单解析失败不能证明容器不存在（2026-12-16）
+
+承接 §1300 8c5ebbb4b。只读 docker ps -a --no-trunc 观察 29 条真实行，内存中截断、混合好坏行、缺 ID、数组四种故障重放，真实 Handler 加替身存储均错误 completed 并请求结算。未认定历史 Docker 超时由此导致。根因为 _parse_json_lines 静默丢坏行，splitlines 还会切开 JSON 字符串内的 U+2028。容器清点改为逐 LF 分隔，核对原始完整 ID、名称和标签类型，沿 container_exists 抛 DockerCommandError 并记录 invalid_inventory。管理页概览沿原路由错误映射返回脱敏 502，正常结构不变。docker.api.ts 和 DockerManagementPlugin.vue 已有请求错误提示。未改镜像列表逻辑。
+
+- Agent_Server 下 `& $py -X utf8 -m pytest tests/test_docker_route_error_status.py::test_invalid_docker_inventory_cannot_authorize_cleanup_or_partial_overview tests/test_docker_route_error_status.py::test_docker_inventory_keeps_complete_rows_and_empty_success -q -rs --tb=short --basetemp=C:/<标签> --junitxml=.codex-logs/<标签>.xml`，f1301red 8 败 1 过，7 项 DID NOT RAISE，1 项合法记录被丢弃。f1301green 9 过／7.97s。CLI 输出、配额和回执为替身，FastAPI 真实路由。
+- f1301wide 沿 §1300 扩大命令，在原 205 项选择前加 tests/test_docker_route_error_status.py tests/test_api_authentication.py tests/test_perf_high_level_runners.py，254 过／180.74s，JUnit SHA256 265accaa03fa4a225f235b70896b2e32fc2e9c4bbd280aa22b84553ff0ef811c。另在同次只读检查中实际 ps、list_containers、overview 均 28 条，前两者 ID 全等。agent_web 下 npm.cmd test -- src/features/settings/plugins/DockerManagementPlugin.lifecycle.test.ts，2 过，组件 API 替身。各组 0 skip、0 deselect。保留 7 条中继断连，自有 PG 停机核验释放，qa- 容器 0，DB4 空无其他连接，DB5/6/12 原摘要不变。限定 compileall、diff check 通过，Python 独立 lint/类型检查未装，未跑后端全仓、前端全量或构建。未触及共享 PG main、付费服务和生产路由。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/H06/H11、§16 | §1282、§1300–1301 | docker_management_service、docker 路由、test_docker_route_error_status、质量门 | 8 红→9 过，扩大 254 过，前端 2 过 | 不能证明缺失整行但剩余行均合法的输出完整。历史缺回执与 F 清点仍须保留，外部验收及发布未完成 | 本节同提交，见 git log |
