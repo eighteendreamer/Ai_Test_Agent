@@ -352,6 +352,9 @@ async def test_selected_model_response_is_consumed_before_a_later_position_can_s
         next_position = SimpleNamespace(thread_id=h.binding.thread_id, task_id="next-model-task",
             checkpoint_ns="model:next-model-task")
         with pytest.raises(ValueError, match="frozen request"):
+            await middleware.awrap_model_call(request_at(arguments["execution_info"]).override(
+                model_settings={"temperature": 0.97}), send)
+        with pytest.raises(ValueError, match="frozen request"):
             await middleware.awrap_model_call(request_at(next_position), send)
         assert len(requests) == 1 and await h.calls.snapshot(h.binding) == before
         for _ in range(2):

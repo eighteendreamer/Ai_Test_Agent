@@ -43859,3 +43859,14 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/C §5.1.5、§6.2、§10.1 H08/H09/H11 | §1324 | framework_summary、model_call_middleware、framework_model_call_policy、pending reader 和三个测试模块 | 定向 11 过、扩大 315 过 2 败 | 根图位置、显式版本、锁竞争、公共矩阵及 D/E/F 门 | 本节同提交，见 git log |
+
+## 1325. v4 C §6.2、§10.1、H09/H11，根图恢复必须先核对选定调用（2026-12-17）
+
+承接 §1324 `c21d73a26` 的两项实库失败。查看 `d9d7d23f7` 与其父提交，按原生位置区分子代理时移除了根图选择消费状态。结果是首个根调用只要位置不同就清空 selection，绕过既有 _require_graph_original，按普通请求进入发送流程。按既有摘要选取和中间件规则，根图在原选择成功前必须通过冻结请求核对，失败不推进；成功后原位置仍使用原记录，后续位置才可走常规策略。子代理在不同分支共享中间件，始终按原生位置选取。未更改预算、模型参数、领取或结算逻辑。
+
+- 在已结算测试中先引入原位置参数漂移，再尝试跳到新位置。沿 §1324 的独立 PG19、Redis DB4、RustFS 实库入口，`f1325red` 运行 `'tests/test_framework_model_result_import.py::test_explicit_unsent_graph_selection_rejects_drift_without_transfer_or_http[position]' tests/test_framework_model_result_import.py::test_selected_model_response_is_consumed_before_a_later_position_can_send tests/test_framework_model_policy.py::test_selected_subagent_model_call_is_scoped_to_its_native_graph_position`，未发送和已结算两项均 DID NOT RAISE ValueError，四项子代理正反例通过。
+- `f1325positions` 在 Agent_Server 用 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_model_result_import.py tests/test_framework_model_policy.py tests/test_framework_native_position_sdk.py tests/test_framework_model_positions.py 'tests/test_framework_message_pending_recovery.py::test_killed_worker_settled_model_has_exact_pending_originals[openai_chat_completions-summary-position-archived_reader]' -v -rs --tb=short --basetemp=C:/f1325positions --junitxml=.codex-logs/f1325positions.xml`，163 过、0 skip、0 deselect，229.831 秒，JUnit SHA256 `1a7d309c029354003f89c7417565db2b2086376aedfbe27f2bebf3c1300b289f`。含模型导入、四协议、本机 SDK 嵌套位置、子代理及独立进程 summary-position，强杀时中继连接重置留痕，隔离库正常停止。py_compile、diff --check 通过。受控模型 HTTP 不代表供应商，未切生产。下一步处理 §1324 已复现的摘要版本准入。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §6.2、§10.1 H09/H11 | §1325 | framework_model_middleware、test_framework_model_result_import | 2 红转绿，163 过 | 二次摘要新旧读者、根图独立 Worker 与受控图、D/E/F | 本节同提交，见 git log |

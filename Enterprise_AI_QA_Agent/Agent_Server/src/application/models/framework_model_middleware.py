@@ -18,6 +18,7 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
         self._policy, self._owner, self._model_key, self._branch_name = policy, owner, model_key, branch_name
         self._completed_response = completed_response
         self._ready_call = ready_call
+        self._root_selection_consumed = False
 
     async def awrap_model_call(self, request, handler):
         messages = ([request.system_message] if request.system_message is not None else []) + list(request.messages)
@@ -34,7 +35,10 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                     for spec in normalized.schema_specs]}
         execution_info = request.runtime.execution_info
         selected = self._ready_call if self._ready_call is not None else self._completed_response
-        if selected is not None:
+        # The first root call must prove the frozen request before any later
+        # position may send. Child middleware also sees unrelated siblings,
+        # so it always selects by the exact native position.
+        if selected is not None and (self._branch_name is not None or self._root_selection_consumed):
             branch_id, _ = graph_branch_lineage(
                 branch_name=self._branch_name, checkpoint_namespace=execution_info.checkpoint_ns)
             purpose = "subagent" if self._branch_name is not None else "agent"
@@ -55,4 +59,6 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                 send=lambda: handler(request),
                 **({"ready_call" if self._ready_call is not None else "completed_response": selected}
                     if selected is not None else {}))
+            if selected is not None and self._branch_name is None:
+                self._root_selection_consumed = True
             return result
