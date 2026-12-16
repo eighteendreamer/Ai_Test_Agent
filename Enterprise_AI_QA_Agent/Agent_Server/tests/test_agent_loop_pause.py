@@ -322,6 +322,87 @@ async def test_graph_boundary_refreshes_a_durable_pause_request_from_another_pro
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True], ids=["invoke", "stream"])
+@pytest.mark.parametrize("after_graph", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize("paused", [False, True], ids=["clear", "pause"])
+async def test_interrupt_during_pause_read_wins_at_same_graph_boundary(streaming, after_graph, paused):
+    control = RuntimeControlRegistry()
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def read_pause_request():
+        if bool(calls) == after_graph:
+            entered.set()
+            await release.wait()
+            return paused, "durable pause"
+        return False, ""
+
+    async def operation(state):
+        calls.append(state["turn_id"])
+        return {"continue_loop": paused, "termination_reason": "" if paused else "completed"}
+
+    graph = StateGraph(AgentGraphState)
+    graph.add_node("operation", operation)
+    graph.add_edge(START, "operation")
+    graph.add_edge("operation", END)
+    loop = AgentLoop(graph.compile(), control)
+
+    async def run():
+        if streaming:
+            return [event async for event in loop.stream_turn(_state())]
+        return await loop.run_turn(_state())
+
+    control.register_pause_probe("pause-session", read_pause_request)
+    with control.execution_scope("pause-session"):
+        execution = asyncio.create_task(run())
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=2)
+            control.request_interrupt("pause-session", "stop at boundary")
+        finally:
+            release.set()
+        result = await asyncio.wait_for(execution, timeout=2)
+    control.unregister_pause_probe("pause-session", read_pause_request)
+
+    assert calls == (["pause-turn"] if after_graph else [])
+    if streaming:
+        assert [event.type.value for event in result] == [
+            "turn.started", "turn.interrupted", "runtime.turn_completed",
+        ]
+        assert result[1].payload["reason"] == "stop at boundary"
+        assert result[-1].payload["termination_reason"] == "interrupted"
+    else:
+        assert result["termination_reason"] == "interrupted"
+        assert result["control_state"] == "interrupted"
+        assert result["interrupt_reason"] == "stop at boundary"
+        assert result["pending_turn"]["stage"] == "interrupted"
+        assert result["continue_loop"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("already_interrupted", [False, True])
+async def test_boundary_reads_pause_unless_interrupt_is_already_known(already_interrupted):
+    control = RuntimeControlRegistry()
+    graph = _FinishingGraph()
+    loop = AgentLoop(graph, control)
+
+    async def unavailable():
+        raise ConnectionError("pause read failed")
+
+    control.register_pause_probe("pause-session", unavailable)
+    with control.execution_scope("pause-session"):
+        if already_interrupted:
+            control.request_interrupt("pause-session", "stop before probe")
+            result = await loop.run_turn(_state())
+            assert result["termination_reason"] == "interrupted"
+            assert result["interrupt_reason"] == "stop before probe"
+        else:
+            with pytest.raises(ConnectionError, match="pause read failed"):
+                await loop.run_turn(_state())
+    control.unregister_pause_probe("pause-session", unavailable)
+    assert graph.calls == 0
+
+
+@pytest.mark.asyncio
 async def test_paused_session_releases_automatic_session_resources():
     cleanup_calls = []
 

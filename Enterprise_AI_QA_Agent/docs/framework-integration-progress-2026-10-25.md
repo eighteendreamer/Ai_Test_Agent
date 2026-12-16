@@ -43783,3 +43783,15 @@ Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_so
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/A2-2 §8.3–9、H04/H07 | §1318 | `tests/test_framework_approval_recovery.py`、质量门 | 1 红、1 绿，扩大 136 过，含 6 场审批强杀和自然失租 | §1316 超时归因、其它公共矩阵、各模式 E3、跨机 E4 与供应商门 | 本节同提交，见 git log |
+
+## 1319. v4 C §11、H10，暂停查询期间到达的中断在原图边界生效（2026-12-16）
+
+承接 §1318 `1c496cf58`。沿 `AgentTaskDispatcher._execute` 注册的持久查询、`RuntimeControlRegistry.refresh_pause_request`、`RuntimeService._run_until_settled` 及 AgentLoop 两个入口查证。原四处先读取 interrupt 再 await 暂停查询，查询期间的显式中断被旧判断遗漏。采用已有 execution_scope、pause probe 和 LangGraph StateGraph，用 asyncio.Event 固定图前／图后与查询返回有／无暂停的交错。针对 `test_interrupt_during_pause_read_wins_at_same_graph_boundary` 原实现 8 败，出现多执行图、误报 paused 或 completed。
+
+改为普通及流式入口的图前和图后共用 `_refresh_control_state`，已知中断不等待查询，查询完成后同步读取两项控制，显式中断优先。沿用原事件与 pending 投影，查询错误原样传播。无新接口或恢复分支。定向 10 过，含已知中断和读取异常。真实框架图使用受控节点，此处不声称复现了远端供应商中断。
+
+Agent_Server 内 `$py -X utf8 -m pytest tests/test_agent_loop_pause.py tests/test_runtime_interrupt_tool_calls.py tests/test_turn_budget_persistence.py tests/test_agent_case_context.py tests/test_deep_agent_runtime_adapter.py -q -rs --tb=short` 得 169 过、4 skip。开启 `RUN_LIVE_PLAN_RUN_CREATION=1`，保留 `RUN_LIVE_AGENT_CASE_CONTEXT_MODEL=0`，沿 §1318 隔离入口复跑同五模块，172 过、1 skip、0 deselect，28.28 秒。JUnit `f1319storage.xml` SHA256 `9e1a8a88a2425c19713913d4285ac8c4bee267edabbd0026bdc70c9799f9e2dc`。三项上下文存储使用隔离 PG19、MySQL 自有表和 RustFS，唯一跳过为实际模型读取冻结用例，遵从 §1078 暂保留供应商门。py_compile 与 diff --check 通过，未运行缺失的独立静态工具。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、H10 | §1319 | `agent_loop.py`、`test_agent_loop_pause.py`、质量门 | 8 红、10 定向通过，扩大 172 过／1 skip | 跨执行迟到回调、真实供应商、各模式独立验收与跨主机发布 | 本节同提交，见 git log |

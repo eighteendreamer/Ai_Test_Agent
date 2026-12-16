@@ -57,10 +57,9 @@ class AgentLoop:
 
         current_state = state
         while True:
-            self._apply_interrupt_state(current_state)
+            await self._refresh_control_state(current_state)
             if current_state["interrupt_requested"]:
                 return self._interrupt_result(current_state)
-            await self._apply_pause_state(current_state)
             if current_state["pause_requested"]:
                 return self._pause_result(
                     current_state,
@@ -81,10 +80,9 @@ class AgentLoop:
                         return self._interrupt_result(recovery.state or current_state)
                 raise
 
-            self._apply_interrupt_state(result)
+            await self._refresh_control_state(result)
             if result["interrupt_requested"]:
                 return self._interrupt_result(result)
-            await self._apply_pause_state(result)
             resume_at = self._pause_resume_cursor(result)
             if result["pause_requested"] and resume_at is not None:
                 return self._pause_result(result, resume_at=resume_at)
@@ -129,7 +127,7 @@ class AgentLoop:
         current_state = state
         iteration = 0
         while True:
-            self._apply_interrupt_state(current_state)
+            await self._refresh_control_state(current_state)
             if current_state["interrupt_requested"]:
                 result = self._interrupt_result(current_state)
                 yield LoopEvent(
@@ -150,7 +148,6 @@ class AgentLoop:
                 )
                 return
 
-            await self._apply_pause_state(current_state)
             if current_state["pause_requested"]:
                 result = self._pause_result(
                     current_state,
@@ -170,7 +167,7 @@ class AgentLoop:
 
             result = await self._graph.ainvoke(current_state)
 
-            self._apply_interrupt_state(result)
+            await self._refresh_control_state(result)
             if result["interrupt_requested"]:
                 result = self._interrupt_result(result)
                 yield LoopEvent(
@@ -191,7 +188,6 @@ class AgentLoop:
                 )
                 return
 
-            await self._apply_pause_state(result)
             resume_at = self._pause_resume_cursor(result)
             if result["pause_requested"] and resume_at is not None:
                 result = self._pause_result(result, resume_at=resume_at)
@@ -262,17 +258,17 @@ class AgentLoop:
             )
             current_state = result
 
-    def _apply_interrupt_state(self, state: dict[str, Any]) -> None:
-        """Check if interrupt was requested and update state accordingly."""
+    async def _refresh_control_state(self, state: dict[str, Any]) -> None:
+        """Read both controls after the last suspension at this graph boundary."""
         session_id = str(state["session_id"])
-        state["interrupt_requested"] = self._runtime_control.is_interrupt_requested(session_id)
-        state["interrupt_reason"] = self._runtime_control.get_interrupt_reason(session_id)
-
-    async def _apply_pause_state(self, state: dict[str, Any]) -> None:
-        session_id = str(state["session_id"])
-        await self._runtime_control.refresh_pause_request(session_id)
-        state["pause_requested"] = self._runtime_control.is_pause_requested(session_id)
-        state["pause_reason"] = self._runtime_control.get_pause_reason(session_id)
+        control = self._runtime_control
+        if not control.is_interrupt_requested(session_id):
+            await control.refresh_pause_request(session_id)
+        interrupted = control.is_interrupt_requested(session_id)
+        state["interrupt_requested"] = interrupted
+        state["interrupt_reason"] = control.get_interrupt_reason(session_id)
+        state["pause_requested"] = not interrupted and control.is_pause_requested(session_id)
+        state["pause_reason"] = "" if interrupted else control.get_pause_reason(session_id)
 
     def _pause_result(self, state: dict[str, Any], *, resume_at: str) -> dict[str, Any]:
         reason = str(state.get("pause_reason") or "")
