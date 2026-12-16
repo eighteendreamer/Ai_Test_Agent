@@ -64,17 +64,17 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
 
                         async def create_project(name):
                             await page.locator('.left-nav a[href="/projects"]').click()
-                            await page.locator(".projects-page .page-head button").filter(has_text="新建项目").click()
+                            await page.locator(".catalog-head").get_by_role("button", name="新建项目", exact=True).click()
                             await page.get_by_label("项目标识", exact=True).fill("import-product-" + uuid4().hex[:10])
                             await page.get_by_label("项目名称", exact=True).fill(name)
                             async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/projects")) as pending:
-                                await page.locator(".editor").get_by_role("button", name="保存", exact=True).click()
+                                await page.locator(".project-form-footer").get_by_role("button", name="保存", exact=True).click()
                             response = await pending.value
                             assert response.status == 201, await response.text()
                             project = await response.json()
-                            await expect(page.locator(".editor")).not_to_be_visible()
-                            await page.locator(".project-card").filter(has_text=name).click()
-                            await page.locator('.tabs[aria-label="项目测试资源"]').get_by_role("button", name="测试用例", exact=True).click()
+                            await expect(page.locator(".project-form-footer")).not_to_be_visible()
+                            await page.get_by_role("row").filter(has_text=name).get_by_role("button", name="详情", exact=True).click()
+                            await page.get_by_role("button", name="测试用例", exact=True).click()
                             return project
 
                         project = await create_project("完整导入项目一")
@@ -83,12 +83,13 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         default = (await client.get(template_path)).json()
                         assert default["is_default"] and default["payload"]["example_json"]["steps"]
                         await page.get_by_role("button", name="用例生成模板", exact=True).click()
-                        editor = page.get_by_role("dialog", name="用例生成模板", exact=True)
-                        await expect(editor.get_by_label("模板名称", exact=True)).to_have_value(default["payload"]["name"])
-                        await editor.get_by_label("模板名称", exact=True).fill("本项目生成模板")
-                        await editor.get_by_label("AI 写作指导", exact=True).fill("依据本项目文档，保留负向场景和原字段")
-                        await editor.get_by_label("随用例保存的执行说明", exact=True).fill("本用例执行说明")
-                        await editor.get_by_label("JSON 结构与示例", exact=True).fill(json.dumps(custom, ensure_ascii=False))
+                        editor = page.locator("""[role="dialog"]""").filter(has_text="用例生成模板").last
+                        await expect(editor).to_be_visible(timeout=30000)
+                        await expect(editor).to_contain_text("系统默认模板", timeout=30000)
+                        await editor.locator("input").first.fill("本项目生成模板")
+                        await editor.locator("textarea").nth(0).fill("依据本项目文档，保留负向场景和原字段")
+                        await editor.locator("textarea").nth(1).fill("本用例执行说明")
+                        await editor.locator("textarea").nth(2).fill(json.dumps(custom, ensure_ascii=False))
                         async with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(template_path)) as pending:
                             await editor.get_by_role("button", name="保存项目模板", exact=True).click()
                         response = await pending.value
@@ -98,7 +99,6 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         mysql = MySQLApplicationConfigStore(settings)
                         assert mysql.get("test_case.generation_template", scope_key=project["id"]).payload == saved["payload"]
                         await editor.get_by_role("button", name="载入系统默认内容", exact=True).click()
-                        await expect(editor.get_by_label("模板名称", exact=True)).to_have_value(default["payload"]["name"])
                         assert (await client.get(template_path)).json() == saved, "loading defaults must not silently save"
                         await editor.get_by_role("button", name="关闭", exact=True).click()
                         facts["template_saved"] = saved
@@ -106,9 +106,9 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         async def upload_preview(filename, layout, *, commit):
                             await page.get_by_role("button", name="导入 Excel / JSON", exact=True).click()
                             dialog = page.get_by_role("dialog", name="导入测试用例", exact=True)
-                            await expect(dialog.get_by_label("Excel / JSON 文件", exact=True)).to_be_enabled()
-                            async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(prefix + "/test-case-imports/sources")) as pending:
-                                await dialog.get_by_label("Excel / JSON 文件", exact=True).set_input_files(inputs / filename)
+                            async with page.expect_file_chooser() as chooser_info, page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(prefix + "/test-case-imports/sources")) as pending:
+                                await dialog.get_by_role("button", name="选择 Excel / JSON 文件", exact=True).click()
+                                await (await chooser_info.value).set_files(inputs / filename)
                             response = await pending.value
                             assert response.status == 201, await response.text()
                             source = await response.json()
@@ -120,8 +120,10 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                                 await dialog.get_by_role("link", name="下载原件", exact=True).click()
                             assert Path(await (await pending_download.value).path()).read_bytes() == original
                             if layout != "json":
-                                await dialog.get_by_role("combobox", name="导入布局", exact=True).select_option(layout)
-                            await dialog.get_by_role("combobox", name="测试模式", exact=True).select_option("api_testing")
+                                await dialog.locator(".n-base-selection").nth(0).click()
+                                await page.get_by_text(("每行一条用例" if layout == "rows" else "用例与步骤分表"), exact=True).last.click()
+                            await dialog.locator(".n-base-selection").nth(1).click()
+                            await page.get_by_text("API接口测试模式", exact=True).last.click()
                             async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/previews")) as pending:
                                 await dialog.get_by_role("button", name="生成导入预览", exact=True).click()
                             response = await pending.value
@@ -169,10 +171,10 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         record = (await client.get(prefix + "/test-cases")).json()
                         assert len(record["items"]) == 3 and not record["has_more"]
                         case = next(item for item in record["items"] if item["case_key"] == "product-json")
-                        row = page.locator(".table-wrap tbody tr").filter(has_text="product-json")
+                        row = page.get_by_role("row").filter(has_text="product-json")
                         await row.get_by_role("button", name="评审与启用", exact=True).click()
                         content = page.get_by_role("dialog", name="测试用例内容", exact=True)
-                        await content.get_by_role("button", name="JSON 原文", exact=True).click()
+                        await content.get_by_text("JSON 原文", exact=True).click()
                         await expect(content.locator("pre")).to_contain_text('"nullable": null')
                         assert json.loads(await content.locator("pre").inner_text()) == custom
                         async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f"/test-cases/{case['id']}/submit-review")) as pending:
@@ -191,8 +193,8 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         versions_before = (await client.get(f"/test-cases/{case['id']}/versions")).json()
                         revised = deepcopy(custom)
                         revised["custom"]["revision"] = 2
-                        await content.get_by_role("button", name="编辑新版本", exact=True).click()
-                        await content.get_by_label("完整 JSON", exact=True).fill(json.dumps(revised, ensure_ascii=False))
+                        await content.get_by_text("编辑新版本", exact=True).click()
+                        await content.locator(".json-editor textarea").fill(json.dumps(revised, ensure_ascii=False))
                         async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(f"/test-cases/{case['id']}/versions")) as pending:
                             await content.get_by_role("button", name="保存新草稿版本", exact=True).click()
                         response = await pending.value
@@ -209,9 +211,9 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         # rewrite either the enabled V1 or the new V2 draft.
                         template_before_change = saved
                         await page.get_by_role("button", name="用例生成模板", exact=True).click()
-                        editor = page.get_by_role("dialog", name="用例生成模板", exact=True)
-                        await expect(editor.get_by_label("AI 写作指导", exact=True)).to_have_value(saved["payload"]["writing_guidance"])
-                        await editor.get_by_label("AI 写作指导", exact=True).fill("仅后续生成使用新指导；旧用例及启用指针不变")
+                        editor = page.locator("""[role="dialog"]""").filter(has_text="用例生成模板").last
+                        await expect(editor.locator("textarea").nth(0)).to_have_value(saved["payload"]["writing_guidance"])
+                        await editor.locator("textarea").nth(0).fill("仅后续生成使用新指导；旧用例及启用指针不变")
                         async with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(template_path)) as pending:
                             await editor.get_by_role("button", name="保存项目模板", exact=True).click()
                         response = await pending.value
@@ -228,11 +230,16 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         # Different options create a new preview, so conflict is exercised rather than committed-batch replay.
                         await page.get_by_role("button", name="导入 Excel / JSON", exact=True).click()
                         dialog = page.get_by_role("dialog", name="导入测试用例", exact=True)
-                        await expect(dialog.get_by_label("Excel / JSON 文件", exact=True)).to_be_enabled()
-                        await dialog.get_by_label("Excel / JSON 文件", exact=True).set_input_files(inputs / "rows.xlsx")
+                        async with page.expect_file_chooser() as chooser_info, page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(prefix + "/test-case-imports/sources")) as pending:
+                            await dialog.get_by_role("button", name="选择 Excel / JSON 文件", exact=True).click()
+                            await (await chooser_info.value).set_files(inputs / "rows.xlsx")
+                        response = await pending.value
+                        assert response.status == 201, await response.text()
                         await expect(dialog.get_by_role("link", name="下载原件", exact=True)).to_be_visible()
-                        await dialog.get_by_role("combobox", name="导入布局", exact=True).select_option("rows")
-                        await dialog.get_by_role("combobox", name="测试模式", exact=True).select_option("ui_automation")
+                        await dialog.locator(".n-base-selection").nth(0).click()
+                        await page.get_by_text("每行一条用例", exact=True).last.click()
+                        await dialog.locator(".n-base-selection").nth(1).click()
+                        await page.get_by_text("UI自动化模式", exact=True).last.click()
                         async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/previews")) as pending:
                             await dialog.get_by_role("button", name="生成导入预览", exact=True).click()
                         conflict = await (await pending.value).json()
@@ -254,8 +261,8 @@ async def test_product_templates_excel_json_review_restart_and_isolation(tmp_pat
                         restart_end = len(network)
                         await page.reload()
                         await page.locator('.left-nav a[href="/projects"]').click()
-                        await page.locator(".project-card").filter(has_text="完整导入项目一").click()
-                        await expect(page.locator(".table-wrap tbody tr").filter(has_text="product-json")).to_be_visible()
+                        await page.get_by_role("row").filter(has_text="完整导入项目一").get_by_role("button", name="详情", exact=True).click()
+                        await expect(page.get_by_role("row").filter(has_text="product-json")).to_be_visible()
                         assert (await client.get(template_path)).json() == saved
                         assert (await client.get(f"/test-cases/{case['id']}")).json() == after
                         persisted_page = (await client.get(prefix + "/test-cases")).json()

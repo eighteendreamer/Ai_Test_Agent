@@ -43432,3 +43432,22 @@ Agent_Server 下使用 Agent Python、§1280 的离线轮包及 Saver 源码、�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§16、§17.2.3 | §1291 | import_service、test_case_import_service | 同批并发 4 红转绿，扩大 54 过 1 红，组件 21 过 | 产品浏览器全链、逐模式 E3、后续版本 F | 本节同提交，见 git log |
+
+## 1292. v4 E §12.1、§16、§17.2.3 用例导入产品浏览器全链与表单可访问性契约（2026-12-16）
+
+承接 §1291 3767ff1c9。真实浏览器红测先后复现当前产品与历史选择器不一致、项目表单输入无可访问名称、模板编辑器输入无可访问名称、导入弹窗文件输入与布局／模式选择器无稳定契约，以及测试把 tabs 当 button、把 JSON 编辑文本区与执行说明文本区混用。每个失败均保留对应 C:/f1292full*ev 的 ARIA／网络／页面错误证据。依据项目现有 TestCaseContentDialog 的 aria-label 方式和 Naive UI NInput／NUpload 的 input-props 官方组件接口，给项目表单、模板编辑器、导入弹窗补稳定 aria 名称。测试选择器对齐当前 ProjectCatalog／ProjectsView 的 table、tab 和 NSelect 浮层结构，不改业务 API 或数据语义。
+
+修改：
+- ProjectFormModal.vue 五个输入补 aria label
+- TestCaseTemplateEditor.vue 对话框和四个输入补 aria label
+- CaseImportDialog.vue 对话框、文件输入和四个 NSelect 补 aria label
+- test_case_import_full_product.py 对齐当前目录／项目详情／tabs，使用文件选择器和浮层文本，使用正确的 JSON 编辑器文本区
+
+验证：
+- agent_web npm.cmd run typecheck 通过
+- npm.cmd test -- src/features/projects/CaseImportDialog.test.ts src/features/projects/TestCaseAuthoring.test.ts，21 过
+- 沿 §1291 自有 PG19 55440、MySQL、RustFS、Redis DB5 运行 test_case_import_full_product.py::test_product_templates_excel_json_review_restart_and_isolation，f1292fullu 1 过／116.52s，0 skip、0 deselect。真实 Chromium、独立 API、持久存储、重启读回和项目隔离均通过。期间 3 条中继断连已保留，独立 PG 停机清理，DB5 空，DB12 原摘要未变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16、§17.2.3 | §1292 | ProjectFormModal、TestCaseTemplateEditor、CaseImportDialog、完整产品浏览器测试 | 21 组件测试、1 场真实产品全链通过 | 各模式 E3、跨机 F、供应商质量门 | 本节同提交，见 git log |

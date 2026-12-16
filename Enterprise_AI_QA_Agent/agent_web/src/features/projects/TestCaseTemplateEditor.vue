@@ -53,6 +53,7 @@ onMounted(() => load());
   <NModal
     v-model:show="show"
     preset="card"
+    aria-label="用例生成模板"
     title="用例生成模板"
     style="width: min(760px, 94vw)"
     :mask-closable="!saving"
@@ -67,16 +68,16 @@ onMounted(() => load());
     <div v-if="loading" class="dialog-loading"><NSpin size="small" /> 正在加载模板…</div>
     <NForm v-else-if="template" label-placement="top">
       <NFormItem label="模板名称" required>
-        <NInput v-model:value="form.name" maxlength="160" show-count />
+        <NInput :input-props="{ 'aria-label': '模板名称' }" v-model:value="form.name" maxlength="160" show-count />
       </NFormItem>
       <NFormItem label="AI 写作指导">
-        <NInput v-model:value="form.writing_guidance" type="textarea" :autosize="{ minRows: 6, maxRows: 14 }" />
+        <NInput :input-props="{ 'aria-label': 'AI 写作指导' }" v-model:value="form.writing_guidance" type="textarea" :autosize="{ minRows: 6, maxRows: 14 }" />
       </NFormItem>
       <NFormItem label="随用例保存的执行说明">
-        <NInput v-model:value="form.execution_notes" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" />
+        <NInput :input-props="{ 'aria-label': '随用例保存的执行说明' }" v-model:value="form.execution_notes" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" />
       </NFormItem>
       <NFormItem label="JSON 结构与示例">
-        <NInput v-model:value="form.example" type="textarea" :autosize="{ minRows: 14, maxRows: 26 }" class="json-editor" />
+        <NInput :input-props="{ 'aria-label': 'JSON 结构与示例' }" v-model:value="form.example" type="textarea" :autosize="{ minRows: 14, maxRows: 26 }" class="json-editor" />
       </NFormItem>
     </NForm>
     <template #footer>

@@ -132,6 +132,7 @@ async function submit() {
     <NForm ref="formRef" :model="form" :rules="rules" label-placement="top">
       <NFormItem label="项目标识" path="project_key">
         <NInput
+          :input-props="{ 'aria-label': '项目标识' }"
           v-model:value="form.project_key"
           :disabled="editing"
           placeholder="orders-api"
@@ -140,10 +141,11 @@ async function submit() {
         />
       </NFormItem>
       <NFormItem label="项目名称" path="name">
-        <NInput v-model:value="form.name" placeholder="订单服务" maxlength="160" show-count />
+        <NInput :input-props="{ 'aria-label': '项目名称' }" v-model:value="form.name" placeholder="订单服务" maxlength="160" show-count />
       </NFormItem>
       <NFormItem label="项目说明" path="description">
         <NInput
+          :input-props="{ 'aria-label': '项目说明' }"
           v-model:value="form.description"
           type="textarea"
           :autosize="{ minRows: 3, maxRows: 6 }"
@@ -153,10 +155,10 @@ async function submit() {
         />
       </NFormItem>
       <NFormItem label="Base URL" path="base_url">
-        <NInput v-model:value="form.base_url" placeholder="https://api.example.com" />
+        <NInput :input-props="{ 'aria-label': 'Base URL' }" v-model:value="form.base_url" placeholder="https://api.example.com" />
       </NFormItem>
       <NFormItem label="知识图谱 Scope" path="graph_scope_key">
-        <NInput v-model:value="form.graph_scope_key" placeholder="可选，映射现有 project_scope" />
+        <NInput :input-props="{ 'aria-label': '知识图谱 Scope' }" v-model:value="form.graph_scope_key" placeholder="可选，映射现有 project_scope" />
       </NFormItem>
     </NForm>
     <template #footer>

@@ -158,6 +158,7 @@ onMounted(load);
   <NModal
     v-model:show="show"
     preset="card"
+    aria-label="导入测试用例"
     title="导入测试用例"
     style="width: min(960px, 96vw)"
     :mask-closable="!busy"
@@ -177,6 +178,7 @@ onMounted(load);
       <NUpload
         :show-file-list="false"
         :default-upload="false"
+        :input-props="{ 'aria-label': 'Excel / JSON 文件' }"
         accept=".xlsx,.json"
         :disabled="busy || !settings"
         @change="onFileChange"
@@ -194,6 +196,7 @@ onMounted(load);
       <NForm label-placement="top">
         <NFormItem label="导入布局">
           <NSelect
+            aria-label="导入布局"
             v-model:value="options.layout"
             :options="layoutOptions"
             :disabled="busy || /\.json$/i.test(source.filename)"
@@ -201,7 +204,8 @@ onMounted(load);
           />
         </NFormItem>
         <NFormItem label="测试模式">
-          <NSelect v-model:value="options.mode_key" :options="modeOptions" :disabled="busy" style="width: 220px" />
+          <NSelect aria-label="测试模式"
+          v-model:value="options.mode_key" :options="modeOptions" :disabled="busy" style="width: 220px" />
         </NFormItem>
       </NForm>
       <template v-if="options.layout !== 'json'">
@@ -214,6 +218,7 @@ onMounted(load);
         <NForm label-placement="top">
           <NFormItem label="用例工作表">
             <NSelect
+              aria-label="用例工作表"
               :value="options.case_sheet ?? null"
               :options="sheets.map(sheet => ({ label: sheet.name, value: sheet.name }))"
               :disabled="busy"
@@ -240,6 +245,7 @@ onMounted(load);
           <NForm label-placement="top">
             <NFormItem label="步骤工作表">
               <NSelect
+                aria-label="步骤工作表"
                 :value="options.step_sheet ?? null"
                 :options="sheets.map(sheet => ({ label: sheet.name, value: sheet.name }))"
                 :disabled="busy"
