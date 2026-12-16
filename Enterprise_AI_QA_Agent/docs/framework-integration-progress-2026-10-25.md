@@ -43623,3 +43623,20 @@ Agent_Server 下运行 code review quality gate、capture、CLI、execution cont
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §6.2、§13.4、§17.2.1 | §1218–1219、§1306 | scripts/code_review_quality_gate.py、test_code_review_quality_gate.py、质量门 | 4 红→5 过，扩大 57 过/9 skip | 供应商 §1078、真实独立裁决、D/E 模式闭环 | 本节同提交，见 git log |
+
+## 1307. v4 P0、A3 §8.3/§10.1，回执进程强杀恢复按执行流绑定正式 delivery（2026-12-16）
+
+承接 §1305–1306。真实 `test_owned_api_kill_recovers_receipt_without_resending_or_repeating_business[invoking]` 首次重跑失败（`C:/f1307receipt-rerun6/invoking`，`1 failed／364.67s`）。审批恢复、原生消息与资源租约均已到达预期边界：`resources-before-kill.json` 有活动 agent lease，API 强杀后原 lease 自然过期，`expired-item.json` 保留 `receipt_correction.phase=invoking`，资源清理后活动资源为空。失败发生在恢复 worker 的一次性消费：`worker-recovery.stderr` 先取到 `embedding_test_case_*`，因该 payload 不是 TestRun 命令而记录 `ValidationError` 并转移，正式执行 delivery 没有被本次 `--once` 消费，run 仍为 `queued`、results 为空。
+
+沿现有 outbox／执行流契约核对后确认根因属于测试回放取错记录，不是生产队列跨流路由。激活测试用例会在同一 outbox 表写入 embedding 行；原夹具无条件 `SELECT payload`，随后把数据库返回的第一行手工写入正式执行流。修复只在 `test_receipt_process_recovery_live.py` 按正式执行流和当前 `run_id` 精确选择 `test_run` payload，并保留 embedding 任务在其独立流中的生产路径。同期夹具改为自包含确定性旧回执，避免引用已删除历史文档；资源观察使用隔离 namespace；审批回执等待受控 HTTP fixture 到达后再断言，均未改变生产代码或放宽 messages／租约断言。
+
+TDD 证据与验证如下。
+
+- 红测保留：f1307red 的无条件 outbox 读取导致恢复 worker 消费 `embedding_test_case_*`，run `queued`。
+- 修复后 invoking：`$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/4'; $env:QA_RECEIPT_PROCESS_DIR='C:/f1307receipt-rerun7'; E:\\MiniConda3\\envs\\Agent\\python.exe .codex-logs/f1293_isolated_pg_db4.py tests/test_receipt_process_recovery_live.py::test_owned_api_kill_recovers_receipt_without_resending_or_repeating_business[invoking] -v -rs --tb=short --basetemp=C:/qa-f1307-rerun7 --junitxml=.codex-logs/f1307-rerun7.xml`，`1 passed／371.80s`。
+- response：同命令将边界替换为 `[response]`、证据目录 `C:/f1307receipt-rerun8`，`1 passed／368.09s`。两场均使用 bigdata-major 已有 Redis DB4 与独立临时 PG19，未连接共享 PostgreSQL main、未拉镜像、未发供应商请求。中途 `relay_upstream: ConnectionResetError` 和受控 HTTP 客户端断开均为已记录的测试环境噪声，最终 JUnit 为通过。
+- 语法与范围：Agent 环境 `python -m compileall -q Agent_Server/tests/test_receipt_process_recovery_live.py Agent_Server/tests/test_execution_worker_cli.py` 通过；`git diff --check` 通过。运行时生产模块未修改，真实独立人工裁决、供应商 §1078、所有模式 E3、跨主机 E4、灰度与回滚仍未完成。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、A3 §8.3/§10.1、F §17.2 | §52–54、§1297、§1305、§1307 | `test_receipt_process_recovery_live.py`、`test_execution_worker_cli.py` | 真实 invoking/response 各 1 过，保留 1 次真实失败证据，compileall/diff check 通过 | P0 其他图内恢复窗口、供应商 §1078、真实独立裁决、B/C/D/E 各模式 E3、跨主机与发布门 | 待本节提交 |

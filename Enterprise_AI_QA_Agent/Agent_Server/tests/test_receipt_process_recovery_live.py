@@ -23,6 +23,7 @@ from test_execution_worker_cli import (
 )
 from src.infrastructure.model_config_store import MySQLModelConfigStore
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime.postgres_session_store import PostgresSessionStore
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 from src.schemas.case_planning import CasePlanningPolicy
@@ -50,7 +51,11 @@ def read_state(settings, item_id):
 
 
 async def wait_boundary(settings, item_id, boundary):
-    deadline = monotonic() + 45
+    # A live API/Worker approval round can include three model turns and a
+    # read-only correction request.  Keep the observation window above the
+    # configured 60-second model transport timeout without changing runtime
+    # behavior.
+    deadline = monotonic() + 90
     last = None
     while monotonic() < deadline:
         last = await asyncio.to_thread(read_state, settings, item_id)
@@ -73,7 +78,8 @@ def blocked_result_insert(settings, blocker_pid):
 
 async def resource_state(settings, project_id):
     manager = RedisResourceLeaseManager(settings.database.redis_url,
-        cleanup_stream=settings.orchestration.cleanup_task_stream)
+        cleanup_stream=settings.orchestration.cleanup_task_stream,
+        key_prefix=settings.orchestration.resource_lease_namespace)
     try:
         await manager.connect()
         active = await manager.list_active(project_id=project_id)
@@ -142,6 +148,19 @@ async def test_owned_api_kill_recovers_receipt_without_resending_or_repeating_bu
 
                     project = await post("/projects", {"project_key": "receipt-kill-" + uuid4().hex,
                         "name": "回执进程中断验收", "base_url": business}, 201)
+                    # Project.base_url describes the project.  The safety
+                    # policy requires an owned server-side scope before a
+                    # loopback business target can be executed.  Keep the
+                    # authorization on the parent session so the formal run
+                    # worker can propagate it to its internal execution
+                    # session through the production path.
+                    parent = await post("/sessions", {"title": "Authorized receipt loopback trial",
+                        "project_id": project["id"], "mode_key": "api_testing"})
+                    parent_store = PostgresSessionStore(settings)
+                    assert await parent_store.mutate_metadata(parent["id"],
+                        lambda metadata: metadata.update(
+                            resource_scope={"project_id": project["id"], "project_url": business},
+                            environment="testing"))
                     policy_path = f"/projects/{project['id']}/case-plans/policy"
                     policy = CasePlanningPolicy(receipt_correction_protocol="case-receipt-correction-v1",
                         receipt_correction_transport_options=ModelTransportOptions(timeout_seconds=60, max_retries=0))
@@ -168,7 +187,7 @@ async def test_owned_api_kill_recovers_receipt_without_resending_or_repeating_bu
                         "model_key": model.key, "candidate_case_ids": [case_id]}, 201)
                     assert plan["status"] == "planned", plan
                     detail = await post(f"/projects/{project['id']}/case-plans/{plan['id']}/runs",
-                        {"creation_key": "receipt-kill", "mode_key": "api_testing"}, 201)
+                        {"creation_key": "receipt-kill", "mode_key": "api_testing", "session_id": parent["id"]}, 201)
                     run_id, item_id = detail["run"]["id"], detail["items"][0]["id"]
                     assert await PostgresTaskOutbox(settings).relay_once(queue) == 1
                     child = processes.start("worker-before-kill", "-m", "src.cli.run_redis_worker", "--once",
@@ -176,7 +195,16 @@ async def test_owned_api_kill_recovers_receipt_without_resending_or_repeating_bu
                     assert await processes.wait(child) == 0
                     assert len(calls) == 2 and not effects
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
-                        cur.execute(f"SELECT payload FROM {settings.database.postgres_task_outbox_table}")
+                        # The activation path also records an embedding outbox
+                        # row.  The recovery delivery must be the durable
+                        # TestRun dispatch for this run, not whichever outbox
+                        # row the database happens to return first.
+                        cur.execute(
+                            f"SELECT payload FROM {settings.database.postgres_task_outbox_table} "
+                            "WHERE stream=%s AND payload->>'run_id'=%s "
+                            "ORDER BY id DESC LIMIT 1",
+                            (settings.orchestration.redis_task_stream, run_id),
+                        )
                         delivery = cur.fetchone()["payload"]
 
                     for index in range(2):
@@ -207,6 +235,14 @@ async def test_owned_api_kill_recovers_receipt_without_resending_or_repeating_bu
                         approval_task = asyncio.create_task(client.post(f"/run-items/{item_id}/approval",
                             json={"approval_id": str(pending[0]["id"]), "decision": "approved"}))
                         state = await wait_boundary(settings, item_id, boundary)
+                        # The durable checkpoint is written immediately before
+                        # the provider request.  Wait for the owned HTTP
+                        # fixture to observe that request before asserting the
+                        # in-flight boundary, otherwise this test can race the
+                        # handler thread and inspect a pre-request checkpoint.
+                        if boundary == "invoking" and not arrived.is_set():
+                            assert await asyncio.to_thread(arrived.wait, 5), (
+                                "receipt correction checkpoint reached without the owned provider request")
                         assert arrived.is_set() and len(calls) == 6
                         assert [verb for verb, _ in effects] == ["POST", "GET", "DELETE"] and not orders
                         if blocker:

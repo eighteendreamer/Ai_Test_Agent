@@ -560,8 +560,15 @@ async def controlled_http(tmp_path, *, mixed_report=False, correction_gate=None,
                                     ref["call_id"] = references[ref["call_id"]]["call_id"]
                         result, reason, phase = {"role": "assistant", "content": json.dumps(data, ensure_ascii=False)}, "stop", "receipt"
                         if mixed_report:
-                            old = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p0-tool-evidence-production-final/trusted-parent/postgres-execution.json"
-                            result["content"] = json.loads(old.read_bytes())["tables"]["postgres_snapshot_table"]["records"][-1]["graph_state"]["model_response_text"]
+                            # Keep the mixed-report scenario self-contained.
+                            # The historical docs fixture was removed from
+                            # this checkout, so load a deterministic receipt
+                            # shape and make its target reference foreign to
+                            # this execution.  That is the contract failure
+                            # which must enter read-only receipt correction.
+                            stale = receipt()
+                            stale["steps"][1]["checks"][0]["observations"][0]["call_id"] = "historical-target"
+                            result["content"] = json.dumps(stale, ensure_ascii=False)
                 else:
                     context = json.loads(next(m["content"] for m in messages if m["role"] == "user"))
                     target = item(context, "query", key="target", depends_on=["seed"],
