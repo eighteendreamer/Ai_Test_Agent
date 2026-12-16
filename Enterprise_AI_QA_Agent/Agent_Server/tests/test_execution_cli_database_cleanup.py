@@ -21,6 +21,45 @@ pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1"
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["empty", "other-group", "nonempty", "pending-empty"])
+async def test_cli_agent_cleanup_checks_browser_group_even_without_docker(tmp_path, state):
+    # §1307: --once connects both queues even with only a logical Agent delivery.
+    async with Redis.from_url(os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"], decode_responses=True) as redis:
+        async with isolated_runtime(tmp_path) as (settings, _, _, _, _):
+            config = settings.orchestration
+            stream, browser = config.cleanup_task_stream, config.browser_cleanup_task_stream
+            group = config.redis_task_consumer_group + ":browser-cleanup"
+            lease = replace(expired_lease("agent", "owned"), lease_token=uuid4().hex)
+            task_id = "task_cleanup_" + lease.lease_token
+            payload = dict(asdict(lease), task_id=task_id, task_type="cleanup_task", cleanup_stream=stream)
+            await redis.xadd(stream, {"payload": json.dumps(payload)})
+            await redis.xgroup_create(browser, group, id="0", mkstream=True)
+            assert not await redis.xreadgroup(group, "worker", {browser: ">"})
+            if state == "other-group":
+                await redis.xgroup_create(browser, "unrelated", id="0")
+            if state in {"nonempty", "pending-empty"}:
+                message_id = await redis.xadd(browser, {"payload": "{}"})
+                assert await redis.xreadgroup(group, "worker", {browser: ">"})
+                if state == "pending-empty":
+                    assert await redis.xdel(browser, message_id) == 1
+                    assert await redis.xlen(browser) == 0
+                    assert (await redis.xpending(browser, group))["pending"] == 1
+                else:
+                    assert await redis.xack(browser, group, message_id) == 1
+            original = [await redis.dump(key) for key in (stream, browser)]
+        try:
+            records = json.loads((tmp_path / "postgres-finally.json").read_bytes())
+            receipt, = records["postgres_resource_cleanup_table"]
+            assert receipt["task_id"] == task_id and receipt["status"] == "skipped"
+            if state == "empty":
+                assert await redis.exists(stream, browser) == 0
+            else:
+                assert [await redis.dump(key) for key in (stream, browser)] == original
+        finally:
+            await redis.delete(stream, browser)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", [
     "completed", "missing", "no_table", "failed", "skipped", "drift", "pending", "lag", "browser", "race",
 ])

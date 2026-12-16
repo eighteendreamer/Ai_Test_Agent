@@ -43667,3 +43667,13 @@ Agent_Server 使用 §1308 的 Agent Python 与隔离命令，额外 RUN_LIVE_CA
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §6.2、§10.1、§12.1、B/C H08–11 | §1307–1309 | agent_case_receipt、test_agent_case_receipt_correction、test_case_json_templates、质量门 | 首次与接手红转绿，最终 101 过 4 跳过、流式 18 过、B/C 134 过 | 本版强杀及空流、供应商、独立裁决、逐模式 E3 和跨机发布 | 本节同提交，见 git log |
+
+## 1310. v4 A3 §10.1、§11、H06/H11，隔离执行测试的浏览器清理流与 Worker 同步退场（2026-12-16）
+
+承接 §1309 92f931fa4。§1307 三场退出后 DB4 的 a3dab29c182b4255、6f185488505e42dd、ccbb1d002a7e45d5 各余一条 cleanup:browser:local-browser-host，XLEN 0、TTL -1，各唯一自有组、1 consumer、pending/lag 0。结构性原因是 run_resource_cleanup_worker 即使只有逻辑 Agent 也调用 browser_queue.connect，RedisTaskQueue.connect 建组建流，隔离夹具却只在 containers 分支检查它。将该检查移到原 WATCH 内的共同退场点，逻辑 Agent 先通过原 handler 留下 skipped 回执，未结、外来或并发变化则保留。未改生产队列或清理器。
+
+沿 §1308 的隔离入口，f1310red 选 tests/test_execution_cli_database_cleanup.py::test_cli_agent_cleanup_checks_browser_group_even_without_docker，4 败／11.89s。空场 assert 1 == 0，其他组、已 ACK 仍非空、空流但 pending 各观测到主流被删除。f1310green 仅将 QA_ISOLATED_RUNTIME_REDIS_URL 切到已核实空闲的同一 Redis DB3，以满足性能夹具的空库前提。执行 tests/test_execution_cli_database_cleanup.py tests/test_execution_worker_cli.py::test_isolated_runtime_closes_expired_agent_cleanup_and_own_redis_keys tests/test_execution_worker_cli.py::test_isolated_runtime_releases_only_persisted_session_event_caches tests/test_performance_fixture_evidence.py，34 过／23.74s，0 skip、0 deselect，JUnit SHA256 b7160e903d098dcadf2e3926e63129e8d479ca4c913ad398ea2b394eb83e59d1。实 PG19、MySQL、Redis，合成资源身份，无实际 Docker 目标。前后 DB3 零键、无其他连接，DB4 原三条 DUMP SHA256 未变。独立 PG 停机保留目录。两个测试文件 compileall 和限定 diff check 通过。流式 API 进程强杀另计。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3 §10.1、§11、H06/H11 | §1271、§1282、§1307、§1310 | test_execution_worker_cli、test_execution_cli_database_cleanup、质量门 | 真实 Redis 四败转绿，扩大 34 过 | 实际强杀后流清点、外部派生服务及 §1309 剩余门 | 本节同提交，见 git log |

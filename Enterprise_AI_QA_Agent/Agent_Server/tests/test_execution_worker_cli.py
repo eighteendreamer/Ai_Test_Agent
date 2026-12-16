@@ -190,10 +190,6 @@ async def settle_owned_lease_cleanup(settings, suffix, redis_url):
             if containers:
                 if not await drained(pipe, stream, group + ":cleanup"):
                     return retain("unsettled_cleanup_group")
-                if await pipe.exists(browser):
-                    if await pipe.xlen(browser) or not await drained(pipe, browser, group + ":browser-cleanup"):
-                        return retain("unsettled_browser_stream")
-                    owned.append(browser)
                 # Never dispatch an external adapter or turn a failed receipt into success.
                 with postgres_connect(settings) as conn, conn.cursor() as cur:
                     cur.execute("SELECT to_regclass(%s) AS existing",
@@ -210,6 +206,12 @@ async def settle_owned_lease_cleanup(settings, suffix, redis_url):
                 handle = ResourceCleanupTaskHandler(store, manager=manager)
                 for delivery in agents:
                     await handle(delivery)
+            # The cleanup CLI opens both queues even for a logical Agent alone.
+            # Preserve its SQL receipt before deciding whether the streams can retire.
+            if await pipe.exists(browser):
+                if await pipe.xlen(browser) or not await drained(pipe, browser, group + ":browser-cleanup"):
+                    return retain("unsettled_browser_stream")
+                owned.append(browser)
             pipe.multi()
             pipe.delete(*owned)
             try:
