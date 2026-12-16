@@ -15,7 +15,7 @@ from src.modes.performance_testing_mode.plan_state import (
 )
 from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
 
-DOCS = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03"
+DOCS = Path(__file__).parent / "fixtures/legacy_performance_contracts"
 
 
 def context(project=None):

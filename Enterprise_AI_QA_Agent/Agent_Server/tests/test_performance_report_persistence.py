@@ -10,7 +10,7 @@ from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRun
 
 
 def captured_context():
-    source = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-jmeter-report-pg-before/pg-rejected-context.json"
+    source = Path(__file__).parent / "fixtures/legacy_performance_contracts/p5-jmeter-report-pg-before/pg-rejected-context.json"
     bundle = json.loads(source.read_text(encoding="utf-8"))
     # The captured production bug marked an unwritten report ready. Recovery
     # must start from the existing analyzed stage, not repeat load execution.

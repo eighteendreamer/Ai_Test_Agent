@@ -43463,3 +43463,13 @@ Agent_Server 使用 §1291 开关，独立 PG19 55440／宿主 55439、原 MySQL
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§16、§17.2.3 | §1293 | test_case_import_full_product | 55 过，严格模板和版本断言 | 各模式 E3、跨机 F、供应商质量门 | 本节同提交，见 git log |
+
+## 1294. v4 E §12.2、§13.4、§17.2.3 项目基线和入库被拒的原始回归样本（2026-12-16）
+
+承接 §1293 063174317。f1293perf3 的项目基线项找不到 normal-record.json。继续核对入库消费方，Agent_Server 执行 `& $py -X utf8 -m pytest tests/test_performance_project_scope.py tests/test_performance_report_persistence.py -q -rs --tb=short --basetemp=C:/f1294scopeRed --junitxml=.codex-logs/f1294scopeRed.xml`，8 败 2 过／3.26s，均为 FileNotFoundError。沿 §1288 固定 ef38ea009 的 Git blob，逐个记录 SHA256 与删除指针。两份 JMeter 报告保留原 metrics 和持久化的七个 run 字段，项目冲突样本取原项目对，PG 拒写上下文移除三份带个人目录的工件清单，保留 84 行原 JTL、原报告、运行、请求校验及错误语义。没有修改历史删除或用理想值替代。两个模块只改样本位置，原全量序列化、项目隔离、报告重试和引擎不再执行断言不变。真实项目基线消费方随下一节的离线执行改动提交。
+
+同命令改 f1294scopeGreen，10 过／2.56s。扩大 `& $py -X utf8 -m pytest tests/test_performance_project_scope.py tests/test_performance_report_persistence.py tests/test_performance_typed_response.py tests/test_performance_request_body.py tests/test_performance_measurement_contract.py tests/test_performance_correlation_contract.py tests/test_performance_evidence_contract.py tests/test_performance_jmeter_adapter.py tests/test_performance_report_builder.py tests/test_performance_runner.py tests/test_performance_result_parser.py tests/test_performance_runtime_artifacts.py -q -rs --tb=short --basetemp=C:/f1294contracts --junitxml=.codex-logs/f1294contracts.xml`，126 过／9.12s，0 skip、0 deselect，JUnit SHA256 b25f65323830657bf0c8e973119dc539a311f9a286398501eb70c25edaa086fe。55 个样本逐一从原版本回放删除指针核对内容、blob、原始及 LF 摘要通过。定向 compileall 和 diff check 通过，未另跑静态工具。此为历史数据和替身回归。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.2、§13.4、§17.2.3 | §1288、§1294 | legacy_performance_contracts、project_scope、report_persistence | 8 红转绿、扩大 126 过 | 双引擎真实执行和 Worker、同运行冲突重放 | 本节同提交，见 git log |

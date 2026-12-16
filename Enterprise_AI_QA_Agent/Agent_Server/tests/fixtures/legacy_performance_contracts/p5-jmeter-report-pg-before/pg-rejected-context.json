@@ -1,0 +1,508 @@
+{
+  "project_id": "1dfa7b0f-d6a9-4ed4-8383-6f0800138732",
+  "performance_testing_state": {
+    "session_id": "36968ca2-c51b-4a4b-b557-f706fa279994",
+    "phase": "report_ready",
+    "request": {
+      "raw_message": "",
+      "target": null,
+      "workload_qps": null,
+      "workload_vus": null,
+      "duration_seconds": null,
+      "run_intent": null,
+      "sla_p95_ms": null,
+      "sla_p99_ms": null,
+      "sla_error_rate": null,
+      "sla_min_tps": null,
+      "auth_type": null,
+      "auth_credential_ref": null,
+      "data_csv_ref": null,
+      "engine": null,
+      "target_confirmed": false,
+      "filled_slots": {}
+    },
+    "workload_model": null,
+    "plan": {
+      "plan_id": "jmeter-plan-88ae43ad",
+      "title": "",
+      "engine": "jmeter",
+      "run_intent": "regression",
+      "targets": [
+        {
+          "name": "login",
+          "method": "GET",
+          "url": "http://127.0.0.1:52426/login",
+          "headers": {},
+          "body_template": null
+        },
+        {
+          "name": "profile",
+          "method": "GET",
+          "url": "http://127.0.0.1:52426/profile",
+          "headers": {},
+          "body_template": null
+        }
+      ],
+      "workload": {
+        "model": "closed",
+        "mode": "ramping_arrival_rate",
+        "target_rate_rps": null,
+        "ramp_stages": [],
+        "virtual_users": 3,
+        "hold_seconds": 4,
+        "think_time_ms": 100
+      },
+      "smoke": {
+        "vus": 1,
+        "iterations": 3,
+        "expect_status": [
+          200,
+          201
+        ],
+        "expect_extract": []
+      },
+      "data_params": [],
+      "correlations": [
+        {
+          "extract": "ticket",
+          "from_path": "session.credential",
+          "into_header": "Authorization",
+          "header_prefix": "Bearer "
+        }
+      ],
+      "assertions": [],
+      "sla": {
+        "p95_ms": null,
+        "p99_ms": 10000.0,
+        "error_rate": 0.01,
+        "min_tps": null
+      },
+      "baseline_ref": null,
+      "topology": {
+        "backend": "auto",
+        "injector_count": 0
+      },
+      "limits": {
+        "max_vus": 2000,
+        "max_rate_rps": 1000,
+        "max_duration_seconds": 1800
+      }
+    },
+    "run": {
+      "run_id": "perf-run-03c77784",
+      "plan_id": "jmeter-plan-88ae43ad",
+      "engine": "jmeter",
+      "backend": "docker",
+      "container_or_cluster": "0d4aa6ae83118e334d5daadab0601a211072772eb695ca9960848be788989a38",
+      "status": "completed",
+      "smoke_result": {
+        "passed": true,
+        "checked_status": [
+          200
+        ],
+        "extracted": {},
+        "detail": "冒烟验证通过",
+        "evidence": {
+          "status": "saved",
+          "missing_artifacts": [],
+          "error": ""
+        },
+        "request_validation": {
+          "status": "passed",
+          "targets": [
+            {
+              "index": 0,
+              "name": "login",
+              "expected_status": [
+                200,
+                201
+              ],
+              "observed_status": [
+                200
+              ],
+              "checks": [
+                {
+                  "name": "qa_status_0",
+                  "passes": 3,
+                  "fails": 0,
+                  "passed": true
+                }
+              ]
+            },
+            {
+              "index": 1,
+              "name": "profile",
+              "expected_status": [
+                200,
+                201
+              ],
+              "observed_status": [
+                200
+              ],
+              "checks": [
+                {
+                  "name": "qa_status_1",
+                  "passes": 3,
+                  "fails": 0,
+                  "passed": true
+                }
+              ]
+            }
+          ],
+          "correlations": [
+            {
+              "index": 0,
+              "name": "ticket",
+              "from_target": "login",
+              "from_path": "session.credential",
+              "extraction": {
+                "name": "qa_extract_0",
+                "passes": 3,
+                "fails": 0,
+                "passed": true
+              },
+              "into_target": "profile",
+              "into_header": "Authorization",
+              "binding": {
+                "name": "qa_dependency_0",
+                "passes": 3,
+                "fails": 0,
+                "passed": true
+              }
+            }
+          ],
+          "checked_status": [
+            200
+          ],
+          "extracted": {},
+          "missing_checks": [],
+          "failed_checks": []
+        }
+      },
+      "started_at": "2026-10-09T07:01:04.413525",
+      "completed_at": "2026-10-09T07:01:16.856122",
+      "result_artifact": "rustfs://qa-agent/performance-evidence/1dfa7b0f-d6a9-4ed4-8383-6f0800138732/36968ca2-c51b-4a4b-b557-f706fa279994/f0f902d9b333464b8e3c3d73319e09d4/dec916c1f16c03a387acd4126c814bfec8785e1b8c5030859e40a3fe08ff8521/report/statistics.json",
+      "raw_metrics": {
+        "samples": 84,
+        "throughput_tps": 22.75189599133261,
+        "avg_ms": 4.80952380952381,
+        "min_ms": 3.0,
+        "max_ms": 40.0,
+        "p50_ms": 4.0,
+        "p90_ms": 5.0,
+        "p95_ms": 5.75,
+        "p99_ms": 40.0,
+        "error_rate": 0.0,
+        "error_count": 0,
+        "status_codes": {},
+        "thresholds": {},
+        "raw_data": {
+          "Total": {
+            "transaction": "Total",
+            "sampleCount": 84,
+            "errorCount": 0,
+            "errorPct": 0.0,
+            "meanResTime": 4.80952380952381,
+            "medianResTime": 4.0,
+            "minResTime": 3.0,
+            "maxResTime": 40.0,
+            "pct1ResTime": 5.0,
+            "pct2ResTime": 5.75,
+            "pct3ResTime": 40.0,
+            "throughput": 22.75189599133261,
+            "receivedKBytesPerSec": 4.121559283586132,
+            "sentKBytesPerSec": 3.666076990790899
+          },
+          "profile": {
+            "transaction": "profile",
+            "sampleCount": 42,
+            "errorCount": 0,
+            "errorPct": 0.0,
+            "meanResTime": 4.30952380952381,
+            "medianResTime": 4.0,
+            "minResTime": 3.0,
+            "maxResTime": 6.0,
+            "pct1ResTime": 5.0,
+            "pct2ResTime": 5.0,
+            "pct3ResTime": 6.0,
+            "throughput": 15.245009074410165,
+            "receivedKBytesPerSec": 2.426695780399274,
+            "sentKBytesPerSec": 2.888214609800363
+          },
+          "login": {
+            "transaction": "login",
+            "sampleCount": 42,
+            "errorCount": 0,
+            "errorPct": 0.0,
+            "meanResTime": 5.309523809523812,
+            "medianResTime": 4.0,
+            "minResTime": 3.0,
+            "maxResTime": 40.0,
+            "pct1ResTime": 5.0,
+            "pct2ResTime": 7.700000000000003,
+            "pct3ResTime": 40.0,
+            "throughput": 11.712214166201896,
+            "receivedKBytesPerSec": 2.3790435025097603,
+            "sentKBytesPerSec": 1.5555284439486894
+          },
+          "__jtl": "timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,URL,Latency,IdleTime,Connect,\"qa_extract_0\",\"qa_dependency_0\"\n1791529267679,5,login,200,OK,Performance-journey 1-2,text,true,,208,136,2,2,http://host.docker.internal:52426/login,5,0,3,true,null\n1791529267467,40,login,200,OK,Performance-journey 1-1,text,true,,208,136,1,1,http://host.docker.internal:52426/login,36,0,28,true,null\n1791529268014,8,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,7,0,5,true,null\n1791529268405,4,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529268405,5,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529268404,6,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,6,0,4,true,true\n1791529268511,4,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529268511,5,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529268511,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529268619,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529268619,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529268619,5,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529268724,5,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529268724,5,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529268724,5,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529268832,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529268832,5,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529268832,5,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529268938,5,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,2,true,true\n1791529268937,6,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,6,0,3,true,true\n1791529268938,5,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,2,true,true\n1791529269044,5,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529269045,4,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529269045,5,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,2,true,true\n1791529269150,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529269150,4,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529269150,4,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529269256,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529269256,4,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529269257,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529269361,4,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529269361,4,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529269361,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529269468,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529269467,5,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529269468,4,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529269573,4,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529269572,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529269572,5,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529269679,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529269679,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529269679,5,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529269784,5,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529269784,5,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529269784,5,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529269891,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529269891,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529269892,4,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529269996,4,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529269996,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529269996,5,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529270102,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529270102,4,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529270102,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529270207,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529270207,4,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529270207,4,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529270312,5,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529270313,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529270313,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529270418,4,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,3,0,2,true,true\n1791529270417,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529270418,4,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529270523,5,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529270523,5,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,5,0,3,true,true\n1791529270523,5,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,3,true,true\n1791529270630,3,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,3,0,2,true,true\n1791529270629,4,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529270629,5,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529270735,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529270735,4,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529270735,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529270839,4,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529270839,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529270839,5,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,5,0,3,true,true\n1791529270945,3,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,3,0,2,true,true\n1791529270945,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,3,0,2,true,true\n1791529270945,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529271049,4,login,200,OK,Performance-journey 1-2,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529271049,4,login,200,OK,Performance-journey 1-1,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,2,true,true\n1791529271049,4,login,200,OK,Performance-journey 1-3,text,true,,208,136,3,3,http://host.docker.internal:52426/login,4,0,3,true,true\n1791529271155,4,profile,200,OK,Performance-journey 1-3,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529271155,4,profile,200,OK,Performance-journey 1-2,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n1791529271155,4,profile,200,OK,Performance-journey 1-1,text,true,,163,194,3,3,http://host.docker.internal:52426/profile,4,0,2,true,true\n"
+        }
+      },
+      "engine_thresholds": {},
+      "html_report_artifact": "",
+      "stdout_tail": "Creating summariser <summary>\nCreated the tree successfully using /work/test.jmx\nStarting standalone test @ October 9, 2026 9:01:06 AM CEST (1791529266631)\nWaiting for possible Shutdown/StopTestNow/HeapDump/ThreadDump message on port 4445\nsummary =     84 in 00:00:04 =   21.0/s Avg:     4 Min:     3 Max:    40 Err:     0 (0.00%)\nTidying up ...    @ October 9, 2026 9:01:11 AM CEST (1791529271165)\n... end of run\n",
+      "exit_code": 0,
+      "evidence": {
+        "status": "saved",
+        "missing_artifacts": [],
+        "error": ""
+      }
+    },
+    "smoke_result": {
+      "passed": true,
+      "checked_status": [
+        200
+      ],
+      "extracted": {},
+      "detail": "冒烟验证通过",
+      "evidence": {
+        "status": "saved",
+        "missing_artifacts": [],
+        "error": ""
+      },
+      "request_validation": {
+        "status": "passed",
+        "targets": [
+          {
+            "index": 0,
+            "name": "login",
+            "expected_status": [
+              200,
+              201
+            ],
+            "observed_status": [
+              200
+            ],
+            "checks": [
+              {
+                "name": "qa_status_0",
+                "passes": 3,
+                "fails": 0,
+                "passed": true
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "name": "profile",
+            "expected_status": [
+              200,
+              201
+            ],
+            "observed_status": [
+              200
+            ],
+            "checks": [
+              {
+                "name": "qa_status_1",
+                "passes": 3,
+                "fails": 0,
+                "passed": true
+              }
+            ]
+          }
+        ],
+        "correlations": [
+          {
+            "index": 0,
+            "name": "ticket",
+            "from_target": "login",
+            "from_path": "session.credential",
+            "extraction": {
+              "name": "qa_extract_0",
+              "passes": 3,
+              "fails": 0,
+              "passed": true
+            },
+            "into_target": "profile",
+            "into_header": "Authorization",
+            "binding": {
+              "name": "qa_dependency_0",
+              "passes": 3,
+              "fails": 0,
+              "passed": true
+            }
+          }
+        ],
+        "checked_status": [
+          200
+        ],
+        "extracted": {},
+        "missing_checks": [],
+        "failed_checks": []
+      }
+    },
+    "report": {
+      "report_id": "rpt-e0ca9d81",
+      "run_id": "perf-run-03c77784",
+      "run_intent": "regression",
+      "metrics": {
+        "samples": 84,
+        "throughput_tps": 22.75189599133261,
+        "avg_ms": 4.80952380952381,
+        "min_ms": 3.0,
+        "max_ms": 40.0,
+        "p50_ms": 4.0,
+        "p90_ms": 5.0,
+        "p95_ms": 5.75,
+        "p99_ms": 40.0,
+        "error_rate": 0.0
+      },
+      "error_breakdown": {
+        "protocol_errors": 0,
+        "application_errors": 0,
+        "expected_throttle": 0
+      },
+      "sla_result": {
+        "passed": true,
+        "violations": [],
+        "missing_metrics": []
+      },
+      "engine_threshold_crosscheck": {
+        "agree": true,
+        "detail": "引擎未输出 thresholds"
+      },
+      "baseline_comparison": {
+        "p95_delta_pct": -4.17,
+        "regressed": false
+      },
+      "load_side_observations": [
+        "长尾效应明显 (P99/P95=7.0x)，可能存在 GC 或锁竞争"
+      ],
+      "bottleneck_note": "以上为负载侧观测，根因需结合服务端监控（CPU/GC/连接池/DB）确认",
+      "verdict": "pass",
+      "report_markdown": "# 性能测试报告 (rpt-e0ca9d81)\n\n**运行 ID**: perf-run-03c77784\n**意图**: regression\n**结论**: pass\n**引擎状态**: completed；退出码: 0\n**原件状态**: saved\n**响应核验**: passed\n\n## 核心指标\n\n| 指标 | 值 |\n|------|-----|\n| 样本数 | 84 |\n| 吞吐量 | 22.8 tps |\n| 平均延迟 | 4.8 ms |\n| P50 | 4.0 ms |\n| P90 | 5.0 ms |\n| P95 | 5.8 ms |\n| P99 | 40.0 ms |\n| 错误率 | 0.00% |\n\n## 基线对比\n\n- P95 变化: ↓ 4.2%\n- 回归判定: 否\n\n## 负载侧观测\n\n- 长尾效应明显 (P99/P95=7.0x)，可能存在 GC 或锁竞争\n\n> 以上为负载侧观测，根因需结合服务端监控（CPU/GC/连接池/DB）确认\n",
+      "report_html": "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\">\n<title>性能报告 rpt-e0ca9d81</title>\n<style>\nbody{font-family:system-ui;max-width:800px;margin:2rem auto;padding:0 1rem}\ntable{border-collapse:collapse;width:100%}\nth,td{border:1px solid #ddd;padding:8px;text-align:left}\nth{background:#f5f5f5}\n.pass{color:#16a34a}.fail{color:#dc2626}.baseline{color:#2563eb}.inconclusive{color:#b45309}\n</style></head><body>\n<h1>性能测试报告 <span class=\"pass\">[PASS]</span></h1>\n<p>运行 ID: perf-run-03c77784 | 意图: regression</p>\n<p>引擎状态: completed | 退出码: 0</p>\n<p>原件状态: saved</p>\n<p>响应核验: passed</p>\n<h2>核心指标</h2><table><tr><th>指标</th><th>值</th></tr>\n<tr><td>样本数</td><td>84</td></tr>\n<tr><td>吞吐量</td><td>22.8 tps</td></tr>\n<tr><td>P95</td><td>5.8 ms</td></tr>\n<tr><td>P99</td><td>40.0 ms</td></tr>\n<tr><td>错误率</td><td>0.00%</td></tr>\n</table>\n<h2>负载侧观测</h2><ul>\n<li>长尾效应明显 (P99/P95=7.0x)，可能存在 GC 或锁竞争</li>\n</ul>\n<blockquote>以上为负载侧观测，根因需结合服务端监控（CPU/GC/连接池/DB）确认</blockquote>\n</body></html>",
+      "execution_status": "completed",
+      "engine_exit_code": 0,
+      "evidence_status": "saved",
+      "evidence_warning": "",
+      "request_validation": {
+        "status": "passed",
+        "targets": [
+          {
+            "index": 0,
+            "name": "login",
+            "expected_status": [
+              200,
+              201
+            ],
+            "observed_status": [
+              200
+            ],
+            "checks": [
+              {
+                "name": "qa_status_0",
+                "passes": 42,
+                "fails": 0,
+                "passed": true
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "name": "profile",
+            "expected_status": [
+              200,
+              201
+            ],
+            "observed_status": [
+              200
+            ],
+            "checks": [
+              {
+                "name": "qa_status_1",
+                "passes": 42,
+                "fails": 0,
+                "passed": true
+              }
+            ]
+          }
+        ],
+        "correlations": [
+          {
+            "index": 0,
+            "name": "ticket",
+            "from_target": "login",
+            "from_path": "session.credential",
+            "extraction": {
+              "name": "qa_extract_0",
+              "passes": 42,
+              "fails": 0,
+              "passed": true
+            },
+            "into_target": "profile",
+            "into_header": "Authorization",
+            "binding": {
+              "name": "qa_dependency_0",
+              "passes": 42,
+              "fails": 0,
+              "passed": true
+            }
+          }
+        ],
+        "checked_status": [
+          200
+        ],
+        "extracted": {},
+        "missing_checks": [],
+        "failed_checks": []
+      }
+    },
+    "failure_analysis": {},
+    "intake_complete": false,
+    "doc_resolution_status": {},
+    "resolved_endpoint": {},
+    "missing_doc_reason": "",
+    "errors": [],
+    "phase_history": [
+      {
+        "from": "plan_resolved",
+        "to": "script_built",
+        "at": "2026-10-09T07:00:55.257589"
+      },
+      {
+        "from": "script_built",
+        "to": "guard_passed",
+        "at": "2026-10-09T07:00:55.258173"
+      },
+      {
+        "from": "guard_passed",
+        "to": "smoke_validated",
+        "at": "2026-10-09T07:01:04.413525"
+      },
+      {
+        "from": "smoke_validated",
+        "to": "load_running",
+        "at": "2026-10-09T07:01:04.413525"
+      },
+      {
+        "from": "load_running",
+        "to": "result_collected",
+        "at": "2026-10-09T07:01:16.857626"
+      },
+      {
+        "from": "result_collected",
+        "to": "analyzed",
+        "at": "2026-10-09T07:01:16.863337"
+      },
+      {
+        "from": "analyzed",
+        "to": "report_ready",
+        "at": "2026-10-09T07:01:16.869176"
+      }
+    ],
+    "created_at": "2026-10-09T07:00:55.239080",
+    "updated_at": "2026-10-09T07:01:16.869176"
+  }
+}
