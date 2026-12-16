@@ -264,7 +264,24 @@ async def test_admitted_context_reaches_sdk_and_next_turn_reuses_the_published_n
                 source = RuntimeCheckpointSource.model_validate(owner.runtime_owner.model_dump(exclude={"owner_token"}))
                 adapter = h.runtime._deep_agent_bound_runtime_adapter
                 async with adapter.open_native_reader(graph_input, source=source) as (agent, saver):
-                    terminal = await agent.aget_state({"configurable": {"thread_id": h.binding.thread_id}})
+                    thread = {"configurable": {"thread_id": h.binding.thread_id}}
+                    terminal = await agent.aget_state(thread)
+                    if approval and index == 0:
+                        from src.schemas.framework_summary import require_summary_source_proof
+
+                        ledger = await calls.snapshot(h.binding)
+                        initial, repeated = [item.intent for item in ledger.calls if item.intent.purpose == "summary"]
+                        pending, = [snapshot async for snapshot in agent.aget_state_history(thread)
+                            if any(f"{task.name}:{task.id}" == repeated.checkpoint_namespace for task in snapshot.tasks)]
+                        prior = pending.values["_summarization_event"]
+                        assert prior["summary_message"].id is None
+                        assert repeated.summary_source_message_ids[:prior["cutoff_index"]] == initial.summary_source_message_ids
+                        require_summary_source_proof(pending.values, repeated.summary_source_message_ids,
+                            repeated.summary_source_sha256)
+                        drift = {**pending.values, "_summarization_event": {**prior, "file_path": "/changed"}}
+                        with pytest.raises(ValueError, match="differ"):
+                            require_summary_source_proof(drift, repeated.summary_source_message_ids,
+                                repeated.summary_source_sha256)
                 assert not terminal.next and not terminal.tasks and not terminal.interrupts
                 assert messages_to_dict(terminal.values["messages"]) == asset["framework_messages"]
                 event = terminal.values["_summarization_event"]

@@ -1,14 +1,12 @@
 """Explicit policy wiring for main, named subagent and summary model calls."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 import logging
-import hashlib
-import json
 
 from langchain.agents.middleware.internal_call_transformer import internal_call_metadata
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.messages.utils import get_buffer_string
-from langchain_core.messages import messages_to_dict
 from langgraph.runtime import get_runtime
 from deepagents.backends import StateBackend
 from src.application.deep_agents.result_projection import DeepAgentRuntimeError
@@ -16,12 +14,28 @@ from src.application.deep_agents.result_projection import DeepAgentRuntimeError
 from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
 from src.application.models.framework_model_call_policy import graph_model_logical_call_id
 from src.application.models.framework_model_observation import observe_framework_model
+from src.schemas.framework_summary import summary_source_proof
 from deepagents.middleware.summarization import (
     DEEPAGENTS_DEFAULT_SUMMARY_PROMPT, SummarizationMiddleware, compute_summarization_defaults,
 )
 
 
 logger = logging.getLogger(__name__)
+_summary_state = ContextVar("framework_summary_state", default=None)
+
+
+class _BoundSummarizationMiddleware(SummarizationMiddleware):
+    # Keep the pinned SDK slot: a second summarizer would bypass the ledger.
+    name = "SummarizationMiddleware"
+
+    async def awrap_model_call(self, request, handler):
+        # The SDK callback receives only trimmed messages. Keep the originating
+        # native event local to this model invocation, including child branches.
+        token = _summary_state.set(request.state)
+        try:
+            return await super().awrap_model_call(request, handler)
+        finally:
+            _summary_state.reset(token)
 
 
 def governed_summarization(*, policy, owner, model, model_key, backend, branch_name=None,
@@ -38,13 +52,12 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
         nonlocal selected_consumed
         prompt = DEEPAGENTS_DEFAULT_SUMMARY_PROMPT.format(messages=get_buffer_string(messages, format="xml"))
         request_messages = [HumanMessage(content=prompt)]
-        source_rows = messages_to_dict(messages)
-        source_ids = [row["data"].get("id") for row in source_rows]
-        if not source_ids or any(not item for item in source_ids):
-            raise DeepAgentRuntimeError("Summary source messages require stable identities.")
-        source_sha256 = hashlib.sha256(
-            json.dumps(source_rows, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        try:
+            source_ids, source_sha256 = summary_source_proof(messages, _summary_state.get() or {})
+        except ValueError as exc:
+            logger.warning("framework_summary_source_rejected", extra={
+                "binding_id": owner.binding.binding_id, "source_message_count": len(messages)})
+            raise DeepAgentRuntimeError("Summary source messages require stable identities.") from exc
         execution_info = get_runtime().execution_info
         arguments = dict(owner=owner, model_key=model_key, execution_info=execution_info,
             branch_name=branch_name, purpose="summary", messages=request_messages, tools=[], options={},
@@ -81,7 +94,7 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
         return summary
 
     defaults = compute_summarization_defaults(model)
-    return SummarizationMiddleware(model=model, backend=backend, trigger=defaults["trigger"],
+    return _BoundSummarizationMiddleware(model=model, backend=backend, trigger=defaults["trigger"],
         keep=defaults["keep"], truncate_args_settings=defaults["truncate_args_settings"], summarizer=summarize)
 
 

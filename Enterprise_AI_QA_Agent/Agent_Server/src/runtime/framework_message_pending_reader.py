@@ -38,6 +38,7 @@ from src.runtime.framework_tool_materials import read_projected_job_outputs, rea
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.schemas.framework_approval import framework_tool_call_id, approval_value_hash
 from src.schemas.framework_graph_input import FRAMEWORK_SUBAGENT_PAUSE_KEY, FrameworkPreparedGraphInputAsset
+from src.schemas.framework_summary import require_summary_source_proof
 from src.schemas.framework_native_task import CHILD_EXECUTION_KEY, FrameworkNativeToolTask, NATIVE_TASK_KEY
 from src.schemas.framework_model_call import FrameworkModelCallRecord, FrameworkModelEvidenceUpload
 from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY, parse_tool_projection
@@ -99,18 +100,12 @@ def require_settled_pending_model_call(binding, source, native, prefix_budget, b
     if intent.purpose == "summary":
         _require(intent.summary_source_message_ids is not None and intent.summary_source_sha256 is not None,
             "Summary model response has no graph source proof")
-        messages = native.snapshot.values.get("messages", [])
-        rows = messages_to_dict(messages)
-        by_id = {row["data"].get("id"): row for row in rows}
-        _require(intent.summary_source_message_ids is not None
-            and all(item in by_id for item in intent.summary_source_message_ids),
-            "Summary model response has no exact native source messages")
-        source_rows = [by_id[item] for item in intent.summary_source_message_ids]
-        source_sha256 = hashlib.sha256(
-            json.dumps(source_rows, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        _require(source_sha256 == intent.summary_source_sha256,
-            "Summary model response source messages differ from native checkpoint")
+        try:
+            require_summary_source_proof(snapshot.values, intent.summary_source_message_ids,
+                intent.summary_source_sha256)
+        except ValueError as exc:
+            raise FrameworkMessageStageRecoveryRequired(
+                "Summary model response source messages differ from native checkpoint") from exc
         logical = graph_model_logical_call_id(binding, branch_id="root",
             checkpoint_namespace=f"{task.name}:{task.id}", task_id=task.id, purpose="summary")
     # Fixed SDK _algo.py injects a task-scoped namespace into ExecutionInfo;

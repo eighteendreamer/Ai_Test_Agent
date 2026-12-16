@@ -295,10 +295,9 @@ class FrameworkModelCallPolicy:
         """
         if ready_call is not None and completed_response is not None:
             raise ValueError("A model call cannot select both an unsent reservation and a completed response")
+        # Compare the callback's current source proof against the frozen intent.
+        # A byte-identical prompt alone does not establish message identity.
         if ready_call is not None:
-            if ready_call.intent.purpose == "summary":
-                summary_source_message_ids = ready_call.intent.summary_source_message_ids
-                summary_source_sha256 = ready_call.intent.summary_source_sha256
             try:
                 await self._calls.execution_deadline(owner, before_execution=True)
                 self._calls._require_unsent_reservation(ready_call)
@@ -324,9 +323,6 @@ class FrameworkModelCallPolicy:
             return await self._invoke_intent(owner=owner, intent=intent, send=send, usage_reader=model_usage,
                 envelope=envelope, response_kind="langchain_messages", model_visible_input_tokens=model_visible_input_tokens)
         if completed_response is not None:
-            if completed_response.intent.purpose == "summary":
-                summary_source_message_ids = completed_response.intent.summary_source_message_ids
-                summary_source_sha256 = completed_response.intent.summary_source_sha256
             result = await self.restore_completed_graph(owner=owner, expected=completed_response,
                 model=model, model_key=model_key, execution_info=execution_info, branch_name=branch_name,
                 purpose=purpose, messages=messages, tools=tools, options=options,

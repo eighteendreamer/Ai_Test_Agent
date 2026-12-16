@@ -229,6 +229,40 @@ async def completed_graph(harness, monkeypatch, transport="openai_chat_completio
 
 
 @pytest.mark.asyncio
+async def test_completed_summary_rechecks_current_sources_even_when_prompt_is_unchanged(harness, monkeypatch):
+    from tests.test_framework_model_policy import execute, force_summary, history
+
+    force_summary(monkeypatch)
+    with _provider("openai_chat_completions") as (url, requests):
+        async with governed(harness, _config("openai_chat_completions", url)) as h:
+            wire_evidence(h, monkeypatch)
+            invoke = h.policy.invoke
+            summaries = []
+
+            async def capture(**kwargs):
+                if kwargs["purpose"] == "summary":
+                    summaries.append(kwargs)
+                return await invoke(**kwargs)
+
+            async def forbidden_send():
+                pytest.fail("Reading a settled summary must never send")
+
+            monkeypatch.setattr(h.policy, "invoke", capture)
+            await execute(h, history(h.request))
+            arguments, = summaries
+            before = await h.calls.snapshot(h.binding)
+            summary, main = before.calls
+            assert summary.intent.purpose == "summary" and main.intent.purpose == "agent"
+            replay = {**arguments, "completed_response": summary, "send": forbidden_send}
+            assert (await invoke(**replay)).result[0].text == "fixture answer"
+            for drift in ({"summary_source_message_ids": ["different-id"]},
+                          {"summary_source_sha256": "0" * 64}):
+                with pytest.raises(ValueError, match="frozen request"):
+                    await invoke(**{**replay, **drift})
+            assert await h.calls.snapshot(h.binding) == before and len(requests) == 2
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("transport", TRANSPORTS)
 async def test_completed_graph_response_reads_original_messages_without_another_send(harness, monkeypatch, transport):
     async with completed_graph(harness, monkeypatch, transport) as (h, arguments, original, before, call, requests):
