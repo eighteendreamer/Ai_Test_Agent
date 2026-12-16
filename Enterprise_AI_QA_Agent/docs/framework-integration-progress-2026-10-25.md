@@ -43591,3 +43591,15 @@ Agent_Server 下沿 §1301 单元命令。f1303red 选择 tests/test_framework_d
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.2–14.3、§17.2.5/H12 | §1062/1064、§1303 | framework_database_backup_inventory、framework_backup_manifest、framework_backup_retention_audit、test_framework_database_manifest、质量门 | 3 红→6 过，另 1 红→124 过 | 真实同快照采集和还原、制品交接、存量处置、生产窗口及 §1078 保留 | 本节同提交，见 git log |
+
+## 1304. v4 F §14.2–14.3、§17.2.5/H12，旧队列、ToolJob 与原生备份同快照（2026-12-16）
+
+承接 §1303 99a77d9f1。原生采集只查 runtime_binding 非空任务，§1062 的聚合另开事务。沿原 REPEATABLE READ READ ONLY 和 pg_dump 导出游标，显式 --include-work-activity 才采集 v7/v8，默认 v5/v6 不变。按 PostgresSessionStore 的 pending_turn.turn_id 读取是否匹配，沿原审批 metadata.tool_job_id 匹配字符串身份并限制同会话。只输出计数，私有文件不选正文和凭据。未触发旧任务、改审批或迁移业务表。
+
+沿 §1302 命令和环境。f1304red 选择 tests/test_framework_postgres_inventory_backup.py::test_work_inventory_preserves_legacy_tasks_and_job_in_native_restore tests/test_framework_postgres_inventory_backup.py::test_paired_dump_cli_publishes_matching_snapshot_metadata，2 败 1 过，CLI 不认识新选项，另有夹具复用 Session 版本造成 SessionWriteConflictError。改用新建 Session 后 f1304sample 单跑前者，1 败，unexpected keyword argument 'include_work_activity'。f1304green 在原组增加 tests/test_framework_postgres_inventory_backup.py::test_recovery_point_cli_publishes_closure_with_matching_exported_snapshot，5 过／38.97s。补单独观察 CLI 的计数和隐私断言后 f1304wide 选择 tests/test_framework_postgres_inventory_backup.py tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_runner_backup.py，199 过／177.72s，JUnit SHA256 ead2ae921f3e4e985c4cd22d26c3565250711126725787700b514d05525002ac。各组 0 skip、0 deselect。
+
+三条旧消息经原 dispatcher 入队，ToolJob 和两份跨会话审批为脱敏实库夹具。原会话 completed、审批 approved、Job waiting_approval 且 started_at 空。独立 CLI 读后全库摘要不变。测试在读完清单后通过另一连接改源库 Job 为 running，pg_restore 后仍读回原待批状态，只有同会话审批关联。恢复库所有用户表行摘要与并发写之前一致。未执行工具。扩大组中继断连 0，DB4 空且无其他连接，DB5/6/12 原摘要不变。自有 PG 停机核验释放，未连共享主库或拉镜像。限定 compileall、diff check 通过，无独立 lint/类型工具。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.2–14.3、§17.2.5/H12 | §1062/1064、§1303–1304 | runtime/cli framework_database_backup_inventory、test_framework_postgres_inventory_backup、runtime-route-controls、质量门 | 2 败 1 过，修夹具再 1 红，5 过→199 过 | 独立制品与四存储恢复、真实存量处置、跨主机及生产窗口。保留 §1078 | 本节同提交，见 git log |

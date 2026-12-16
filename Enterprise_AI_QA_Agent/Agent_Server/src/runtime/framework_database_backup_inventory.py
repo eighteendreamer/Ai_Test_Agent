@@ -784,8 +784,50 @@ def _cleanup_retention_status(row):
     return "unknown" if row["status"] in {"running", "failed"} else "drifted"
 
 
+def _read_work_inventory(cur, inventory: FrameworkDatabaseBackupInventory) -> FrameworkDatabaseBackupInventory:
+    """Observe legacy work on the inventory cursor, before the dump exporter releases its snapshot."""
+    tables, presence = inventory.source_tables, inventory.table_presence
+    sessions, approvals = {}, {}
+    tasks, jobs = [], []
+    if presence["session"]:
+        cur.execute(sql.SQL("SELECT id,status,metadata->'pending_turn'->>'turn_id' AS pending_turn_id FROM {}")
+            .format(sql.Identifier(tables["session"])))
+        sessions = {row["id"]: row for row in cur.fetchall()}
+    if presence["agent_task"]:
+        cur.execute(sql.SQL(
+            "SELECT id AS task_id,operation,status,result_status,session_id,turn_id,attempt_no,updated_at "
+            "FROM {} WHERE runtime_binding IS NULL ORDER BY id"
+        ).format(sql.Identifier(tables["agent_task"])))
+        for row in cur.fetchall():
+            session = sessions.get(row["session_id"])
+            tasks.append(FrameworkUnboundTaskReference(**row, session_status=session["status"] if session else None,
+                pending_turn_matches=session["pending_turn_id"] == row["turn_id"] if session else None))
+    if presence["approval"] and presence["tool_job"]:
+        cur.execute(sql.SQL(
+            "SELECT id,session_id,metadata->>'tool_job_id' AS job_id FROM {} "
+            "WHERE jsonb_typeof(metadata->'tool_job_id')='string' ORDER BY id"
+        ).format(sql.Identifier(tables["approval"])))
+        for row in cur.fetchall():
+            approvals.setdefault((row["session_id"], row["job_id"]), []).append(row["id"])
+    if presence["tool_job"]:
+        cur.execute(sql.SQL(
+            "SELECT id AS tool_job_id,session_id,turn_id,tool_key,status,attempt,updated_at,started_at "
+            "FROM {} ORDER BY id"
+        ).format(sql.Identifier(tables["tool_job"])))
+        for row in cur.fetchall():
+            session = sessions.get(row["session_id"])
+            jobs.append(FrameworkToolJobRetentionReference(**row, session_status=session["status"] if session else None,
+                approval_ids=tuple(approvals.get((row["session_id"], row["tool_job_id"]), ()))))
+    result = FrameworkDatabaseBackupInventory.model_validate(inventory.model_copy(update={
+        "schema_version": 7, "unbound_task_references": tuple(tasks), "tool_job_references": tuple(jobs)}))
+    LOGGER.info("framework_inventory_work_observed", extra={"unbound_task_count": len(tasks),
+        "tool_job_count": len(jobs), "tool_job_captured": presence["tool_job"]})
+    return result
+
+
 def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequence[str | Path] = (),
-    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()) -> FrameworkDatabaseBackupInventory:
+    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = (),
+    include_work_activity: bool = False) -> FrameworkDatabaseBackupInventory:
     db = settings.database
     schema = _table_name(settings.deep_agents.checkpoint_schema)
     tables = {
@@ -826,6 +868,8 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
             for operation in ("parse", "diff", "impact") for kind in ("tasks", "snapshots")},
         **{name: schema + "." + name for name in ("checkpoints", "checkpoint_blobs", "checkpoint_writes")},
     }
+    if include_work_activity:
+        tables["tool_job"] = _table_name(db.postgres_tool_job_table)
     cur.execute("SELECT current_database() AS database,current_timestamp AS observed_at, "
         "pg_current_snapshot()::text AS snapshot")
     point = dict(cur.fetchone())
@@ -1253,16 +1297,17 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     LOGGER.info("framework_approval_application_inventory_observed",extra={
         "result_count":len(approval_references),"schema_relation":tables["approval_decision"],
         "schema_reason":"captured" if inventory.approval_application_captured else "table_unavailable"})
-    return inventory
+    return _read_work_inventory(cur, inventory) if include_work_activity else inventory
 
 
 def _capture_database_inventory_sync(settings, *, runner_state_paths: Sequence[str | Path] = (),
-    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()) -> FrameworkDatabaseBackupInventory:
+    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = (),
+    include_work_activity: bool = False) -> FrameworkDatabaseBackupInventory:
     with postgres_connect(settings) as connection, connection.cursor() as cur:
         cur.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         try:
             inventory = _read_database_backup_inventory(settings, cur, runner_state_paths=runner_state_paths,
-                runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
+                runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots, include_work_activity=include_work_activity)
             connection.commit()
             LOGGER.info("framework_database_backup_inventory_captured", extra={"object_count": (
                 len(inventory.model_evidence_objects) + len(inventory.tool_artifact_references)
@@ -1276,7 +1321,8 @@ def _capture_database_inventory_sync(settings, *, runner_state_paths: Sequence[s
 
 
 async def capture_database_backup_inventory(settings, *, runner_state_paths: Sequence[str | Path] = (),
-    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()) -> FrameworkDatabaseBackupInventory:
+    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = (),
+    include_work_activity: bool = False) -> FrameworkDatabaseBackupInventory:
     """Capture all configured reference tables in one read-only transaction.
 
     No upstream counterpart (checked: selected-checkpoint closure, PostgreSQL
@@ -1286,12 +1332,13 @@ async def capture_database_backup_inventory(settings, *, runner_state_paths: Seq
     """
     return await asyncio.to_thread(_capture_database_inventory_sync, settings,
         runner_state_paths=runner_state_paths, runner_journal_paths=runner_journal_paths,
-        runner_local_roots=runner_local_roots)
+        runner_local_roots=runner_local_roots, include_work_activity=include_work_activity)
 
 
 def _backup_postgres_views(settings, destination, *, dump_command, timeout, selection=None,
     runner_state_paths: Sequence[str | Path] = (), runner_journal_paths: Sequence[str | Path] = (),
-    runner_local_roots: Sequence[str | Path] = ()):
+    runner_local_roots: Sequence[str | Path] = (),
+    include_work_activity: bool = False):
     from src.runtime.framework_postgres_backup import backup_postgres_database
 
     inventory = None
@@ -1301,9 +1348,9 @@ def _backup_postgres_views(settings, destination, *, dump_command, timeout, sele
     def read_snapshot(cur, snapshot_id):
         nonlocal inventory, closure, phase
         facts = _read_database_backup_inventory(settings, cur, runner_state_paths=runner_state_paths,
-            runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
+            runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots, include_work_activity=include_work_activity)
         inventory = FrameworkDatabaseBackupInventory.model_validate(facts.model_copy(update={
-            "schema_version": 6, "postgres_snapshot_id": snapshot_id}))
+            "schema_version": 8 if include_work_activity else 6, "postgres_snapshot_id": snapshot_id}))
         if selection is not None:
             phase = "closure"
             facts = closure_reader._read_backup_closure(settings, cur, selection)
@@ -1323,22 +1370,24 @@ def _backup_postgres_views(settings, destination, *, dump_command, timeout, sele
 
 def backup_postgres_database_with_inventory(settings, destination: Path, *, dump_command=("pg_dump",), timeout=120,
     runner_state_paths: Sequence[str | Path] = (), runner_journal_paths: Sequence[str | Path] = (),
-    runner_local_roots: Sequence[str | Path] = ()):
+    runner_local_roots: Sequence[str | Path] = (),
+    include_work_activity: bool = False):
     """Let the existing pg_dump exporter own both database read lifetimes."""
     reference, inventory, _ = _backup_postgres_views(settings, destination, dump_command=dump_command, timeout=timeout,
         runner_state_paths=runner_state_paths, runner_journal_paths=runner_journal_paths,
-        runner_local_roots=runner_local_roots)
+        runner_local_roots=runner_local_roots, include_work_activity=include_work_activity)
     return reference, inventory
 
 
 def backup_postgres_recovery_point(settings, destination: Path, *, source, checkpoint_config,
     dump_command=("pg_dump",), timeout=120, runner_state_paths: Sequence[str | Path] = (),
-    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()):
+    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = (),
+    include_work_activity: bool = False):
     """Read the selected closure and database inventory in the native dump exporter."""
     selection = closure_reader._prepare_backup_closure(settings, source, checkpoint_config)
     return _backup_postgres_views(settings, destination, dump_command=dump_command, timeout=timeout, selection=selection,
         runner_state_paths=runner_state_paths, runner_journal_paths=runner_journal_paths,
-        runner_local_roots=runner_local_roots)
+        runner_local_roots=runner_local_roots, include_work_activity=include_work_activity)
 
 
 def write_database_backup_inventory(destination: Path, inventory: FrameworkDatabaseBackupInventory) -> str:

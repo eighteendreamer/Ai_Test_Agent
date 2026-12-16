@@ -229,6 +229,17 @@ database inventory、本地ZIP与对象归档共同进入v2 manifest；辅助层
 
 ### 数据库范围的引用事实清单（§364）
 
+§1303–1304 增加可选的 `--include-work-activity`。请先确认维护制品已支持新读者，使用新的私有文件名。
+默认观察和配对导出仍写 v5、v6，只清点绑定任务。显式启用后，单独观察写 v7，与 PostgreSQL 归档配对写 v8。
+同一游标追加未绑定任务、原会话状态、待处理回合是否匹配、ToolJob 和同会话审批引用。
+无论是否选定 checkpoint，配对清单都必须与原生归档使用同一导出快照。CLI 摘要只增加未绑定任务数、
+ToolJob 表覆盖标记和条数。不要从未启用本选项的清单推断旧队列为空。
+
+`framework_backup_retention_audit` 对 v7、v8 输出审计 v4，`task_reference_count` 包含两类任务，
+`unbound_task_reference_count` 单列未绑定任务数。核对 `preservation_task_ids`、
+`preservation_tool_job_ids` 与 `preservation_approval_ids`。缺表记录为不完整，批准后仍等待的 Job、
+决策冲突和未知状态须保留。观察齐全不代表存量已排空。该命令不领取任务、调用工具或变更审批。
+
 `src.cli.framework_database_backup_inventory`要求显式源数据库和新私有输出文件。它在同一个
 PG `REPEATABLE READ READ ONLY`事务中读取配置表族的所有Session、注册binding、模型
 ledger/upload及ToolArtifact路径，并保留配置checkpoint schema内所有thread/namespace的

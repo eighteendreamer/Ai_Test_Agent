@@ -45,12 +45,14 @@ async def execute(args):
             raise FileNotFoundError("Paired capture output directory does not exist")
     settings = get_settings().model_copy(deep=True)
     settings.database.postgres_database = args.postgres_database
-    runner_state_paths = tuple(getattr(args, "runner_state", None) or ())
-    runner_journal_paths = tuple(getattr(args, "runner_journal", None) or ())
-    runner_local_roots = tuple(getattr(args, "runner_local_root", None) or ())
+    options = dict(
+        runner_state_paths=tuple(getattr(args, "runner_state", None) or ()),
+        runner_journal_paths=tuple(getattr(args, "runner_journal", None) or ()),
+        runner_local_roots=tuple(getattr(args, "runner_local_root", None) or ()),
+        include_work_activity=getattr(args, "include_work_activity", False),
+    )
     if archive is None:
-        inventory = await capture_database_backup_inventory(settings, runner_state_paths=runner_state_paths,
-            runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
+        inventory = await capture_database_backup_inventory(settings, **options)
     else:
         command = native_postgres_command("pg_dump", getattr(args, "postgres_docker_container", None),
             container_port=getattr(args, "postgres_docker_port", 5432))
@@ -61,12 +63,10 @@ async def execute(args):
                 raise ValueError("Checkpoint config must be a JSON object")
             pg, inventory, closure = await asyncio.to_thread(backup_postgres_recovery_point, settings, archive,
                 source=source, checkpoint_config=checkpoint_config, dump_command=command,
-                runner_state_paths=runner_state_paths, runner_journal_paths=runner_journal_paths,
-                runner_local_roots=runner_local_roots)
+                **options)
         else:
             pg, inventory = await asyncio.to_thread(backup_postgres_database_with_inventory, settings, archive,
-                dump_command=command, runner_state_paths=runner_state_paths,
-                runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
+                dump_command=command, **options)
     digest = write_database_backup_inventory(args.output, inventory)
     if reference_path is not None:
         with reference_path.open("x", encoding="utf-8") as stream:
@@ -86,6 +86,10 @@ async def execute(args):
         "generation_object_reference_count": len(inventory.generation_object_references),
         "local_file_reference_count": len(inventory.local_file_references),
         "runner_artifact_reference_count": len(inventory.runner_artifact_references)}
+    if inventory.schema_version >= 7:
+        result.update(unbound_task_reference_count=len(inventory.unbound_task_references),
+            tool_job_activity_captured=inventory.table_presence["tool_job"],
+            tool_job_reference_count=len(inventory.tool_job_references))
     if selected:
         result.update(closure_schema_version=closure.schema_version,
             closure_sha256=write_backup_closure(args.closure_output, closure))
@@ -96,6 +100,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--postgres-database", required=True, help="Explicit source database; reads configured table names")
     parser.add_argument("--output", type=Path, required=True, help="New private inventory JSON file; never replaces evidence")
+    parser.add_argument("--include-work-activity", action="store_true",
+        help="Include unbound tasks and ToolJobs in private inventory v7 (v8 with a paired dump)")
     parser.add_argument("--postgres-archive", type=Path, help="Explicit paired native PG dump in the inventory's exported snapshot")
     parser.add_argument("--postgres-reference", type=Path, help="New integrity reference for the paired PG dump")
     parser.add_argument("--postgres-docker-container", help="Use pg_dump in an already running container; starts no service")

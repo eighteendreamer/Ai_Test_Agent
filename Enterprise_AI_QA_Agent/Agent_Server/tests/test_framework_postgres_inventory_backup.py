@@ -67,8 +67,110 @@ async def test_inventory_and_dump_use_same_exported_snapshot_despite_mid_capture
 
 
 @pytest.mark.asyncio
+async def test_work_inventory_preserves_legacy_tasks_and_job_in_native_restore(
+    harness, backup_databases, postgres_commands, tmp_path, monkeypatch,
+):
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from src.runtime import framework_database_backup_inventory as inventory
+    from src.runtime.framework_postgres_backup import restore_postgres_database
+    from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+    from src.domain.models import SessionRecord
+    from src.schemas.session import SessionStatus, ToolApprovalRequest
+    from src.schemas.tool_job import ToolJobRecord
+    from tests.test_agent_task_dispatch import payload
+
+    h = harness
+    jobs = PostgresToolJobStore(h.settings)
+    await jobs.initialize()
+    session = await h.store.get_session(h.session_id)
+    session.status = SessionStatus.completed
+    await h.store.save_session(session)
+    marker = "private-work-content"
+    now = datetime.now(timezone.utc)
+    job = ToolJobRecord(id="waiting", session_id=session.id, turn_id="old-turn", call_id="call",
+        trace_id="trace", tool_key="cli-executor", tool_name="CLI", status="waiting_approval",
+        created_at=now, updated_at=now, input_payload={"private": marker}, metadata={"private": marker})
+    await jobs.save_job(job)
+    queued = {}
+    for index in range(3):
+        other = SessionRecord(id=str(uuid4()), title="Old queue", status=SessionStatus.idle,
+            session_mode=session.session_mode, runtime_mode=session.runtime_mode, mode_key=session.mode_key,
+            created_at=now, updated_at=now)
+        await h.store.save_session(other)
+        receipt = await h.dispatcher.submit(other.id, payload(marker, f"old-{index}"))
+        queued[receipt.task.id] = other.id
+    for approval_id, session_id in (("same", session.id), ("foreign", other.id)):
+        await h.store.save_approval(session_id, ToolApprovalRequest(id=approval_id, session_id=session_id,
+            tool_key=job.tool_key, tool_name=job.tool_name, reason=marker, status="approved",
+            created_at=now, resolved_at=now, metadata={"tool_job_id": job.id, "private": marker}))
+
+    old = await inventory.capture_database_backup_inventory(h.settings)
+    assert old.schema_version == 5 and not old.task_references
+    assert "tool_job" not in old.table_presence and old.tool_job_references is None
+    before = await asyncio.to_thread(database_rows, h.settings)
+    facts = await inventory.capture_database_backup_inventory(h.settings, include_work_activity=True)
+    assert await asyncio.to_thread(database_rows, h.settings) == before
+    assert facts.schema_version == 7 and facts.task_references == ()
+    assert {r.task_id: r.session_id for r in facts.unbound_task_references} == queued
+    assert all((r.status, r.attempt_no, r.session_status, r.pending_turn_matches)
+        == ("queued", 0, "idle", False) for r in facts.unbound_task_references)
+    item, = facts.tool_job_references
+    assert (item.tool_job_id, item.status, item.started_at, item.session_status, item.approval_ids) == (
+        job.id, "waiting_approval", None, "completed", ("same",))
+    assert marker not in facts.model_dump_json() and "input_payload" not in facts.model_dump_json()
+    assert "owner_token" not in facts.model_dump_json() and "lease_token" not in facts.model_dump_json()
+
+    output = tmp_path / "work-observation.json"
+    env = {key: value for key, value in os.environ.items()
+        if key.upper().split("__")[0] not in {"DATABASE", "DEEP_AGENTS"}}
+    env.update(DATABASE=h.settings.database.model_dump_json(), DEEP_AGENTS=h.settings.deep_agents.model_dump_json())
+    result = await asyncio.to_thread(subprocess.run, [sys.executable, "-m", "src.cli.framework_database_backup_inventory",
+        "--postgres-database", h.settings.database.postgres_database, "--output", str(output), "--include-work-activity"],
+        env=env, cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=120)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    summary = json.loads(result.stdout)
+    assert summary["inventory_schema_version"] == 7 and summary["unbound_task_reference_count"] == 3
+    assert summary["tool_job_activity_captured"] and summary["tool_job_reference_count"] == 1
+    observed = inventory.FrameworkDatabaseBackupInventory.model_validate_json(output.read_bytes())
+    assert observed.tool_job_references == facts.tool_job_references
+    assert observed.unbound_task_references == facts.unbound_task_references
+    assert b"framework_inventory_work_observed" in result.stderr
+    assert marker.encode() not in result.stdout + result.stderr + output.read_bytes()
+    assert all(value.encode() not in result.stdout for value in (*queued, session.id))
+    assert await asyncio.to_thread(database_rows, h.settings) == before
+
+    original = inventory._read_database_backup_inventory
+
+    def insert_after_observation(settings, cur, **options):
+        observed = original(settings, cur, **options)
+        with postgres_connect(settings) as conn, conn.cursor() as writer:
+            writer.execute(sql.SQL("UPDATE {} SET status='running',started_at=now() WHERE id=%s").format(
+                sql.Identifier(settings.database.postgres_tool_job_table)), (job.id,))
+        return observed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(inventory, "_read_database_backup_inventory", insert_after_observation)
+        pg, paired = await asyncio.to_thread(inventory.backup_postgres_database_with_inventory,
+            h.settings, tmp_path / "work.dump", dump_command=postgres_commands[0], include_work_activity=True)
+    assert paired.schema_version == 8 and paired.postgres_snapshot_id == pg.snapshot_id
+    assert paired.tool_job_references == facts.tool_job_references
+    assert paired.unbound_task_references == facts.unbound_task_references
+    assert (await jobs.get_job(job.id)).status == "running"
+    target = h.settings.model_copy(deep=True)
+    target.database.postgres_database = backup_databases.target_name
+    await asyncio.to_thread(restore_postgres_database, target, tmp_path / "work.dump", pg,
+        restore_command=postgres_commands[1])
+    restored = await inventory.capture_database_backup_inventory(target, include_work_activity=True)
+    assert restored.tool_job_references == facts.tool_job_references
+    assert restored.unbound_task_references == facts.unbound_task_references
+    assert await asyncio.to_thread(database_rows, target) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_work", [False, True])
 async def test_paired_dump_cli_publishes_matching_snapshot_metadata(
-    inventory_harness,backup_databases,postgres_commands,tmp_path,
+    inventory_harness,backup_databases,postgres_commands,tmp_path,with_work,
 ):
     from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
     from src.runtime.framework_postgres_backup import PostgresBackupReference
@@ -80,6 +182,8 @@ async def test_paired_dump_cli_publishes_matching_snapshot_metadata(
     args=[sys.executable,'-m','src.cli.framework_database_backup_inventory','--postgres-database',settings.database.postgres_database,
         '--output',str(output),'--postgres-archive',str(archive),'--postgres-reference',str(reference)]
     args += backup_cli_options("inventory")
+    if with_work:
+        args.append("--include-work-activity")
     result=await asyncio.to_thread(subprocess.run,args,env=env,capture_output=True,
         cwd=Path(__file__).resolve().parents[1],timeout=120)
     (tmp_path/'paired.stdout').write_bytes(result.stdout)
@@ -87,7 +191,14 @@ async def test_paired_dump_cli_publishes_matching_snapshot_metadata(
     assert result.returncode==0,(result.stdout,result.stderr)
     facts=FrameworkDatabaseBackupInventory.model_validate_json(output.read_bytes())
     pg=PostgresBackupReference.model_validate_json(reference.read_bytes())
-    assert facts.schema_version==6 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert facts.schema_version == (8 if with_work else 6) and facts.postgres_snapshot_id == pg.snapshot_id
+    summary = json.loads(result.stdout)
+    if with_work:
+        assert summary["unbound_task_reference_count"] == len(facts.unbound_task_references) == 0
+        assert summary["tool_job_activity_captured"] == facts.table_presence["tool_job"]
+        assert summary["tool_job_reference_count"] == len(facts.tool_job_references)
+    else:
+        assert "unbound_task_reference_count" not in summary and "tool_job_activity_captured" not in summary
     assert facts.model_call_activity_captured and len(facts.model_call_references)==2
     assert pg.archive_sha256==hashlib.sha256(archive.read_bytes()).hexdigest()
     assert json.loads(result.stdout)['inventory_sha256']==hashlib.sha256(output.read_bytes()).hexdigest()
@@ -103,7 +214,8 @@ async def test_failed_snapshot_inventory_reader_never_runs_or_publishes_dump(
 
     failure=RuntimeError('controlled-read-failure')
     def reject(*args,**options):
-        assert options=={"runner_state_paths":(),"runner_journal_paths":(),"runner_local_roots":()}
+        assert options=={"runner_state_paths":(),"runner_journal_paths":(),"runner_local_roots":(),
+            "include_work_activity":False}
         raise failure
     monkeypatch.setattr(inventory,'_read_database_backup_inventory',reject)
     monkeypatch.setattr(postgres,'_run',lambda *args,**kwargs:pytest.fail('Failed reader must precede pg_dump'))
@@ -195,8 +307,9 @@ async def test_recovery_point_closure_failure_precedes_native_dump(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("with_work", [False, True])
 async def test_recovery_point_cli_publishes_closure_with_matching_exported_snapshot(
-    inventory_harness,backup_databases,postgres_commands,tmp_path,
+    inventory_harness,backup_databases,postgres_commands,tmp_path,with_work,
 ):
     from src.runtime.framework_consistent_backup import FrameworkBackupClosure
     from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
@@ -215,6 +328,8 @@ async def test_recovery_point_cli_publishes_closure_with_matching_exported_snaps
         '--postgres-reference',str(tmp_path/'postgres-reference.json'),'--checkpoint-source',str(tmp_path/'source.json'),
         '--checkpoint-config',str(tmp_path/'checkpoint.json'),'--closure-output',str(tmp_path/'closure.json')]
     args += backup_cli_options("inventory")
+    if with_work:
+        args.append("--include-work-activity")
     result=await asyncio.to_thread(subprocess.run,args,env=env,capture_output=True,
         cwd=Path(__file__).resolve().parents[1],timeout=120)
     (tmp_path/'point.stdout').write_bytes(result.stdout)
@@ -223,6 +338,7 @@ async def test_recovery_point_cli_publishes_closure_with_matching_exported_snaps
     facts=FrameworkDatabaseBackupInventory.model_validate_json((tmp_path/'inventory.json').read_bytes())
     closure=FrameworkBackupClosure.model_validate_json((tmp_path/'closure.json').read_bytes())
     pg=PostgresBackupReference.model_validate_json((tmp_path/'postgres-reference.json').read_bytes())
+    assert facts.schema_version == (8 if with_work else 6)
     assert closure.schema_version==5 and closure.postgres_snapshot_id==facts.postgres_snapshot_id==pg.snapshot_id
     assert json.loads(result.stdout)['closure_sha256']==hashlib.sha256((tmp_path/'closure.json').read_bytes()).hexdigest()
     assert b'owner_token' not in result.stdout+result.stderr and b'rustfs://' not in result.stdout+result.stderr
