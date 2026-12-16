@@ -43906,3 +43906,15 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/C/F §5、§6、§10、H04/H08–11 | §1328 | §1324–1327 修复及原上下文／制品绑定十组 | 296 过、2 内存参数跳过，原 9 败转过 | 锁竞争历史原因、升级回滚、供应商及独立 D/E/F 门 | 本节同提交，见 git log |
+
+## 1329. v4 F §14.1–14.3、§17.2、H12，二次摘要版本与恢复改动的离线制品双向交接（2026-12-17）
+
+承接 §1328 `80ff02809`。沿 §1323 的离线固定 wheel、官方 conformance 源码、同一环境开关和独立 PG19 入口，执行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_saver_conformance.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/f1329release --junitxml=.codex-logs/f1329release.xml`。外层 14 过、0 skip、0 deselect，2625.603 秒，JUnit SHA256 `1a8f66079e857f2bf91cb93ad1b60dfe67a728e06df454e64eff7756b95a7032`。固定官方内部六类共 66 过，未提供的 delete_for_runs、copy_thread 和 prune 各 1 skip。
+
+- 使用 115 个本地 wheel，两对独立安装环境每个观测 117 项依赖。两个制品 `13eb61d08`、`eaf4bddbd` 的源码归档在两组均完全相同，SHA256 分别为 `a2be44ba3fa4c1b48b259636f87c5fb0bedd5814163e927b7449debe3957a59b`、`fa7e0fbfa63e6bd5b2681870272f32cb6030a3936bdad824ac38c703b351a8c2`。两制品都支持版本 2，不能替代 §1326 的真正旧读者对照。
+- upgrade／rollback 的原投递分别空闲 2010／2003 ms，重领阈值 1000 ms。双向 pending_after_ack 均为 0，两个 Worker 在线，原 PG 行与流条目不变。交接证据 SHA256 分别为 `e4e3f952debe14dfe2a7f8a698f5044a4a48e18227197e01a48bfae12721c42c`、`695033627c0b428e108bfb83a490b98e1c9a37f0c1cbf00cd494012392bfbe09`。
+- 待审批后应用、工作清单原 ToolJob 两场 manifest-restore-evidence.json SHA256 为 `773337b470999bc4a2d106d59040491858d04aa30e974696f1119cc4612783bf`、`e1fba7ce6145c874a546b9e22d3f5c14e670c9a06658d39f5b66f3e69d47da71`。两场 quiescence verified、retention complete，各自 PG 93 表与 MySQL 5 表恢复清单相等，Redis 创建 6 键、RustFS 创建 4 对象，消费后源数据清单未变，两个自有数据库目标均在无连接后移除。30 条中继连接重置留痕，独立 PG 正常停止，DB3 为空，DB4 仍有原三空流。未改共享 PG、拉镜像或启用生产路由。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、§17.2、H12 | §1329 | 官方 saver conformance、worker_retirement、installed_application_inventory | 本机两个制品双向交接与两场四存储恢复 14 过 | 真实跨机、生产存量清点、灰度回滚窗口及 D/E 独立验收 | 本节同提交，见 git log |
