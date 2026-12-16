@@ -184,7 +184,7 @@ class FrameworkBackupManifest(BaseModel):
             raise BackupManifestError("Database inventory SHA-256 differs from its serialized facts")
         if facts.source_database != self.postgres.source_database:
             raise BackupManifestError("Database inventory source database differs from PostgreSQL archive")
-        if facts.schema_version in {2,4,6} and facts.postgres_snapshot_id != self.postgres.snapshot_id:
+        if facts.postgres_snapshot_id is not None and facts.postgres_snapshot_id != self.postgres.snapshot_id:
             raise BackupManifestError("Database inventory exported snapshot differs from PostgreSQL archive")
         if facts.checkpoint_schema != self.closure.checkpoint_schema or self.closure.session_id not in facts.session_ids:
             raise BackupManifestError("Database inventory does not contain the selected checkpoint scope")

@@ -905,7 +905,100 @@ def test_v1_wire_does_not_gain_database_inventory_fields():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version",[2,4,6])
+async def test_work_inventory_audits_unbound_queue_and_approved_waiting_job_without_rewriting_v5(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+
+    original_path, original = await manifest_files(tmp_path)
+    now = datetime.now(timezone.utc).isoformat()
+    legacy = original.database_inventory.model_dump(mode="json")
+    legacy.update(schema_version=5, model_call_activity_captured=True, model_call_references=[],
+        approval_application_captured=True, approval_references=[dict(approval_id="decision",
+            session_id="session", status="approved", journal_application_captured=True,
+            created_at=now, resolved_at=now)])
+    old = FrameworkDatabaseBackupInventory.model_validate(legacy)
+    before = old.model_dump_json()
+    assert "unbound_task_references" not in before and "tool_job_references" not in before
+    # §1062/1064: no binding or pending turn, and a resolved decision with a still waiting job.
+    tasks = [dict(task_id=f"old-{n}", operation="message", status="queued", session_id="second-session",
+        turn_id=f"turn-{n}", attempt_no=0, updated_at=now, session_status="idle", pending_turn_matches=False)
+        for n in range(3)]
+    job = dict(tool_job_id="job", session_id="session", turn_id="turn", tool_key="cli-executor",
+        status="waiting_approval", attempt=1, updated_at=now, started_at=None, session_status="completed",
+        approval_ids=["decision"])
+    current = {**old.model_dump(mode="json"), "schema_version": 7,
+        "table_presence": dict(agent_task=True, approval=True, tool_job=True, session=True),
+        "unbound_task_references": tasks, "tool_job_references": [job,
+            {**job, "tool_job_id": "running", "status": "running", "approval_ids": []},
+            {**job, "tool_job_id": "done", "status": "completed", "approval_ids": []}]}
+    facts = FrameworkDatabaseBackupInventory.model_validate(current)
+    target = tmp_path / "work-inventory.json"
+    digest = write_database_backup_inventory(target, facts)
+    manifest = FrameworkBackupManifest.model_validate({**original.model_dump(mode="json"),
+        "database_inventory": facts.model_dump(mode="json"), "database_inventory_file": target.name,
+        "database_inventory_sha256": digest})
+    path = tmp_path / "work-manifest.json"
+    write_backup_manifest(path, manifest)
+    report = audit_backup_retention(path)
+    assert report.schema_version == 4 and report.status == "complete"
+    assert report.task_reference_count == report.unbound_task_reference_count == 3
+    assert report.preservation_task_ids == ("old-0", "old-1", "old-2")
+    assert report.tool_job_activity_captured and report.tool_job_reference_count == 3
+    assert report.preservation_tool_job_ids == ("job", "running")
+    assert report.preservation_approval_ids == ("decision",)
+    assert FrameworkDatabaseBackupInventory.model_validate_json(before).model_dump_json() == before
+    assert "preservation_tool_job_ids" not in audit_backup_retention(original_path).model_dump_json()
+
+    for invalid in (dict(schema_version=5), dict(tool_job_references=None), dict(unbound_task_references=None),
+            dict(postgres_snapshot_id="unexpected"), dict(schema_version=8),
+            dict(unbound_task_references=[tasks[0], tasks[0]]), dict(tool_job_references=[job, job]),
+            dict(tool_job_references=[{**job, "session_id": "second-session"}]),
+            dict(tool_job_references=[{**job, "approval_ids": ["missing"]}]),
+            dict(tool_job_references=[{**job, "approval_ids": ["decision", "decision"]}]),
+            dict(table_presence={**current["table_presence"], "tool_job": False})):
+        with pytest.raises(ValueError):
+            FrameworkDatabaseBackupInventory.model_validate({**current, **invalid})
+
+
+@pytest.mark.asyncio
+async def test_work_inventory_keeps_conflicting_decisions_and_unrecognized_queue_state(tmp_path):
+    from src.runtime.framework_backup_retention_audit import summarize_backup_retention
+
+    _, manifest = await manifest_files(tmp_path)
+    now = datetime.now(timezone.utc)
+    job = dict(tool_job_id="conflict", session_id="session", turn_id="turn", tool_key="cli-executor",
+        status="denied", attempt=1, updated_at=now, started_at=None, session_status="completed",
+        approval_ids=["approved"])
+    facts = FrameworkDatabaseBackupInventory.model_validate({**manifest.database_inventory.model_dump(),
+        "schema_version": 7, "model_call_activity_captured": True, "model_call_references": (),
+        "approval_application_captured": True, "approval_references": [dict(approval_id="approved",
+            session_id="session", status="approved", journal_application_captured=True, created_at=now,
+            resolved_at=now)], "tool_job_references": [job],
+        "unbound_task_references": [dict(task_id="other", operation="message", status="other",
+            turn_id="old", session_id="session", attempt_no=0, updated_at=now, session_status="idle",
+            pending_turn_matches=False)],
+        "table_presence": dict(agent_task=True, approval=True, session=True, tool_job=True)})
+    report = summarize_backup_retention(manifest.model_copy(update={"database_inventory": facts}), "a" * 64)
+    assert (report.preservation_task_ids, report.preservation_tool_job_ids,
+        report.preservation_approval_ids) == (("other",), ("conflict",), ("approved",))
+
+
+@pytest.mark.asyncio
+async def test_work_inventory_reports_unobserved_job_table_instead_of_empty_queue(tmp_path):
+    from src.runtime.framework_backup_retention_audit import summarize_backup_retention
+
+    _, manifest = await manifest_files(tmp_path)
+    facts = FrameworkDatabaseBackupInventory.model_validate({**manifest.database_inventory.model_dump(),
+        "schema_version": 7, "model_call_activity_captured": True, "model_call_references": (),
+        "approval_application_captured": True, "unbound_task_references": (), "tool_job_references": (),
+        "table_presence": dict(agent_task=True, approval=True, session=True, tool_job=False)})
+    report = summarize_backup_retention(manifest.model_copy(update={"database_inventory": facts}), "a" * 64)
+    assert report.status == "incomplete" and report.issues == ("tool_job_activity_unavailable",)
+    assert report.tool_job_activity_captured is False and report.tool_job_reference_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version",[2,4,6,8])
 async def test_manifest_binds_paired_inventory_exported_snapshot_to_native_archive(tmp_path,version):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest
 
@@ -914,8 +1007,11 @@ async def test_manifest_binds_paired_inventory_exported_snapshot_to_native_archi
     payload['database_inventory'].update(schema_version=version,postgres_snapshot_id=manifest.postgres.snapshot_id)
     if version>=4:
         payload['database_inventory'].update(model_call_activity_captured=True,model_call_references=[])
-    if version==6:
+    if version>=6:
         payload['database_inventory'].update(approval_application_captured=True)
+    if version==8:
+        payload['database_inventory'].update(unbound_task_references=[], tool_job_references=[],
+            table_presence=dict(agent_task=True, approval=True, session=True, tool_job=True))
     facts=FrameworkDatabaseBackupInventory.model_validate(payload['database_inventory'])
     payload['database_inventory_sha256']=hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()
     assert FrameworkBackupManifest.model_validate(payload).database_inventory.schema_version==version

@@ -43581,3 +43581,13 @@ f1300wide 另设 RUN_LIVE_DOCKER_TESTS=1，选择 tests/test_resource_cleanup_en
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/F §10.1、§14.3、§17.2.5，H06/H11/H12 | §1282、§1295、§1299、§1302 | framework_database_backup_inventory、framework_backup_retention_audit、数据库清点和 manifest 测试、质量门 | 2 红→4 过，另 1 红→扩大 356 过 | 保留 9 条未知。§1062/1064 的未绑定任务及 ToolJob 尚不在同一清单。外部 E3、跨主机 E4 和生产灰度未验 | 本节同提交，见 git log |
+
+## 1303. v4 F §14.2–14.3、§17.2.5/H12，无绑定任务与 ToolJob 的兼容读者（2026-12-16）
+
+承接 §1302 a9d220e11。§1062/1064 的三条旧排队工作和已批仍等待的 Job 分散在不同快照。旧 FrameworkTaskRetentionReference 要求真实 binding_id，不能伪填。沿 v5/v6 审批观察与导出配对约定，增加私有 v7/v8 读者，分别校验无绑定任务和 ToolJob，拒绝跨会话、重复或悬空审批引用。manifest 按清单实际导出身份核对 PG 快照。沿 AgentTask 终态集合审计，暂停、待恢复、未知状态和结果不明仍保留，审计 v4 将未结 Job 连同原审批保留。旧 wire 不补字段。没有启用新格式采集或改 Worker 行为。
+
+Agent_Server 下沿 §1301 单元命令。f1303red 选择 tests/test_framework_database_manifest.py::test_work_inventory_audits_unbound_queue_and_approved_waiting_job_without_rewriting_v5 tests/test_framework_database_manifest.py::test_work_inventory_reports_unobserved_job_table_instead_of_empty_queue tests/test_framework_database_manifest.py::test_manifest_binds_paired_inventory_exported_snapshot_to_native_archive，3 败 3 过，原读者拒绝新版本与字段。f1303green 同组 6 过／9.96s。f1303conflict 选择 tests/test_framework_database_manifest.py::test_work_inventory_keeps_conflicting_decisions_and_unrecognized_queue_state，1 败，保留结果 ((), (), ()) 漏掉未知任务、冲突 Job 及已同意审批。改用已知终态与对应决策核对。f1303wide 选择 tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_runner_backup.py tests/test_framework_backup_restore.py tests/test_framework_deployment_preflight.py，124 过／212.88s，JUnit SHA256 db1bba028df0347d1c343c59dc33cdc8bf049716bad6f3f9f7e6bbe5b7c22d64。各组 0 skip、0 deselect。文件、校验和及 CLI 实际执行，历史形状为脱敏构造，部署预检的归档取已提交 HEAD，不代表新读者的独立安装结果。限定 compileall 和 diff check 通过，独立 lint/类型环境同上。无数据库存量操作。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.2–14.3、§17.2.5/H12 | §1062/1064、§1303 | framework_database_backup_inventory、framework_backup_manifest、framework_backup_retention_audit、test_framework_database_manifest、质量门 | 3 红→6 过，另 1 红→124 过 | 真实同快照采集和还原、制品交接、存量处置、生产窗口及 §1078 保留 | 本节同提交，见 git log |

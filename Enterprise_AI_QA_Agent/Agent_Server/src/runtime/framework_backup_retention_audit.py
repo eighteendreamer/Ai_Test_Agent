@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.schemas.agent_task import TERMINAL_AGENT_TASK_STATUSES
 from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest_with_digest
 from src.runtime.framework_database_backup_inventory import (
     FrameworkModelCallRetentionReference, runner_references_requiring_preservation,
@@ -17,7 +18,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1,2,3] = 1
+    schema_version: Literal[1,2,3,4] = 1
     manifest_id: str = Field(min_length=1)
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     scope: Literal["selected_closure", "database_inventory"]
@@ -28,6 +29,10 @@ class FrameworkBackupRetentionAudit(BaseModel):
     task_activity_captured: bool = False
     task_reference_count: int = Field(ge=0, strict=True)
     preservation_task_ids: tuple[str, ...] = ()
+    unbound_task_reference_count: int | None = Field(default=None, ge=0, strict=True, exclude_if=lambda value: value is None)
+    tool_job_activity_captured: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    tool_job_reference_count: int | None = Field(default=None, ge=0, strict=True, exclude_if=lambda value: value is None)
+    preservation_tool_job_ids: tuple[str, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
     model_call_activity_captured: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     model_call_reference_count: int | None = Field(default=None, ge=0, strict=True, exclude_if=lambda value: value is None)
     preservation_model_calls: tuple[FrameworkModelCallRetentionReference, ...] | None = Field(
@@ -55,6 +60,8 @@ class FrameworkBackupRetentionAudit(BaseModel):
     issues: tuple[Literal[
         "checkpoint_ancestor_unresolved", "full_inventory_unavailable",
         "task_activity_unavailable",
+        "tool_job_activity_unavailable",
+        "session_activity_unavailable",
         "approval_activity_unavailable",
         "approval_application_unavailable",
         "resource_cleanup_activity_unavailable",
@@ -137,17 +144,15 @@ def summarize_backup_retention(manifest: FrameworkBackupManifest, digest: str) -
         checkpoint_count = sum(len(scope_item.checkpoint_parents) for scope_item in inventory.checkpoint_scopes)
         binding_count = len(inventory.runtime_bindings)
         task_activity_captured = inventory.task_activity_captured
-        task_count = len(inventory.task_references)
-        preserve_statuses = {
-            "queued", "waiting_resource", "claimed", "running", "recovery_required",
-            "waiting_children", "coordinator_resuming", "paused",
-        }
+        tasks = (*inventory.task_references, *(inventory.unbound_task_references or ()))
+        task_count = len(tasks)
+        settled_statuses = TERMINAL_AGENT_TASK_STATUSES - {"paused", "recovery_required"}
         preserve_result_statuses = {
             "waiting_approval", "recovery_required", "unknown", "unknown_effect",
             "reconciliation_required",
         }
-        preservation_tasks = tuple(sorted({item.task_id for item in inventory.task_references
-            if item.status in preserve_statuses or item.result_status in preserve_result_statuses}))
+        preservation_tasks = tuple(sorted({item.task_id for item in tasks
+            if item.status not in settled_statuses or item.result_status in preserve_result_statuses}))
         approval_activity_captured = inventory.approval_activity_captured
         approval_count = len(inventory.approval_references)
         preservation_approvals = tuple(sorted({item.approval_id for item in inventory.approval_references
@@ -222,6 +227,24 @@ def summarize_backup_retention(manifest: FrameworkBackupManifest, digest: str) -
                 or (value.binding_id is not None and value.journal_applied_at is None)))}))
         if not inventory.approval_application_captured:
             issues=(*issues,"approval_application_unavailable")
+    if inventory is not None and inventory.schema_version >= 7:
+        jobs = inventory.tool_job_references
+        captured = inventory.table_presence["tool_job"]
+        if not captured:
+            issues = (*issues, "tool_job_activity_unavailable")
+        if not inventory.table_presence["session"]:
+            issues = (*issues, "session_activity_unavailable")
+        # A decision or a null started_at never settles a waiting ToolJob.
+        decisions = {item.approval_id: item.status for item in inventory.approval_references}
+        expected = {"completed": "approved", "denied": "denied"}
+        pending = [job for job in jobs if job.status not in expected
+            or (job.status == "denied" and not job.approval_ids)
+            or any(decisions[key] != expected[job.status] for key in job.approval_ids)]
+        preservation_approvals = tuple(sorted(set(preservation_approvals).union(
+            approval_id for job in pending for approval_id in job.approval_ids)))
+        model_fields.update(schema_version=4, unbound_task_reference_count=len(inventory.unbound_task_references),
+            tool_job_activity_captured=captured, tool_job_reference_count=len(jobs),
+            preservation_tool_job_ids=tuple(sorted(job.tool_job_id for job in pending)))
     return FrameworkBackupRetentionAudit(**model_fields,
         manifest_id=manifest.manifest_id,
         manifest_sha256=digest,

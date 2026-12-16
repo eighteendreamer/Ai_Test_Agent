@@ -479,6 +479,40 @@ class FrameworkTaskRetentionReference(BaseModel):
     updated_at: datetime
 
 
+class FrameworkUnboundTaskReference(BaseModel):
+    """Original queue identity without a fabricated RuntimeBinding or request body."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    task_id: str = Field(min_length=1)
+    operation: str = Field(min_length=1)
+    status: str = Field(min_length=1)
+    result_status: str | None = Field(default=None, min_length=1)
+    session_id: str = Field(min_length=1)
+    turn_id: str = Field(min_length=1)
+    attempt_no: int = Field(ge=0, strict=True)
+    updated_at: datetime
+    session_status: str | None
+    pending_turn_matches: bool | None
+
+
+class FrameworkToolJobRetentionReference(BaseModel):
+    """Job state and same-session approval links, without inputs or outputs."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    tool_job_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    turn_id: str = Field(min_length=1)
+    tool_key: str = Field(min_length=1)
+    status: str = Field(min_length=1)
+    attempt: int = Field(ge=0, strict=True)
+    updated_at: datetime
+    started_at: datetime | None
+    session_status: str | None
+    approval_ids: tuple[str, ...]
+
+
 class FrameworkModelCallRetentionReference(BaseModel):
     """Original model attempt state without requests, tokens or response bodies."""
 
@@ -589,7 +623,7 @@ class FrameworkMemoryRetentionReference(BaseModel):
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
-    schema_version: Literal[1, 2, 3, 4, 5, 6] = 1
+    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8] = 1
     source_database: str
     checkpoint_schema: str
     observed_at: datetime
@@ -640,6 +674,40 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     memory_references: tuple[FrameworkMemoryRetentionReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
 
+    unbound_task_references: tuple[FrameworkUnboundTaskReference, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    tool_job_references: tuple[FrameworkToolJobRetentionReference, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def validate_work_activity(self):
+        tasks, jobs = self.unbound_task_references, self.tool_job_references
+        if self.schema_version < 7:
+            if tasks is not None or jobs is not None:
+                raise ValueError("Older inventory versions have no unbound task or ToolJob contract")
+            return self
+        if tasks is None or jobs is None or not {"agent_task", "session", "approval", "tool_job"} <= self.table_presence.keys():
+            raise ValueError("Inventory requires explicit task, session, approval and ToolJob observations")
+        if (self.task_activity_captured != self.table_presence["agent_task"]
+                or self.approval_activity_captured != self.table_presence["approval"]
+                or (not self.task_activity_captured and (tasks or self.task_references))
+                or (not self.approval_activity_captured and self.approval_references)
+                or (not self.table_presence["tool_job"] and jobs)):
+            raise ValueError("Inventory work references differ from their table coverage")
+        task_ids = [item.task_id for item in (*self.task_references, *tasks)]
+        if len(set(task_ids)) != len(task_ids) or len({item.tool_job_id for item in jobs}) != len(jobs):
+            raise ValueError("Inventory contains duplicate task or ToolJob identities")
+        approvals = {item.approval_id: item.session_id for item in self.approval_references}
+        linked = set()
+        if len(approvals) != len(self.approval_references):
+            raise ValueError("Inventory contains duplicate approval identities")
+        for job in jobs:
+            for approval_id in job.approval_ids:
+                if approval_id in linked or approvals.get(approval_id) != job.session_id:
+                    raise ValueError("Inventory ToolJob approval link is ambiguous or outside its session")
+                linked.add(approval_id)
+        return self
+
     @model_validator(mode="after")
     def validate_snapshot_provenance(self):
         model_fields = self.model_call_activity_captured, self.model_call_references
@@ -668,9 +736,9 @@ class FrameworkDatabaseBackupInventory(BaseModel):
             value.journal_application_captured is not None or value.journal_applied_at is not None
             for value in self.approval_references):
             raise ValueError("Older inventory versions have no approval application contract")
-        if self.schema_version in {2,4,6} and self.postgres_snapshot_id is None:
+        if self.schema_version in {2,4,6,8} and self.postgres_snapshot_id is None:
             raise ValueError("Inventory requires its PostgreSQL exported snapshot identity")
-        if self.schema_version in {1,3,5} and self.postgres_snapshot_id is not None:
+        if self.schema_version in {1,3,5,7} and self.postgres_snapshot_id is not None:
             raise ValueError("Inventory observation has no exported snapshot provenance contract")
         return self
 
