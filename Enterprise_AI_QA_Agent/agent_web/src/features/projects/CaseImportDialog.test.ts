@@ -10,8 +10,8 @@ const api = vi.hoisted(() => Object.fromEntries([
 ].map(name => [name, vi.fn()])));
 vi.mock("../../services/api", () => ({ api }));
 const sheet = { name: "用例", headers: ["用例编号", "标题", "前置条件"], suggested_columns: { case_key: "用例编号", title: "标题", preconditions: "前置条件" } };
-const batch = () => ({ conflicting_case_keys: [], batch: { id: "batch", status: "previewed", case_ids: [], preview: {
-  candidates: [{ row: 2, draft: { case_key: "negative", title: "保留负向条件", content_json: { "未知字段": [0, false, null, "中文😀"] } } }], issues: [],
+const batch = () => ({ conflicting_case_keys: [], batch: { id: "batch", project_id: "project", source_id: "source", preview_hash: "a".repeat(64), status: "previewed", case_ids: [], preview: {
+  file_hash: "b".repeat(64), candidates: [{ row: 2, draft: { case_key: "negative", title: "保留负向条件", content_json: { "未知字段": [0, false, null, "中文😀"] } } }], issues: [],
 } } });
 function setup() { return mount(CaseImportDialog, { props: { projectId: "project", modes: [{ key: "api_testing", name: "API 测试" }] } }); }
 async function choose(filename = "cases.xlsx") {
@@ -27,7 +27,7 @@ describe("case file import", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.getCaseImportSettings.mockResolvedValue({ scope_key: "global", revision: 1, payload: { policy: { limits: { max_bytes: 5000000 } }, options: null } });
-    api.uploadCaseImport.mockResolvedValue({ id: "source", filename: "cases.xlsx", size_bytes: 12, sheets: [sheet] });
+    api.uploadCaseImport.mockResolvedValue({ id: "source", project_id: "project", file_hash: "b".repeat(64), filename: "cases.xlsx", size_bytes: 12, sheets: [sheet] });
     api.previewCaseImport.mockImplementation(async () => batch());
     api.commitCaseImport.mockImplementation(async () => ({ ...batch(), batch: { ...batch().batch, status: "committed", case_ids: ["case"] } }));
   });
@@ -65,6 +65,49 @@ describe("case file import", () => {
     expect(buttonByText(wrapper, "提交草稿")!.attributes("disabled")).toBeDefined();
     expect(dialogText()).toContain(kind === "issue" ? "第 3 行" : "编号已存在");
     expect(api.commitCaseImport).not.toHaveBeenCalled(); wrapper.unmount();
+  });
+
+  it.each(["project_id", "source_id", "file_hash", "preview_hash"])("rejects a preview with a mismatched %s", async field => {
+    const invalid = batch();
+    if (field === "file_hash") invalid.batch.preview.file_hash = "c".repeat(64);
+    else Object.assign(invalid.batch, { [field]: field === "preview_hash" ? "" : "foreign" });
+    api.previewCaseImport.mockResolvedValueOnce(invalid);
+    const wrapper = setup(); await flushPromises(); await choose();
+    await clickButton(wrapper, "生成导入预览");
+    expect(hasAlert(wrapper, "error")).toBe(true);
+    expect(dialogText()).not.toContain("有效候选");
+    expect(api.commitCaseImport).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it.each([
+    ["direct", { project_id: "foreign" }], ["lookup", { source_id: "foreign" }],
+    ["direct", { id: "foreign" }], ["lookup", { preview_hash: "c".repeat(64) }],
+    ["direct", { case_ids: ["first"] }], ["lookup", { case_ids: ["first", "first"] }],
+    ["direct", { case_ids: ["first", " "] }], ["lookup", { case_ids: ["first", "second", "third"] }],
+  ] as const)("keeps the original preview on a conflicting %s receipt %j", async (path, change) => {
+    const original = batch();
+    const first = original.batch.preview.candidates[0];
+    original.batch.preview.candidates.push({ row: 3, draft: { ...first.draft, case_key: "second" } });
+    const valid = { ...original, batch: { ...original.batch, status: "committed", case_ids: ["first", "second"] } };
+    const invalid = { ...valid, batch: { ...valid.batch, ...change } };
+    api.previewCaseImport.mockResolvedValueOnce(original);
+    if (path === "lookup") {
+      api.commitCaseImport.mockRejectedValueOnce(new Error("响应丢失"));
+      api.getCaseImportBatch.mockResolvedValueOnce(invalid);
+    } else api.commitCaseImport.mockResolvedValueOnce(invalid);
+    const wrapper = setup(); await flushPromises(); await choose();
+    await clickButton(wrapper, "生成导入预览");
+    await clickButton(wrapper, "提交草稿");
+    expect(wrapper.emitted("imported")).toBeUndefined();
+    expect(dialogText()).toContain("回执与原预览不一致");
+    expect(dialogText()).toContain("批次 batch");
+    expect(api.getCaseImportBatch).toHaveBeenCalledTimes(path === "lookup" ? 1 : 0);
+    api.commitCaseImport.mockResolvedValueOnce(valid);
+    await clickButton(wrapper, "提交草稿");
+    expect(api.commitCaseImport.mock.calls).toEqual([["project", "batch"], ["project", "batch"]]);
+    expect(wrapper.emitted("imported")).toHaveLength(1);
+    wrapper.unmount();
   });
 
   it("recovers committed state after a lost commit response", async () => {

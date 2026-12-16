@@ -114,10 +114,30 @@ async function inspect() {
   } catch (err) { showError(err); }
   finally { busy.value = false; }
 }
+function checkedBatch(result: CaseImportBatchView, original?: CaseImportBatchView): CaseImportBatchView {
+  const { batch, conflicting_case_keys } = result;
+  const file = source.value;
+  if (!file || file.project_id !== props.projectId || batch.project_id !== props.projectId ||
+      batch.source_id !== file.id || batch.preview.file_hash !== file.file_hash ||
+      !batch.id.trim() || !batch.preview_hash.trim()) {
+    throw new Error(original ? "导入回执与原预览不一致" : "导入预览与当前项目或原件不一致");
+  }
+  const count = batch.preview.candidates.length;
+  if (original && (batch.id !== original.batch.id || batch.preview_hash !== original.batch.preview_hash ||
+      count !== original.batch.preview.candidates.length)) {
+    throw new Error("导入回执与原预览不一致");
+  }
+  const ids = batch.case_ids;
+  if (batch.status === "committed" && (!count || conflicting_case_keys.length || !Array.isArray(ids) ||
+      ids.length !== count || ids.some(id => typeof id !== "string" || !id.trim()) || new Set(ids).size !== count)) {
+    throw new Error("导入回执与原预览不一致，请核对草稿编号");
+  }
+  return result;
+}
 async function preview() {
   if (!source.value) return;
-  busy.value = true; error.value = ""; view.value = null; candidateIndex.value = 0;
-  try { view.value = await api.previewCaseImport(props.projectId, source.value.id, requestOptions()); }
+  busy.value = true; error.value = ""; notice.value = ""; view.value = null; candidateIndex.value = 0;
+  try { view.value = checkedBatch(await api.previewCaseImport(props.projectId, source.value.id, requestOptions())); }
   catch (err) { showError(err); }
   finally { busy.value = false; }
 }
@@ -131,15 +151,23 @@ async function remember() {
   finally { busy.value = false; }
 }
 async function commit() {
-  if (!canCommit.value || !view.value) return;
-  busy.value = true; error.value = "";
-  try { view.value = await api.commitCaseImport(props.projectId, view.value.batch.id); }
-  catch (err) {
-    showError(err);
-    try { view.value = await api.getCaseImportBatch(props.projectId, view.value.batch.id); }
-    catch (lookupError) { error.value += `；状态复核失败：${lookupError instanceof Error ? lookupError.message : "无法读取批次"}`; }
-  } finally { busy.value = false; }
-  if (view.value?.batch.status === "committed") { error.value = ""; notice.value = "导入完成，草稿等待评审"; emit("imported"); }
+  const original = view.value;
+  if (!canCommit.value || !original) return;
+  busy.value = true; error.value = ""; notice.value = "";
+  try {
+    const result = await api.commitCaseImport(props.projectId, original.batch.id).catch(async err => {
+      showError(err);
+      try { return await api.getCaseImportBatch(props.projectId, original.batch.id); }
+      catch (lookupError) {
+        throw new Error(`${error.value}；状态复核失败：${lookupError instanceof Error ? lookupError.message : "无法读取批次"}`);
+      }
+    });
+    view.value = checkedBatch(result, original);
+    if (view.value.batch.status === "committed") {
+      error.value = ""; notice.value = "导入完成，草稿等待评审"; emit("imported");
+    }
+  } catch (err) { showError(err); }
+  finally { busy.value = false; }
 }
 function downloadReport() {
   if (!view.value) return;

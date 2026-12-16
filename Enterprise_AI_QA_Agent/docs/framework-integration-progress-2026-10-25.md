@@ -43524,3 +43524,15 @@ Agent_Server 沿 §1295 独立 PG19、DB4、MySQL、RustFS，FRAMEWORK_BACKUP_PO
 | --- | --- | --- | --- | --- | --- |
 | P0、A1/A2/A3、H02–07/H11–12 | §52–54、§1221、§1297 | 原任务、原生消息、唯一投影、强杀与 Saver | 以上 63 项内对应范围 | 其余公共故障窗口及外部派生服务不由此组替代 | 受测 49dc25ffc，本节同提交 |
 | F §14、§17.2 | §1290、§1296–1297 | worker_retirement、installed_application_inventory | 本机同对制品双向交接及四存储恢复 | 实际旧库存处置、跨机、灰度与回滚窗口、各模式 E3 和 D 独立评分 | 3767ff1c9 → 49dc25ffc，记录见 git log |
+
+## 1298. v4 E §12.1、§16、§17.2.3 原预览和导入回执一致才通知项目刷新（2026-12-16）
+
+承接 §1297 b7d3f32be。§1291 同批次服务端并发读回已有持久回执。核对 CaseImportService、CaseImportBatchRecord、两套 commit_batch、projects.api.ts、types.ts 及 ProjectsView @imported，前端原来直接覆盖预览，只要 committed 就提示完成。依 §1286 的原请求核对方式，CaseImportDialog 现在在写入 view 前用同一 checkedBatch 校验原项目、来源与文件摘要、批次和预览摘要，提交后核对候选数以及非空且唯一的草稿 ID 数量。只在请求失败时只读复查原批次，回执不一致保留原预览并显示错误，不触发成功刷新。未改 API、存储、依赖。此处校验回执身份及数量，未通过客户端重算服务端哈希或逐条查询草稿内容。
+
+- agent_web 下 `npm.cmd test -- src/features/projects/CaseImportDialog.test.ts`，f1298red 12 败 5 过，4 个异常预览无提示、8 个错误直返或丢响应后错配仍触发 imported。f1298green 17 过／6.90s，含沿同批次手动重试。组件场用 API 替身。`npm.cmd run typecheck` 通过，`npm.cmd test -- src/features/projects --maxWorkers=1` 9 文件 159 过／78.49s，`npm.cmd test -- --maxWorkers=1` 85 文件 695 过／175.39s，0 跳过。各组重叠不累加。
+- Agent_Server 沿 §1293 独立 PG 55440、DB4、MySQL、RustFS 和 §1295 的 RUN_LIVE_PERF_REPORT_PRODUCT，执行 `& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_case_import_service.py tests/test_case_import_parser.py tests/test_case_import_process.py tests/test_case_import_schema_lifecycle.py tests/test_case_import_full_product.py tests/test_performance_report_product.py -v -rs --tb=short --basetemp=C:/f1298live --junitxml=.codex-logs/f1298live.xml`，56 过／258.53s，0 skip、0 deselect，JUnit SHA256 616bf9aa6f690cde1016bb6d7c453257c1b2047508a4bda633f518a4f5f63e7f。两个 npm run build 和真实 Chromium 页面通过，导入四场、提交三次、跨项目 404、重启持久化；§1296 后端的真实 k6 报告九阶段和下载读回均通过。两场页面错误和未计划 API 错误为零。facts.json 与 report-product-facts.json SHA256 分别为 b154dad0a2a7df5b284b9254d7f09132ef1ad806ee89826cdc0496a7d499e456、b6686f143a51fa3748832b6888f5f0424690af1199559e0d58855c88705c5e62。两个唯一约束错误来自原负例。保留 27 条中继断连，8 个容器按 §1295 核对原分配／completed 回执／实体不再存在。独立 PG 停机核验释放，DB4 空且无其他连接，DB5／6／12 原摘要未变。限定 diff check 通过。
+- 只读环境补核：bigdata-major 已暴露的 Redis 8.12.0 加载 search 21020，COMMAND INFO 返回 FT.SEARCH、FT.CREATE、FT.INFO。首次误将列表当字典后按列表核对。PG19 的 vector.control 默认 0.8.7，存在扩展库及升级脚本，不能据此认定共享库内已启用的具体版本，亦不覆盖 §1137 的独立固定 0.8.6 证据。未连接共享 PG 主实例、拉取镜像、变更服务或发起付费请求。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16、§17.2.3 | §1291、§1293、§1296–1298 | CaseImportDialog、组件和产品回归 | 12 红转绿，前端全量 695 过，跨层 56 过 | 各模式外部 E3、§1078 供应商和独立评分、库存和跨机发布 | 本节同提交，见 git log |
