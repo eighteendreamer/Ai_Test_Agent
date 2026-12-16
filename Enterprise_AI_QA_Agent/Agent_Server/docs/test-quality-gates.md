@@ -2254,3 +2254,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1330 v4 B/C/F H09/H11/H12。只允许原生任务、来源与未发送证明一致的根摘要使用原槽。恢复链接仅在该处写 pending_summary_attempt_id，原 Stage54/55 及 v5/v6 证明不变，旧 eaf4bddbd 在领取前延期。未消费摘要不能进入主调用。Chat Completions 本地两个强杀窗口通过，跨层 990 过，未发真实供应商请求。
 
 §1331 v4 P0、B/C。四协议本机服务的摘要预留强杀 8 场、Chat 二次摘要 2 场、审批原生比较 6 场和普通对照 6 场通过。二次摘要历史账本及最后主响应必须完整相等。真实 RustFS 与独立进程实测，供应商验收仍保留。
+
+§1332 v4 F H12。eaf4bddbd 与 bcb5a2d84 离线制品升级和回滚均无新增模型调用或执行尝试。待审批和原 ToolJob 两场四存储恢复通过。外层 14 过，官方内部 66 过、3 个未提供的管理扩展跳过。未验证生产自动路由、跨机和存量排空。

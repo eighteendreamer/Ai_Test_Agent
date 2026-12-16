@@ -43944,3 +43944,15 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0、B/C §6、§8.3、§10.1 | §1331 | message_pending_recovery、approval_recovery | 四协议、首次和二次摘要、审批强杀、普通对照合计 22 过 | 供应商门、独立评审、逐模式 E3、最新制品交接及跨机回滚 | 本节同提交，见 git log |
+
+## 1332. v4 F §14.1–14.3、§17.2、H12，未发送摘要恢复改动后的制品交接与四存储恢复（2026-12-17）
+
+承接 §1331 `5982d91f8`。沿 §1329 原环境开关和本地固定 wheel，用 Agent Python 执行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_saver_conformance.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/f1332release --junitxml=.codex-logs/f1332release.xml`。外层 14 过、0 skip、0 deselect，2613.814 秒，JUnit SHA256 `48d44f41a6165011c62008d70c52ba8c457d2981774bec7e99258aa8e4ea1414`。官方内部六类 66 过，含 Delta 8 项。未实现的 delete_for_runs、copy_thread、prune 各 1 skip，缺 Delta 的负控按预期拒绝。
+
+- 两组独立安装各用 115 个原锁本机 wheel，各环境 117 个依赖。两组的旧版 eaf4bddbd 和新版 bcb5a2d84 归档 SHA256 分别为 `fa7e0fbfa63e6bd5b2681870272f32cb6030a3936bdad824ac38c703b351a8c2`、`3c73c60ccc3f1dd1da34ae85c2aea6de32220587c1e3887eadcc96de91017d04`。升级和回滚均有两进程在线，原投递空闲 2008 / 2011 ms，重领阈值 1000 ms，各确认一次且 PEL 归零，无新模型或执行尝试，PG 和流条目未变。resident-worker-handoff.json SHA256 为 `1703b2e4774a2969704f7a36ddb788021c90c2d06d00a90f4a9cc8c429342af8`、`795648d66c1439415ef19b26787e0c99c1d16a8eb0321272e3ea32d435d1dd77`。
+- 以待审批及含原 ToolJob 的工作清单分别演练，各 18 个独立进程。manifest-restore-evidence.json SHA256 为 `526d2b1c89687fd9c70cea6a22b0720ff231ab1f3b1cc3d71a80376afc482ce0`、`81a87a0b10db2f1b1c4273ebde2bfa17364b0dc732fb6c430b689c3a01d21abd`。各场静默验证和保留审计通过，PG 93 张表和 MySQL 5 张表的恢复清单一致，Redis 创建 6 个键，RustFS 创建 4 个对象。消费后源清单未变，自有目标在无连接后释放。中继记录 30 次连接重置，无 traceback，独立 PG19 已停，DB3 为空且无客户端，DB4 原三条空流保持。未改共享 PG、未拉镜像、未发供应商请求。
+- 此处使用受控 loopback 模型。本机同时运行两个制品不能证明跨机部署、生产自动路由或存量已排空。新摘要链接的旧读者延期由 §1330–1331 专项证明。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、§17.2、H12 | §1332 | saver_conformance、worker_retirement、installed_application_inventory | 新旧制品双向交接及两场四存储恢复通过 | 跨机、生产存量与灰度窗口，D 供应商与独立评审，E 逐模式真实依赖 | 本节同提交，见 git log |
