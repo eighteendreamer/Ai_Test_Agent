@@ -43603,3 +43603,13 @@ Agent_Server 下沿 §1301 单元命令。f1303red 选择 tests/test_framework_d
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.2–14.3、§17.2.5/H12 | §1062/1064、§1303–1304 | runtime/cli framework_database_backup_inventory、test_framework_postgres_inventory_backup、runtime-route-controls、质量门 | 2 败 1 过，修夹具再 1 红，5 过→199 过 | 独立制品与四存储恢复、真实存量处置、跨主机及生产窗口。保留 §1078 | 本节同提交，见 git log |
+
+## 1305. v4 F §14.1–14.3、§17.2/H12，v7/v8 清单进入独立制品四存储恢复（2026-12-16）
+
+承接 §1304 a434d3e82。旧固定源码读者 99a77d9f1 在两个离线安装环境之一中读取当前 a434d3e82 制品生成的 v5、v6、v7、v8 文件，四份 Pydantic 重序列化与原 JSON 字节完全一致。v7 保留 3 条无绑定任务和 3 个 ToolJob，审计 v4 保留 2 个未结 Job。两套独立环境共使用本地 115 个锁定 wheel，requirements.lock SHA256 c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243，117 个依赖，pip check 均通过。无新镜像或依赖下载。
+
+f1305e4 使用 bigdata-major 内已有 PostgreSQL 工具、独立 PG19、Redis DB4、MySQL 和 RustFS，选择 P0 原生终态、Delta、审批强杀和新增安装清单验收。41 passed／1109.93s，0 skip、0 deselect，JUnit SHA256 22e047c7d1f0530e58abfdb831c8fc9829c04451401e56e52932029a9b3e0563。严格旧制品与新制品安装、v7/v8 同快照清单、四存储恢复、待审批 ToolJob 保留、恢复后新 Worker 继续、重复投递不重做、P0 原生 messages 终态均通过。DB4 空无其他连接，DB5/6/12 原摘要不变，自有 PG 停机并释放。保留 14 条中继断连，未连共享 PG main、未发供应商请求。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1–14.3、§17.2/H12 | §1062/1064、§1297、§1304–1305 | 独立安装、framework_database_backup_inventory、framework_backup_retention_audit、framework_installed_application_inventory、P0 recovery | 41 通过，0 skip/deselect | 真实生产存量处置、跨主机 E4、灰度回滚、供应商 §1078 | 本节同提交，见 git log |

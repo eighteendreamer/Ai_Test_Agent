@@ -29,12 +29,13 @@ pytestmark=pytest.mark.skipif(any(os.getenv(name)!="1" for name in (
 
 @pytest.mark.asyncio
 async def test_exact_installed_maintenance_observes_and_retains_pending_then_applied_approval(
-        tmp_path,scoped_installed_releases,postgres_commands,mysql_tools):
+        tmp_path,scoped_installed_releases,postgres_commands,mysql_tools,include_work=False):
     observations={}
+    work_options = ("--include-work-activity",) if include_work else ()
 
     async def command(settings,processes,label,*args,events=("framework_database_backup_inventory_captured",)):
         child=processes.start(label,"-m","src.cli.framework_database_backup_inventory",
-            "--postgres-database",settings.database.postgres_database,*args)
+            "--postgres-database",settings.database.postgres_database,*work_options,*args)
         assert await processes.wait(child,timeout=120)==0
         stdout=(tmp_path/(label+".stdout")).read_bytes()
         stderr=(tmp_path/(label+".stderr")).read_text(encoding="utf-8")
@@ -48,12 +49,30 @@ async def test_exact_installed_maintenance_observes_and_retains_pending_then_app
         before=database_originals(settings)
         summary=await command(settings,processes,"maintenance-"+phase+"-observe","--output",str(path))
         facts=FrameworkDatabaseBackupInventory.model_validate_json(path.read_bytes())
-        assert summary["inventory_schema_version"]==facts.schema_version==5
+        assert summary["inventory_schema_version"]==facts.schema_version==(7 if include_work else 5)
         assert summary["inventory_sha256"]==hashlib.sha256(path.read_bytes()).hexdigest()
         assert summary["approval_application_captured"] and facts.approval_application_captured
         assert facts.model_call_activity_captured and facts.runtime_bindings
         approval,=facts.approval_references
         assert approval.journal_application_captured
+        if include_work:
+            jobs = before["public." + settings.database.postgres_tool_job_table]
+            tasks = before["public." + settings.database.postgres_agent_task_table]
+            assert summary["tool_job_activity_captured"] and summary["tool_job_reference_count"] == len(jobs)
+            assert {item.tool_job_id: item.status for item in facts.tool_job_references} == {
+                row["id"]: row["status"] for row in jobs}
+            assert {item.task_id for item in facts.unbound_task_references} == {
+                row["id"] for row in tasks if row["runtime_binding"] is None}
+            original, = [row for row in before["public." + settings.database.postgres_approval_table]
+                if row["id"] == approval.approval_id]
+            linked, = [item for item in facts.tool_job_references if approval.approval_id in item.approval_ids]
+            assert linked.tool_job_id == original["metadata"]["tool_job_id"]
+            assert linked.session_id == approval.session_id
+            assert linked.status == ("waiting_approval" if phase == "pending" else "completed")
+            if phase == "pending":
+                observations["waiting_job_id"] = linked.tool_job_id
+            else:
+                assert observations["waiting_job_id"] == linked.tool_job_id
         assert before==database_originals(settings)
         observations[phase]={"summary":summary,"facts":facts.model_dump(mode="json")}
         return facts
@@ -78,7 +97,7 @@ async def test_exact_installed_maintenance_observes_and_retains_pending_then_app
         facts=FrameworkDatabaseBackupInventory.model_validate_json((directory/"database-inventory.json").read_bytes())
         pg=PostgresBackupReference.model_validate_json((directory/"maintenance-postgres-reference.json").read_bytes())
         closure=FrameworkBackupClosure.model_validate_json((directory/"closure.json").read_bytes())
-        assert summary["inventory_schema_version"]==facts.schema_version==6
+        assert summary["inventory_schema_version"]==facts.schema_version==(8 if include_work else 6)
         assert summary["inventory_sha256"]==hashlib.sha256((directory/"database-inventory.json").read_bytes()).hexdigest()
         assert summary["closure_sha256"]==hashlib.sha256((directory/"closure.json").read_bytes()).hexdigest()
         assert facts.postgres_snapshot_id==closure.postgres_snapshot_id==pg.snapshot_id
@@ -117,8 +136,12 @@ async def test_exact_installed_maintenance_observes_and_retains_pending_then_app
     assert {f"qa:session:{sid}:events" for sid in observations["pending"]["facts"]["session_ids"]} <= present
     assert {namespace+":quota:limits", namespace+":fencing:agent"} <= present
     gate=json.loads((tmp_path/"strict-gate-result.json").read_bytes())
-    assert gate["retention"]["schema_version"]==3 and gate["retention"]["approval_application_captured"]
+    assert gate["retention"]["schema_version"]==(4 if include_work else 3) and gate["retention"]["approval_application_captured"]
     assert gate["retention"]["status"]=="complete" and len(gate["retention"]["preservation_approval_ids"])==1
+    if include_work:
+        assert gate["retention"]["tool_job_activity_captured"]
+        assert observations["waiting_job_id"] in gate["retention"]["preservation_tool_job_ids"]
+        assert restored["retention"]["preservation_tool_job_ids"] == gate["retention"]["preservation_tool_job_ids"]
     assert gate["strict_deployment_accepted"] and len(installed["processes"])==18
     for name in names:
         proof=installed["processes"][name+".release.json"]
@@ -128,5 +151,12 @@ async def test_exact_installed_maintenance_observes_and_retains_pending_then_app
     (tmp_path/"installed-application-inventory-result.json").write_text(json.dumps({
         "reference":installed["reference"],"observations":observations,
         "independent_process_count":18,"restored_pending_approval_retained":True,
-        "strict_retention_report_version":3,"controlled_loopback_provider":True,
+        "strict_retention_report_version":gate["retention"]["schema_version"],"controlled_loopback_provider":True,
         "production_wide_retirement_proven":False},indent=2),encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_installed_work_inventory_retains_original_job_across_four_store_restore(
+        tmp_path, scoped_installed_releases, postgres_commands, mysql_tools):
+    await test_exact_installed_maintenance_observes_and_retains_pending_then_applied_approval(
+        tmp_path, scoped_installed_releases, postgres_commands, mysql_tools, include_work=True)
