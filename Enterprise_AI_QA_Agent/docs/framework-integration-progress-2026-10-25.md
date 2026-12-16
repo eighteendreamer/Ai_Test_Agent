@@ -43729,3 +43729,19 @@ Agent_Server 内按 §1309 内存命令选择 tests/test_case_effect_expected_so
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、A2-2、H04/H10/H11 | §1314 | `tests/test_framework_approval_pause_lifecycle.py`、质量门 | 82 过，0 skip，独立 PG19/Redis DB4，三条历史空流保留 | P0 其它恢复窗口、A1/A3 公共矩阵、B/C/D/E 各模式、F 跨机与供应商门 | 本节同提交，见 git log |
+
+## 1315. v4 P0 §8.3–9、C §11、H04/H07/H10/H11/H12 原生 pending/recovery 与 RustFS live 矩阵（2026-12-16）
+
+承接 §1314 `b08434ee3`。先按默认环境运行 `test_framework_message_pending_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`，得到 86 过、42 跳过；跳过集中在 `QA_RUN_LIVE_RUSTFS_TESTS` 标记的真实对象场。由于 `bigdata-major` 内已有 RustFS，未用替身替代，而是开启该开关重跑同一入口。
+
+验证命令：
+
+`$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_message_pending_recovery.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py -q -rs --tb=short --basetemp=C:/f1315p0-rustfs --junitxml=.codex-logs/f1315p0-rustfs.xml`
+
+最终 **128 过、0 skip、0 deselect，2770.30 秒**，JUnit SHA256 `aa41669f811d325b2199ee0fe6b747aa977280481e1e6aa9d8120c0ed37cf782`。真实 RustFS 对象字节上传、读回、漂移拒绝和恢复接管均执行。覆盖原生 checkpoint/pending writes、Delta 祖先顺序、native terminal messages、重复领取、未知格式、资源失租及对象原件变化。中继 `ConnectionResetError` 与客户端主动断开记录保留，未造成失败。独立 PG19 临时目录正常停机，Redis DB4 测试后只读清点仍只有三条历史空浏览器流，均 `XLEN=0`、`TTL=-1`，未删除或重置。
+
+本节关闭该 pending/recovery 批次的 RustFS live 缺口，仍不代表 P0 其它图内恢复窗口、A1/A3 公共矩阵、B/C 完整链、D 独立裁决、各模式 E3、F 跨机灰度／回滚或供应商质量门完成。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3–9、C §11、H04/H07/H10/H11/H12 | §1315 | `test_framework_message_pending_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、质量门 | 默认 86 过/42 skip，RustFS live 最终 128 过/0 skip | P0 其它恢复窗口、A1/A3 公共矩阵、B/C/D/E 各模式、F 跨机与供应商门 | 本节同提交，见 git log |
