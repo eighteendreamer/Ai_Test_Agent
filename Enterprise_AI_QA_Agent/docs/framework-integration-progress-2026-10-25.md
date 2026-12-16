@@ -43571,3 +43571,13 @@ f1300wide 另设 RUN_LIVE_DOCKER_TESTS=1，选择 tests/test_resource_cleanup_en
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/H06/H11、§16 | §1282、§1300–1301 | docker_management_service、docker 路由、test_docker_route_error_status、质量门 | 8 红→9 过，扩大 254 过，前端 2 过 | 不能证明缺失整行但剩余行均合法的输出完整。历史缺回执与 F 清点仍须保留，外部验收及发布未完成 | 本节同提交，见 git log |
+
+## 1302. v4 A3/F §10.1、§14.3、§17.2.5，保留未证实完成的分配（2026-12-16）
+
+承接 §1301 3bb34bb05。§1282、§1295 留下 9 条有绑定无回执的交付，旧保留审计只挑 unbound，且采集仅按状态把完成行归为已核对。沿生产 reconcile_cleanup_receipt 和 validate_cleanup_result_commit 在同一只读快照核对原租约、绑定目标及 SQL 后像，再投影脱敏引用。只有唯一且目标完全相符的 Docker 完成回执可排除对应分配。旧清单不能补证当时的 SQL，审计没有结算、执行或删除权限。复读原件及 §1299 同库类型往返结果，4 份原证明通过，DB5 保留 8、DB6 保留 1，与没有回执的分配集合全等。仅离线核对，原账未改。
+
+沿 §1299 命令，FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major、FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=55440。f1302red 选择 tests/test_framework_database_backup_inventory.py::test_inventory_validates_bound_cleanup_before_redacting_sql_original tests/test_framework_database_manifest.py::test_retention_preserves_bound_docker_intent_without_exact_cleanup，2 败／15.03s，时间漂移、异会话及缺 v2 提交证明都误记 completed，保留列表漏 15 条。f1302green 另加 tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_resource_and_runner_retention_facts tests/test_framework_database_manifest.py::test_retention_audit_preserves_uncertain_resource_and_runner_effects，4 过／15.46s。追加旧格式断言后 f1302legacy 单跑前者 1 败／13.99s，None != 'container-1'。改为优先真实绑定，无绑定时保留原目标线索。f1302wide 选择 tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_runner_backup.py tests/test_framework_backup_restore.py tests/test_framework_deployment_preflight.py tests/test_framework_database_backup_inventory.py tests/test_framework_postgres_inventory_backup.py tests/test_compatibility_runner_reconciliation.py tests/test_resource_cleanup_query_journal.py tests/test_resource_cleanup_worker.py，356 过／412.58s，含上述旧格式、真实独立 PG19 导出与恢复、清理查询进程强杀及部署预检，JUnit SHA256 9f471ad71a0eecd2d9c611131cafa1a7a80c46ee9c75331ef3bde1d0c14696f9。各组 0 skip、0 deselect。扩大组 1 条 Starlette/AnyIO 弃用警告、3 条中继断连。自有 PG 停机核验释放，DB4 空无其他连接，DB5/6/12 原摘要不变。限定 compileall、diff check 通过，独立 Python lint/类型工具环境同上。未连接共享 PG main、拉镜像、做付费调用或生产切换。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/F §10.1、§14.3、§17.2.5，H06/H11/H12 | §1282、§1295、§1299、§1302 | framework_database_backup_inventory、framework_backup_retention_audit、数据库清点和 manifest 测试、质量门 | 2 红→4 过，另 1 红→扩大 356 过 | 保留 9 条未知。§1062/1064 的未绑定任务及 ToolJob 尚不在同一清单。外部 E3、跨主机 E4 和生产灰度未验 | 本节同提交，见 git log |

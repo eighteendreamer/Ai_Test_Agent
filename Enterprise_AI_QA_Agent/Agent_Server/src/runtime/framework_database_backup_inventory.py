@@ -32,7 +32,10 @@ from src.runtime.framework_consistent_backup import (
     backup_object_references,
 )
 from src.runtime.framework_object_backup import ObjectBackupReference, backup_framework_objects
+from src.runtime.postgres_resource_cleanup_store import reconcile_cleanup_receipt
 from src.runtime.postgres_runtime_owner import runtime_owner_table
+from src.runtime.resource_lease_manager import ExpiredResourceLease
+from src.schemas.resource_cleanup_receipt import validate_cleanup_result_commit
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.api_docs import ApiDocRecord, ApiDocSubmission, ApiDocVersionRecord, ApiDocumentAsset
 from src.schemas.generation_receipts import GenerationObject
@@ -693,6 +696,26 @@ def _approval_retention_reference(row, bindings, *, journal_captured, table):
         resolved_at=row["resolved_at"])
 
 
+def _cleanup_retention_status(row):
+    """Check the SQL postimage and original target before redacting private fields."""
+    try:
+        if row["resource_type"] == "docker" and row["allocation_id"] and row["status"] == "completed":
+            if not isinstance(row["intent"], dict) or not row["container_id"]:
+                return "unknown"
+            lease = ExpiredResourceLease.from_payload({**row["intent"], "external_resource_id": row["container_id"]})
+            result = reconcile_cleanup_receipt(row["task_id"], lease, row)
+            if result.status != "completed":
+                return result.status
+            # A pre-proof receipt remains readable but cannot clear a hold.
+            return "completed" if "result_commit" in row["record"] else "unknown"
+        validate_cleanup_result_commit(row)
+    except (TypeError, ValueError):
+        return "drifted"
+    if row["status"] in {"completed", "skipped"}:
+        return "completed"
+    return "unknown" if row["status"] in {"running", "failed"} else "drifted"
+
+
 def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequence[str | Path] = (),
     runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()) -> FrameworkDatabaseBackupInventory:
     db = settings.database
@@ -810,18 +833,25 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         approval_references.extend(_approval_retention_reference(row, bindings,
             journal_captured=approval_journal_captured, table=tables["approval"]) for row in cur.fetchall())
     if presence["resource_cleanup"]:
+        # One snapshot, no adapter calls. The lease and result proof stay local.
+        join = sql.SQL("")
+        target = sql.SQL("NULL AS intent, NULL AS container_id")
+        if presence["resource_allocation"]:
+            join = sql.SQL(" LEFT JOIN {} a ON a.allocation_id = r.record->>'allocation_id'").format(
+                sql.Identifier(tables["resource_allocation"]))
+            target = sql.SQL("a.lease_record AS intent, a.container_id")
         cur.execute(sql.SQL(
-            "SELECT task_id,status,attempts,updated_at,completed_at,"
-            "record->>'resource_id' AS resource_id,record->>'resource_type' AS resource_type,"
-            "record->>'external_resource_id' AS external_resource_id,record->>'allocation_id' AS allocation_id "
-            "FROM {} ORDER BY task_id"
-        ).format(sql.Identifier(tables["resource_cleanup"])))
+            "SELECT r.*,to_jsonb(r) AS original,{},"
+            "r.record->>'resource_id' AS resource_id,r.record->>'resource_type' AS resource_type,"
+            "r.record->>'external_resource_id' AS external_resource_id,r.record->>'allocation_id' AS allocation_id "
+            "FROM {} r{} ORDER BY r.task_id"
+        ).format(target, sql.Identifier(tables["resource_cleanup"]), join))
         for row in cur.fetchall():
             raw_status = str(row["status"] or "")
-            reconciliation_status = (
-                "completed" if raw_status in {"completed", "skipped"} else
-                "unknown" if raw_status in {"running", "failed"} else "drifted"
-            )
+            reconciliation_status = _cleanup_retention_status(row)
+            if reconciliation_status == "drifted":
+                LOGGER.warning("framework_inventory_cleanup_drifted", extra={
+                    "schema_relation": tables["resource_cleanup"], "resource_type": row["resource_type"]})
             resource_cleanup_references.append(FrameworkResourceCleanupRetentionReference(
                 task_id=str(row["task_id"]), resource_id=row["resource_id"],
                 resource_type=row["resource_type"], external_resource_id=row["external_resource_id"],
@@ -843,7 +873,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         cur.execute(sql.SQL(
             "SELECT allocation_id,created_at,bound_at,container_id,"
             "lease_record->>'resource_id' AS resource_id,lease_record->>'resource_type' AS resource_type,"
-            "lease_record->>'external_resource_id' AS external_resource_id "
+            "COALESCE(container_id,lease_record->>'external_resource_id') AS external_resource_id "
             "FROM {} ORDER BY allocation_id"
         ).format(sql.Identifier(tables["resource_allocation"])))
         for row in cur.fetchall():

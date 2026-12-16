@@ -394,6 +394,36 @@ async def test_application_inventory_versions_keep_old_wire_and_require_explicit
 
 
 @pytest.mark.asyncio
+async def test_retention_preserves_bound_docker_intent_without_exact_cleanup(tmp_path):
+    from src.runtime.framework_backup_retention_audit import summarize_backup_retention
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkResourceAllocationRetentionReference, FrameworkResourceCleanupRetentionReference,
+    )
+
+    # §1282 / §1295 had nine bound allocations without any matching receipt.
+    _, manifest = await manifest_files(tmp_path)
+    now = datetime.now(timezone.utc)
+    missing = [f"missing-{n}" for n in range(9)]
+    cases = ["intact", "wrong-target", "skipped", "drifted", "old-no-target", "conflicting", "other-slot"]
+    intents = tuple(FrameworkResourceAllocationRetentionReference(allocation_id=name,
+        resource_type="docker", resource_id="slot", state="bound", created_at=now, bound_at=now,
+        external_resource_id=None if name == "old-no-target" else "a" * 64) for name in missing + cases)
+    receipts = tuple(FrameworkResourceCleanupRetentionReference(task_id=name, allocation_id=name,
+        resource_id="another" if name == "other-slot" else "slot", resource_type="docker",
+        external_resource_id="b" * 64 if name == "wrong-target" else "a" * 64,
+        status="skipped" if name == "skipped" else "completed", attempts=1, updated_at=now, completed_at=now,
+        reconciliation_status="drifted" if name == "drifted" else "completed") for name in cases)
+    failed = receipts[-2].model_copy(update={"task_id": "unresolved", "status": "failed",
+        "reconciliation_status": "unknown", "completed_at": None})
+    inventory = manifest.database_inventory.model_copy(update={"resource_allocation_activity_captured": True,
+        "resource_allocation_references": intents, "resource_cleanup_activity_captured": True,
+        "resource_cleanup_references": (*receipts, failed)})
+    report = summarize_backup_retention(manifest.model_copy(update={"database_inventory": inventory}), "a" * 64)
+    assert report.preservation_allocation_ids == tuple(sorted(missing + cases[1:]))
+    assert report.preservation_cleanup_task_ids == ("drifted", "unresolved")
+
+
+@pytest.mark.asyncio
 async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(tmp_path):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
     from src.runtime.framework_backup_retention_audit import audit_backup_retention

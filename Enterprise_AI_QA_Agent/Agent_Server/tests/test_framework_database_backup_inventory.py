@@ -308,6 +308,62 @@ async def test_database_inventory_keeps_model_phase_and_composite_identity_read_
 
 
 @pytest.mark.asyncio
+async def test_inventory_validates_bound_cleanup_before_redacting_sql_original(inventory_harness):
+    from dataclasses import replace
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+    from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
+    from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
+    from src.runtime.resource_lease_manager import ResourceLease
+    from tests.test_resource_cleanup_worker import expired_lease
+
+    settings = inventory_harness.h.settings.model_copy(deep=True)
+    settings.database.postgres_resource_cleanup_table = "cleanup_inventory_" + uuid4().hex[:12]
+    settings.database.postgres_resource_allocation_table = "allocation_inventory_" + uuid4().hex[:12]
+    store = PostgresResourceCleanupStore(settings)
+    allocations = PostgresResourceAllocationStore(settings)
+    await store.initialize()
+    await allocations.initialize()
+    try:
+        targets = {}
+        for index, kind in enumerate(("intact", "missing", "changed", "foreign", "unproven")):
+            allocation_id, target = uuid4().hex, uuid4().hex * 2
+            targets[allocation_id] = target
+            lease = replace(expired_lease("docker", f"slot-{index}", target),
+                allocation_id=allocation_id, lease_token="private-inventory-lease")
+            source = ResourceLease(**{k: getattr(lease, k) for k in ResourceLease.__dataclass_fields__
+                if k != "lease_expire_at"}, lease_expire_at=datetime.now(timezone.utc) + timedelta(minutes=1))
+            await allocations.prepare(allocation_id, source, namespace="qa:test", container_name="owned-" + kind)
+            await allocations.bind(allocation_id, target)
+            if kind == "missing":
+                continue
+            if kind == "foreign":
+                lease = replace(lease, session_id="different")
+            await store.begin(kind, lease, worker_id="cleanup")
+            await store.finish(kind, worker_id="cleanup", status="completed", lease=lease)
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("UPDATE {} SET updated_at=updated_at + interval '1 second' WHERE task_id='changed'").format(store._table))
+            cur.execute(sql.SQL("UPDATE {} SET record=record-'result_commit' WHERE task_id='unproven'").format(store._table))
+
+        def originals():
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                cur.execute(sql.SQL("SELECT to_jsonb(r) AS original FROM {} r ORDER BY task_id").format(store._table))
+                return cur.fetchall()
+
+        before = originals()
+        result = await capture_database_backup_inventory(settings)
+        assert originals() == before
+        assert "private-inventory-lease" not in result.model_dump_json()
+        assert "result_commit" not in result.model_dump_json()
+        assert {r.task_id: r.reconciliation_status for r in result.resource_cleanup_references} == {
+            "intact": "completed", "changed": "drifted", "foreign": "drifted", "unproven": "drifted"}
+        assert {a.allocation_id: a.external_resource_id for a in result.resource_allocation_references} == targets
+    finally:
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            for table in (store._queries, store._table, allocations._table):
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(table))
+
+
+@pytest.mark.asyncio
 async def test_database_inventory_captures_resource_and_runner_retention_facts(inventory_harness, tmp_path):
     from src.application.compatibility.runner_journal import RunnerJournal
     from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
@@ -359,6 +415,7 @@ async def test_database_inventory_captures_resource_and_runner_retention_facts(i
         assert result.resource_cleanup_query_activity_captured
         assert result.resource_cleanup_query_references[0].status == "pending"
         assert allocations["allocation-1"].state == "unbound"
+        assert allocations["allocation-1"].external_resource_id == "container-1"
         assert {item.task_id for item in result.runner_reconciliation_references} == {
             "state-recovery", "journal-unknown"}
         assert all(item.status == "unknown" for item in result.runner_reconciliation_references)

@@ -78,6 +78,27 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
     return summarize_backup_retention(manifest, digest)
 
 
+def _preservation_allocation_ids(inventory):
+    """Keep allocations without a unique, matching completion receipt."""
+    by_allocation = {}
+    for receipt in inventory.resource_cleanup_references:
+        by_allocation.setdefault(receipt.allocation_id, []).append(receipt)
+
+    def confirmed(item):
+        receipts = by_allocation.get(item.allocation_id, ())
+        if not inventory.resource_cleanup_activity_captured or len(receipts) != 1:
+            return False
+        receipt = receipts[0]
+        return (item.state == "bound" and item.resource_type == "docker" and item.resource_id is not None
+            and item.external_resource_id is not None and receipt.status == "completed"
+            and receipt.reconciliation_status == "completed" and receipt.completed_at is not None
+            and (receipt.resource_type, receipt.resource_id, receipt.external_resource_id)
+                == (item.resource_type, item.resource_id, item.external_resource_id))
+
+    return tuple(sorted({item.allocation_id for item in inventory.resource_allocation_references
+        if not confirmed(item)}))
+
+
 def summarize_backup_retention(manifest: FrameworkBackupManifest, digest: str) -> FrameworkBackupRetentionAudit:
     """Evaluate retention against the caller's verified manifest."""
     inventory = manifest.database_inventory
@@ -148,8 +169,7 @@ def summarize_backup_retention(manifest: FrameworkBackupManifest, digest: str) -
             if item.status == "pending"}))
         resource_allocation_activity_captured = inventory.resource_allocation_activity_captured
         allocation_count = len(inventory.resource_allocation_references)
-        preservation_allocations = tuple(sorted({item.allocation_id for item in inventory.resource_allocation_references
-            if item.state == "unbound"}))
+        preservation_allocations = _preservation_allocation_ids(inventory)
         runner_reconciliation_captured = inventory.runner_reconciliation_captured
         runner_count = len(inventory.runner_reconciliation_references)
         preservation_runner_tasks = tuple(sorted({item.task_id for item in
