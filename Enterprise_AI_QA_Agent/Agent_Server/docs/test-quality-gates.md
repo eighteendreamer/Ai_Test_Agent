@@ -2300,3 +2300,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1353 v4 D/E/F。06f7ca47c 运行时 v4-local 23 过，收集和执行无 skip/deselect，源码与产品指纹复核一致。安全 not_run，真实供应商保留，release_ready=false。API 评估前两次租约竞争，六场终态重投均无额外调用和业务效果。
 
 §1354 v4 §13.4。06f7ca47c 两组加图输入、最终投影，共 544 过无 skip/deselect，含 §53 和 §1316 原强杀。前端 708 过，typecheck 和独立目录 build 成功。候选指纹同 §1353。
+
+§1355 v4 A3/C/D。四传输并行断连要求对应分支有唯一 failed，取消不伪造终态，已完成兄弟保留原事件身份。原 233 项中 11 败，本节收敛 8 处断言，16 过、扩大 124 过。两项暂停恢复失租和一项上传前超时仍未结。

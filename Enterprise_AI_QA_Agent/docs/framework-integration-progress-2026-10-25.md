@@ -44223,3 +44223,16 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/A1/A2/C §8–11、§13.4 | §52–54、§1316–1318、§1353–1354 | 06f7ca47c、11 个后端模块、agent_web | 后端 544 过，前端 708 过、类型检查与构建通过 | A3 Memory、B/C 其它矩阵、§1353 的外部验收和历史保留仍单列 | 本节同提交，见 git log |
+
+## 1355. v4 A3/C/D §6–7、§10–11、§13.3 H06/H07/H09/H10/H11，区分子代理断连与取消（2026-12-17）
+
+承接 §1354 `39a5a86d6`。沿 §1354 隔离入口，`& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py <选择> -v -rs --tb=short --basetemp=C:/<标签> --junitxml=.codex-logs/<标签>.xml`。PG19 独立库只读查询确认 pgvector 实际为 0.8.7，保留旧 0.8.6 独立证据。无新镜像或供应商请求。
+
+- f1355lifecycle 选择 tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_pause_requests.py tests/test_framework_pause_adapter.py tests/test_framework_pause_material_history.py tests/test_framework_approval_pause_lifecycle.py tests/test_framework_paused_postgres_restore.py tests/test_framework_paused_subagent_domain.py tests/test_framework_paused_subagent_live.py tests/test_framework_branch_cancellation_live.py tests/test_framework_model_evidence_cancellation.py。222 过、11 败／3441.082 秒，SHA256 `1071344c3337898f8952964ad5430caa53abb77d8b98e4e9267153f821926422`。Memory 16 过（受控 embedding）、暂停请求及适配 15 过、审批暂停 82 过、独立 PG 恢复 2 过、子代理领域 19 过。子代理 live 13 过 2 败、并行断连及取消 8 过 8 败、证据取消 67 过 1 败。65 次中继上行断连、2 次 WinError 10054，PG 15 条 WARNING，无 ERROR/FATAL/PANIC。
+- 四种传输 × 两种完成前缀，原 4aca0fdcb 测试只允许 started 和 completed，漏掉后续 a5565e89d 接入的工具失败事件。固定 langchain_core/tools/base.py 的 BaseTool.arun 在异常时调用 on_tool_error，runtime_adapter.SubagentAuditCallbacks 区分失败与暂停，test_framework_turn_projection 要求原失败事件。在 test_framework_branch_cancellation_live 按两个原 tool_call_id 分别比完整有序轨迹、唯一 run、父 ID、namespace 和 task_path，断连分支恰有 failed，取消分支不补失败，已完成分支保留 completed。保留全部账本、流指标、重投禁令与对象读回。真实 PG/Redis/RustFS、官方 SDK、本机 HTTP 截断响应。
+- f1355branches 单文件 16 过／96.119 秒。f1355cross 选择 tests/test_framework_branch_cancellation_live.py tests/test_framework_branch_stream_performance.py tests/test_framework_graph_execution_errors.py tests/test_framework_summary_faults_live.py tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py::test_subagent_tool_error_is_audited_as_failed_lifecycle，124 过／173.730 秒，SHA256 `193c15cb9e5b94a56bfdcb449f5e0af3b63496600917172715472974afed875c`。各组无 skip/deselect，临时 PG 已停，DB4 原三空流不变。py_compile、定向 diff --check 通过。仅测试变更，§1353 的产品指纹和该次测试源指纹分开核对。
+- 另三项保持失败。user-killed-worker 未到 gate，进程 53240 已退出 0，续租等锁 2.026s、操作 2.046s，PG 同一比较时刻已超出原 2 秒租约约 128ms，阶段先报告 advanced。user-stage63-all-acks 实得 recovery_required / execution_owner_expired，续租等锁 0.012s、操作 0.739s，比较时已迟约 145ms。failed-deadline-wire-response.bin-graph 在等待上传前报告 framework_execution_deadline_exhausted。不能把三项都归于内存或锁，保留待查。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/C/D §10–11、§13.3 | §849、§1314、§1355 | test_framework_branch_cancellation_live 及回调、投影消费方 | 8 断连红→16 过，扩大 124 过 | 另 3 败待独立查证，§1353 外部门未变 | 本节同提交，见 git log |

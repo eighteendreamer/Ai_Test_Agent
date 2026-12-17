@@ -118,8 +118,22 @@ async def test_cancel_parallel_children_preserves_exact_original_facts(
                 assert stream_metric(ACTIVE, transport=transport) == before_active
                 assert stream_metric(TOKENS, **labels) - before_tokens == (6 if completed_child else 3)
                 assert stream_metric(OBSERVATIONS, **labels, outcome="measured") - before_count == len(completed)
-                assert sorted(item["type"] for item in events) == (
-                    ["completed", "started", "started"] if completed_child else ["started", "started"])
+                # BaseTool.arun sends on_tool_error for a failed HTTP request.
+                # Cancelling the sibling does not turn it into another failed tool.
+                expected = {"branch-0": ["started"], "branch-1": ["started"]}
+                if completed_child:
+                    expected["branch-0"].append("completed")
+                if interruption == "disconnect":
+                    expected["branch-1"].append("failed")
+                assert {item["tool_call_id"] for item in events} == set(expected)
+                assert len({item["run_id"] for item in events}) == 2
+                for tool_call_id, phases in expected.items():
+                    branch = [item for item in events if item["tool_call_id"] == tool_call_id]
+                    assert [item["type"] for item in branch] == phases
+                    assert branch[0]["name"] == "code-review-researcher"
+                    assert branch[0]["run_id"] and branch[0]["parent_run_id"]
+                    assert branch[0]["checkpoint_namespace"] and branch[0]["task_path"]
+                    assert branch == [{**branch[0], "type": phase} for phase in phases]
                 originals = []
                 for call in completed:
                     selected, = [row for row in call.response_observations if row.observation_id == call.settled_response_id]
