@@ -44072,3 +44072,16 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E §10、§12 | §1342 | replay_executor、test_replay_live | 真实浏览器 3 红转绿，扩大 37 过 | 独立 Worker 强杀及新浏览器页面状态核对，供应商与跨机 | 本节同提交，见 git log |
+
+## 1343. v4 A3/E §10.1–10.2、§11–12、H06/H07/H11，独立回放 Worker 强杀后阻止表单丢值提交（2026-12-17）
+
+承接 §1342 `9c6f0d55f`。沿用 test_execution_worker_cli 的 Processes、独立运行环境及 test_recording_replay_product 的本机 HTTP 目标。f1343red 在真实 Chromium 填写完成后、滚动未决窗口强杀首个 `-m src.cli.run_recording_replay_worker --once` 进程，不改租约。原 PEL 一条，按 PG 时钟等原租约过期，由另一 CLI 进程接管。红测目标统计为 loads 2、effects 1，业务提交本应为 0。原 _remaining_plan 证明了旧动作已执行，但新 context 打开入口不会继承填写结果。原逻辑只读核对滚动通过就继续点了提交。项目准入为 Projects 替身，执行使用原 CLI、应用 lifespan、真实存储、队列和浏览器。只改自建页面的滚动等待和本机提交计数。
+
+复用 _resume_decision 核对完成前缀，已执行或已核对的填写均需新页面提供只读证明，跳过仅接受计划本身允许的步骤。无法核对则记录原步骤身份、保留原检查点，首个待继续步骤给出 recovery_context_unverified，沿原 recovery_required 结构停止。已全部完成仍无需启动浏览器。f1343browserred 3 败 3 过，f1343repeatred 则发现同字段连续编辑的旧值导致误停，1 败 1 过。仅单一明确 DOM id 或 CSS id、同 URL 及文档标识、未跨导航的已核对末值可以替代前值，不凭文字或坐标合并。复杂上下文不能证明时保留人工核对。前端原本只显示 completed 与错误码，f1343webred 1 败 7 过，补齐 report 类型、即时／轮询及刷新读回提示，保留原始失败原因。
+
+- 沿 §1342 五模块同命令，专用空闲 DB3，`--basetemp=C:/f1343wide --junitxml=.codex-logs/f1343wide.xml`，46 过，155.672 秒，SHA256 `122ecf8b98d6479c705afcda8506da57b38e30ad82f55712629e5b0bd762d35a`。真实强杀后 loads 2、effects 0、原检查点全等、原 PEL 结清、Outbox 无待发布项。保留 §1339 两个接管场，产品构建含 vue-tsc，重启读回通过。中继 12 次连接重置，独立 PG 已停，DB3 空且无客户端、DB4 三空流保留。未另拉镜像。
+- agent_web 执行 `npm.cmd test -- src/views/RecordingScenesView.test.ts` 8 过。Agent_Server 执行 `$py -X utf8 -m pytest tests/test_system_acceptance_inventory.py -q -rs --tb=short` 3 过。上述各组 0 skip/deselect。UI 索引指向本次独立强杀，§1339 旧原件保留。system_acceptance_inventory 八份历史索引 matched，当前仍为 not_run，release_ready=false。三文件 py_compile 与限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E §10–12 | §1343 | replay_executor、回放 Worker 与 Chromium、recordingApi、RecordingScenesView、模式索引 | 真实强杀 1 红转绿，扩大 46，前端 8，索引 3 过 | 并发诊断关联、真实模型和授权业务、跨机与生产存量 | 本节同提交，见 git log |

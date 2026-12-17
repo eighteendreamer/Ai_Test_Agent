@@ -158,3 +158,65 @@ async def test_canvas_lookup_has_no_business_effect_before_dispatch(action, expe
             assert await page.evaluate("() => window.__marks") == expected
         finally:
             await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("action", "status", "value", "allowed"), [
+    ("fill", "passed", "lost", False),
+    ("fill", "verified", "lost", False),
+    ("fill", "passed", "retained", True),
+    ("fill", "verified", "retained", True),
+    ("fill", "skipped", {"length": 5}, True),
+    ("click", "passed", None, False),
+])
+async def test_fresh_context_must_prove_completed_prefix_before_next_action(action, status, value, allowed):
+    url = "data:text/html," + quote('<input id="field" value="retained"><button id="send">Send</button>')
+    events = [
+        _event(0, action, target={"tag": "INPUT", "locators": {"css": "#field"}}, value=value),
+        _event(2, "click", target={"tag": "BUTTON", "locators": {"css": "#send"}}),
+    ]
+    checkpoint = {"version": 1, "steps": {"0": {"seq": 0, "action": action, "status": status}},
+                  "in_progress": None}
+    writes = []
+
+    async def save(state):
+        writes.append(state)
+
+    report = await RecordingReplayExecutor().execute_with_checkpoint(
+        recording_id="new-context", entry_url=url, events=events, checkpoint=checkpoint, checkpoint_callback=save)
+    if allowed:
+        assert report.recovery_required is None
+        assert report.steps[-1].status == "passed"
+        assert writes[0]["in_progress"] == {"seq": 2, "action": "click"}
+        assert len(writes) == 2
+    else:
+        assert writes == []
+        assert report.recovery_required["reason"] == "recovery_context_unverified"
+        assert report.recovery_required["seq"] == 2
+        assert report.finished_at is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other_field", [False, True])
+async def test_only_the_last_write_to_the_same_field_can_supersede_a_fill(other_field):
+    url = "data:text/html," + quote('<input id="former"><input id="current" value="final"><button id="send">Send</button>')
+    first = "#former" if other_field else "#current"
+    events = [
+        _event(0, "fill", target={"tag": "INPUT", "locators": {"css": first}}, value="initial"),
+        _event(1, "fill", target={"tag": "INPUT", "locators": {"css": "#current"}}, value="final"),
+        _event(2, "click", target={"tag": "BUTTON", "locators": {"css": "#send"}}),
+    ]
+    receipts = {str(i): {"seq": i, "action": "fill", "status": "passed"} for i in (0, 1)}
+    writes = []
+
+    async def save(state):
+        writes.append(state)
+
+    report = await RecordingReplayExecutor().execute_with_checkpoint(
+        recording_id="edited", entry_url=url, events=events,
+        checkpoint={"version": 1, "steps": receipts, "in_progress": None}, checkpoint_callback=save)
+    if other_field:
+        assert not writes and report.recovery_required["reason"] == "recovery_context_unverified"
+    else:
+        assert report.recovery_required is None
+        assert report.steps[-1].status == "passed" and len(writes) == 2

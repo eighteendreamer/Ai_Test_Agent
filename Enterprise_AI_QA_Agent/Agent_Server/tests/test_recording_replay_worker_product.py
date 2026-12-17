@@ -264,3 +264,101 @@ async def test_real_postgres_checkpoint_stops_unknown_side_effect_after_attempt_
             "error": "recovery_unknown_side_effect", "elapsed_ms": 0,
         }]
         assert CrashAfterCheckpointExecutor.calls == 2
+
+
+@pytest.mark.skipif(os.getenv("RUN_LIVE_REPLAY") != "1", reason="requires local Chromium")
+async def test_replay_cli_hard_kill_does_not_submit_a_lost_form(tmp_path, monkeypatch):
+    """A durable fill receipt does not restore that field in a new Chromium context."""
+    import json
+
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from test_execution_worker_cli import child_environment
+    from test_recording_replay_product import controlled_target
+
+    redis_url = os.environ["QA_REPLAY_WORKER_SHARED_REDIS_URL"]
+    stream = RECORDING_REPLAY_STREAM
+    project, recording_id = "project-replay-checkpoint", str(uuid4())
+    async with Redis.from_url(redis_url, decode_responses=True) as client, controlled_target() as (target, url):
+        # The unmodified CLI uses a fixed stream. Never join an existing deployment.
+        assert await client.dbsize() == 0, "replay CLI requires an empty isolated Redis DB"
+        page = target.page
+
+        def form():
+            # Keep the first browser in an actual evaluate() after the successful fill.
+            return page() + b"""<script>
+                window.scrollTo = () => new Promise(() => {});
+                document.getElementById('save-target').onclick = () => {
+                    const request = new XMLHttpRequest();
+                    request.open('POST', '/effect', false);
+                    request.send(document.getElementById('business-key').value);
+                };
+            </script>"""
+
+        monkeypatch.setattr(target, "page", form)
+        async with isolated_runtime(tmp_path, redis_url=redis_url) as (settings, processes, *_):
+            settings.orchestration.redis_task_outbox_streams += "," + stream
+            processes.env = child_environment(settings)
+            recordings = PostgresRecordingStore(settings)
+            store = PostgresRecordingReplayStore(settings)
+            outbox = PostgresTaskOutbox(settings)
+            await recordings.initialize()
+            await store.initialize()
+            await outbox.initialize()
+            await recordings.create_session(RecordingSession(id=recording_id, project_id=project, entry_url=url,
+                status=RecordingStatus.active))
+            await recordings.append_events(recording_id, [
+                RecorderEvent(seq=0, type="fill", target={"tag": "INPUT", "locators": {"css": "#business-key"}},
+                              value="recorded-order"),
+                RecorderEvent(seq=2, type="scroll", value={"top": 0}),
+                RecorderEvent(seq=3, type="click", target={"tag": "BUTTON", "locators": {"css": "#save-target"}}),
+            ])
+            await recordings.update_status(recording_id, RecordingStatus.completed, ended_at=datetime.now(timezone.utc))
+            service = RecordingReplayService(recordings=recordings, projects=Projects(), store=store, dispatch_stream=stream)
+            replay = await service.run(recording_id, RecordingReplayRequest(request_id="cold-form", project_id=project))
+            group = settings.orchestration.redis_task_consumer_group + ":recording_replay"
+            queue = RedisTaskQueue(redis_url, stream=stream, group=group)
+            assert not await client.exists(stream, stream + ":dead_letter")
+            await queue.connect()
+            try:
+                assert await outbox.relay_once(queue) == 1
+                args = ("-m", "src.cli.run_recording_replay_worker", "--once", "--worker-id")
+                first = processes.start("form-first", *args, "form-first")
+                async with asyncio.timeout(65):
+                    while True:
+                        assert first.poll() is None, "first CLI exited before scroll, see form-first.stderr"
+                        original = await store.get_by_id(project, replay.id)
+                        if (original.checkpoint or {}).get("in_progress") == {"seq": 2, "action": "scroll"}:
+                            break
+                        await asyncio.sleep(.05)
+                assert original.checkpoint["steps"]["0"]["status"] == "passed"
+                assert target.counts() == {"loads": 1, "effects": 0}
+                assert len(await queue.pending()) == 1
+                first.kill()
+                assert await processes.wait(first) != 0
+                # Wait for the original lease on the DB clock, without editing the claim.
+                with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                    cursor.execute(f"SELECT EXTRACT(EPOCH FROM lease_expires_at-clock_timestamp()) AS remaining "
+                                   f"FROM {store._table} WHERE id=%s AND worker_id=%s AND attempt_no=1",
+                                   (replay.id, "form-first"))
+                    remaining = float(cursor.fetchone()["remaining"])
+                await asyncio.sleep(max(0, remaining) + .2)
+                second = processes.start("form-replacement", *args, "form-replacement")
+                assert await processes.wait(second) == 0
+                finished = await store.get_by_id(project, replay.id)
+                assert finished.status == "completed", finished.error
+                assert not await queue.pending() and await outbox.relay_once(queue) == 0
+                assert target.counts() == {"loads": 2, "effects": 0}
+                assert finished.checkpoint == original.checkpoint
+                assert finished.report["recovery_required"] == {
+                    "seq": 2, "action": "scroll", "policy": "stop_without_replay",
+                    "status": "required", "reason": "recovery_context_unverified",
+                }
+                assert [step["seq"] for step in finished.report["steps"]] == [0, 2]
+            finally:
+                await processes.close()
+                await queue.close()
+                assert not await client.exists(stream + ":dead_letter")
+                assert [row["name"] for row in await client.xinfo_groups(stream)] == [group]
+                assert all(json.loads(row["payload"])["task_id"] == replay.id
+                           for _, row in await client.xrange(stream))
+                await client.delete(stream)

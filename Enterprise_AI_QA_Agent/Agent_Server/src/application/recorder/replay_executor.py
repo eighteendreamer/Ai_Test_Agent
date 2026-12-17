@@ -150,6 +150,24 @@ class ReplayReport:
 # ------------------------------------------------------------ 计划（纯函数）
 
 
+def _recorded_field_key(page: dict[str, Any], strategies: list[dict[str, Any]]) -> tuple | None:
+    """Identify a single unambiguous DOM id, never a label or coordinate fallback."""
+    if len(strategies) != 1:
+        return None
+    locator = strategies[0]
+    selector = locator.get("selector", "")
+    if locator["strategy"] == "css" and selector.startswith("#"):
+        selector = selector[1:]
+    elif locator["strategy"] != "id":
+        return None
+    scope = page.get("recording_scope")
+    document = scope.get("document_id") if isinstance(scope, dict) else None
+    key = (page.get("url"), document, selector)
+    if not _CSS_ID_RE.fullmatch(selector) or not all(value is None or isinstance(value, str) for value in key):
+        return None
+    return key
+
+
 def build_replay_plan(events: list[RecorderEvent]) -> list[ReplayStep]:
     """录制事件流 → 回放步骤计划（纯函数，不触浏览器）。
 
@@ -208,6 +226,7 @@ def build_replay_plan(events: list[RecorderEvent]) -> list[ReplayStep]:
         detail: dict[str, Any] = {"target": target}
         if event.type == "fill":
             detail["value"] = event.value
+            detail["field_key"] = _recorded_field_key(event.page or {}, strategies)
         elif event.type == "key":
             detail["value"] = event.value
         elif event.type == "scroll":
@@ -277,7 +296,8 @@ class RecordingReplayExecutor:
         checkpoint: dict[str, Any] | None = None,
         checkpoint_callback: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> ReplayReport:
-        plan = build_replay_plan(events)
+        recorded_plan = build_replay_plan(events)
+        plan = recorded_plan
         report = ReplayReport(recording_id=recording_id, entry_url=entry_url)
         if checkpoint is not None:
             plan = self._remaining_plan(plan, checkpoint, report)
@@ -301,6 +321,10 @@ class RecordingReplayExecutor:
                                          error=f"entry unreachable: {exc}")
                     )
             else:
+                prefix = recorded_plan[:len(state["steps"])]
+                if not await self._verify_prefix(page, prefix, state["steps"], recording_id):
+                    self._mark_recovery_required(report, plan[0], "recovery_context_unverified")
+                    plan = []
                 for step in plan:
                     in_progress = state.get("in_progress")
                     if in_progress is not None:
@@ -394,11 +418,33 @@ class RecordingReplayExecutor:
             "in_progress": dict(state["in_progress"]) if isinstance(state.get("in_progress"), dict) else None,
         }
 
+    async def _verify_prefix(self, page: Any, prefix: list[ReplayStep], receipts: dict[str, Any],
+                             recording_id: str) -> bool:
+        """Receipts prove past execution, not the state of a newly opened browser."""
+        # A later edit supersedes the earlier value only for the same stable
+        # field in the same document. Never merge by coordinates or label.
+        verified_fields = set()
+        for step in reversed(prefix):
+            prior = receipts[str(step.seq)]
+            if step.action == "navigate":
+                verified_fields.clear()
+            field = step.detail.get("field_key")
+            if field is not None and field in verified_fields and prior["status"] != "skipped":
+                continue
+            if await self._resume_decision(page, step, prior) != "verified":
+                logger.warning("recording_replay_context_unverified", extra={
+                    "recording_id": recording_id, "step_seq": step.seq, "action": step.action,
+                    "receipt_status": prior["status"]})
+                return False
+            if field is not None:
+                verified_fields.add(field)
+        return True
+
     async def _resume_decision(self, page: Any, step: ReplayStep, prior: dict[str, Any]) -> str:
         """Return verified, replay_safe, or unknown without firing a business action."""
         if prior.get("status") == "skipped":
-            return "verified"
-        if prior.get("status") not in {"in_progress", "started", "passed"}:
+            return "verified" if step.skip_reason else "unknown"
+        if prior.get("status") not in {"in_progress", "started", "passed", "verified"}:
             return "unknown"
         if step.action == "navigate":
             expected = str(step.detail.get("url") or "")

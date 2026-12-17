@@ -105,6 +105,11 @@ async function waitForReplay(id: string, requestId: string, current: number) {
   }
   return replay.value;
 }
+function replayMessage(record: RecordingReplayRecord) {
+  if (record.report?.recovery_required) return "回放已停止，需人工核对";
+  const summary = record.report?.summary;
+  return summary ? `回放完成：通过 ${summary.passed}，失败 ${summary.failed}，跳过 ${summary.skipped}` : `回放${record.status}`;
+}
 async function diagnoseReplay() {
   const id = recordingId.value, current = revision;
   if (!id) return;
@@ -117,13 +122,11 @@ async function diagnoseReplay() {
       message.value = "回放已提交，等待 Worker 完成";
       const settled = await waitForReplay(id, result.request_id, current);
       if (settled && settled.status !== "running") {
-        const summary = settled.report?.summary;
-        message.value = summary ? `回放完成：通过 ${summary.passed}，失败 ${summary.failed}，跳过 ${summary.skipped}` : `回放${settled.status}`;
+        message.value = replayMessage(settled);
       }
       return;
     }
-    const summary = result.report?.summary;
-    message.value = summary ? `回放完成：通过 ${summary.passed}，失败 ${summary.failed}，跳过 ${summary.skipped}` : `回放${result.status}`;
+    message.value = replayMessage(result);
   } catch (e) { if (current === revision) error.value = e instanceof Error ? e.message : String(e); }
   finally { if (current === revision) busy.value = false; }
 }
@@ -207,7 +210,12 @@ onBeforeUnmount(() => { revision++; listRevision++; });
     <p v-if="storageWarning" class="error">{{ storageWarning }}</p>
     <div v-if="pending" class="pending"><span>提交身份 {{ pending.creation?.request_id || pending.edit?.request_id || pending.versionRequestId }} 已保留，请先查询保存结果。</span><button :disabled="busy" @click="recover">恢复提交</button><button :disabled="busy || (!pending.creation && !pending.edit)" @click="submit(!!pending.creation)">使用原身份重试</button></div>
     <div class="create"><label>已完成录制<select v-model="recordingId" :disabled="busy || !!pending"><option v-for="r in recordings" :key="r.id" :value="r.id">{{ r.name || r.id }}</option></select></label><button :disabled="busy || archived || !recordingId || !!pending" @click="submit(true)">从录制创建场景</button><button :disabled="busy || archived || !recordingId || !!pending" @click="diagnoseReplay">运行回放诊断</button><small>回放会在独立浏览器重复已录制操作；显示最近 200 份录制</small></div>
-    <section v-if="replay" class="replay-report" aria-label="回放诊断报告"><h3>回放诊断 · {{ replay.status }}</h3><p v-if="replay.report">总计 {{ replay.report.summary.total }} · 通过 {{ replay.report.summary.passed }} · 失败 {{ replay.report.summary.failed }} · 跳过 {{ replay.report.summary.skipped }}</p><p v-if="replay.error" class="error">{{ replay.error }}</p><table v-if="replay.report"><thead><tr><th>序号</th><th>动作</th><th>结果</th><th>定位策略</th><th>失败原因</th></tr></thead><tbody><tr v-for="step in replay.report.steps" :key="step.seq"><td>{{ step.seq }}</td><td>{{ step.action }}</td><td>{{ step.status }}</td><td>{{ step.strategy || '—' }}</td><td>{{ step.error || '—' }}</td></tr></tbody></table></section>
+    <section v-if="replay" class="replay-report" aria-label="回放诊断报告"><h3>回放诊断 · {{ replay.status }}</h3>
+      <p v-if="replay.report?.recovery_required" role="alert" class="error">
+        回放已停止，需人工核对。步骤 {{ replay.report.recovery_required.seq }}（{{ replay.report.recovery_required.action }}）未重放。
+        <span v-if="replay.report.recovery_required.reason === 'recovery_context_unverified'">无法确认新浏览器中的页面状态，请核对已执行的操作。</span>
+      </p>
+      <p v-if="replay.report">总计 {{ replay.report.summary.total }} · 通过 {{ replay.report.summary.passed }} · 失败 {{ replay.report.summary.failed }} · 跳过 {{ replay.report.summary.skipped }}</p><p v-if="replay.error" class="error">{{ replay.error }}</p><table v-if="replay.report"><thead><tr><th>序号</th><th>动作</th><th>结果</th><th>定位策略</th><th>失败原因</th></tr></thead><tbody><tr v-for="step in replay.report.steps" :key="step.seq"><td>{{ step.seq }}</td><td>{{ step.action }}</td><td>{{ step.status }}</td><td>{{ step.strategy || '—' }}</td><td>{{ step.error || '—' }}</td></tr></tbody></table></section>
     <div class="scene-layout"><aside><button v-for="s in scenes" :key="s.scene_id" :disabled="busy || !!pending" :class="{active:s.scene_id===selected?.scene_id}" @click="select(s.scene_id)">{{ s.name }} · V{{ s.version }} · {{ s.step_count }} 步</button><p v-if="!scenes.length">暂无场景</p><button :disabled="busy || offset===0 || !!pending" @click="offset=Math.max(0,offset-50); refreshList()">上一页</button><button :disabled="busy || !hasMore || !!pending" @click="offset+=50; refreshList()">下一页</button></aside>
     <main v-if="selected && content">
       <label>历史版本<select aria-label="历史版本" :value="selected.version.id" :disabled="busy || !!pending" @change="select(selected.scene_id,($event.target as HTMLSelectElement).value)"><option v-for="v in history" :key="v.id" :value="v.id">V{{ v.version }}</option></select></label>

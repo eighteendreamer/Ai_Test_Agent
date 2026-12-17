@@ -2276,3 +2276,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1341 v4 E/F。12 个消费者共用固定 Git 历史原件校验，显式场景草稿路径仍可使用。扩大 92 过，0 skip/deselect。包含受限 PG 版本、CDP 暂停恢复及并发草稿，历史模型证据不计作新供应商调用。
 
 §1342 v4 A3/E。Canvas 坐标定位只读，恢复验证和失败填写的真实点击均须为零。普通点击、双击必须与页面事件对应。Chromium、回放服务及产品扩大 37 过，0 skip/deselect。
+
+§1343 v4 A3/E。两个独立 CLI 之间强杀接管，实际 Chromium 失去填写状态时禁止后续提交，保留原检查点与人工核对理由。仅在页面可验证时继续。46 项回放和产品、8 项界面、3 项索引通过，无 skip/deselect。测试项目准入替身，本机目标。

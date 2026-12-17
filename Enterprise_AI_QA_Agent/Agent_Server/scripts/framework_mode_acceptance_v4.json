@@ -58,21 +58,21 @@
   },
   "ui_automation": {
     "runtime": "录制回放 Worker / checkpoint v1",
-    "entry": "RecordingReplayService → Outbox → RedisTaskWorker → RecordingReplayExecutor",
-    "resources": "隔离 PG、Redis、真实 Chromium 和本机 data 页面",
-    "frozen_input": "专用录制及不连续序号 0、2、3、4",
-    "trace": "已完成第 0 步，未决第 2 步，核对后继续或停止",
-    "oracle": "滚动只读验证后真实点击及填写，未知点击停在第 2 步，终态重投无变化",
-    "fault": "检查点保存后取消原协程并等租约到期",
-    "cleanup": "执行器关闭浏览器，夹具核验自有流及死信已释放",
-    "remaining": "独立进程强杀、真实模型和完整授权业务环境验收",
-    "target": "tests/test_recording_replay_worker_product.py::test_browser_worker_resumes_at_the_persisted_action_after_a_completed_prefix",
+    "entry": "RecordingReplayService → Outbox → 两个独立 run_recording_replay_worker CLI",
+    "resources": "隔离 PG、空闲 Redis 逻辑库、真实 Chromium 和本机 HTTP 表单",
+    "frozen_input": "专用录制第 0 步填写、第 2 步滚动、第 3 步提交",
+    "trace": "首个 Worker 已保存填写回执和未决滚动，强杀后按数据库时钟等原租约失效，第二个 Worker 重领",
+    "oracle": "新浏览器丢失字段值时停止，原检查点不变、页面加载两次、提交零次，另见 §1339 的正常接管与重投",
+    "fault": "已完成填写后在滚动窗口强杀独立进程",
+    "cleanup": "确认原投递已结清、无死信和待发布项，核对自有流归属后释放",
+    "remaining": "真实模型、完整授权业务环境和跨机验收",
+    "target": "tests/test_recording_replay_worker_product.py::test_replay_cli_hard_kill_does_not_submit_a_lost_form",
     "history": {
-      "section": 1339,
+      "section": 1343,
       "level": "E3",
-      "file": "f1339live.xml",
-      "passed": 2,
-      "sha256": "4ce92349462a15d239029470e50c187e3b969de13a9fe927982e7be47a81c233"
+      "file": "f1343wide.xml",
+      "passed": 1,
+      "sha256": "122ecf8b98d6479c705afcda8506da57b38e30ad82f55712629e5b0bd762d35a"
     }
   },
   "security_testing": {

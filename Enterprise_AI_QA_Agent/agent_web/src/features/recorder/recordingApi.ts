@@ -77,7 +77,13 @@ export interface RecordingReplayRecord {
   status: "running" | "completed" | "failed";
   created_at: string;
   finished_at: string | null;
-  report: {summary: {total: number; passed: number; failed: number; skipped: number; success_rate: number}; steps: RecordingReplayStep[]} | null;
+  report: {
+    summary: {total: number; passed: number; failed: number; skipped: number; success_rate: number};
+    steps: RecordingReplayStep[];
+    recovery_required?: {
+      status: "required"; seq: number; action: string; reason: string; policy: "stop_without_replay";
+    };
+  } | null;
   error: string | null;
 }
 

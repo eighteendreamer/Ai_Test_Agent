@@ -42,6 +42,22 @@ it("shows the persisted per-step replay failure report",async()=>{
   } finally { wrapper.unmount(); }
 });
 
+it("keeps a completed diagnostic that stopped for reconciliation visible after reload",async()=>{
+  mocks.listRecordingReplays.mockResolvedValue([{id:"lost-form",status:"completed",report:{
+    summary:{total:2,passed:0,failed:1,skipped:1,success_rate:0},
+    recovery_required:{status:"required",seq:2,action:"scroll",reason:"recovery_context_unverified",policy:"stop_without_replay"},
+    steps:[{seq:2,action:"scroll",strategy:"",status:"failed",error:"recovery_context_unverified",elapsed_ms:0}]}}]);
+  const wrapper=mountView();
+  try {
+    await flushPromises();
+    const report=wrapper.get("[aria-label='回放诊断报告']");
+    expect(report.text()).toContain("回放已停止，需人工核对");
+    expect(report.text()).toContain("无法确认新浏览器中的页面状态");
+    expect(report.text()).toContain("recovery_context_unverified");
+    expect(mocks.runRecordingReplay).not.toHaveBeenCalled();
+  } finally { wrapper.unmount(); }
+});
+
 it("polls a durable running replay until the worker saves its report",async()=>{
   vi.useFakeTimers();
   mocks.listRecordingReplays.mockReset();
