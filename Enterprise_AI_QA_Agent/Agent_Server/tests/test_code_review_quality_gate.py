@@ -281,6 +281,38 @@ def test_capture_origin_must_match_the_selected_revision_even_after_adjudication
         gate().evaluate(dataset, captures, decisions, ROOT)
 
 
+@pytest.mark.parametrize(("field", "value"), [
+    ("capture_kind", "external_capture"), ("model_key", "other-model"),
+    ("environment_sha256", "9" * 64), ("runtime_version", "different-release"),
+])
+def test_mixed_review_pair_cannot_pass_as_one_run_or_baseline(tmp_path, field, value):
+    dataset, captures, judgements = inputs()
+    captures[1]["configuration"].update(prompt_sha256="a" * 64, model_config_sha256="b" * 64)
+    judgements[1]["capture_sha256"] = gate().digest(captures[1])
+    candidate = gate().evaluate(dataset, captures, judgements, ROOT)
+    assert candidate["status"] == "passed"
+    captures[1]["configuration"][field] = value
+    judgements[1]["capture_sha256"] = gate().digest(captures[1])
+    paths = [tmp_path / name for name in ("captures.json", "adjudications.json")]
+    for path, data in zip(paths, (captures, judgements)):
+        path.write_text(json.dumps(data), encoding="utf-8")
+    process = subprocess.run([sys.executable, "-m", "scripts.code_review_quality_gate",
+        "--dataset", str(DATASET), "--captures", str(paths[0]), "--adjudications", str(paths[1]),
+        "--output-root", str(tmp_path / "runs")], cwd=ROOT, capture_output=True, text=True)
+    assert process.returncode == 2, process.stdout + process.stderr
+    path = Path(json.loads(process.stdout)["report"])
+    policy = gate().ComparisonPolicy(schema_version=1, baseline_report_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        max_increase=dict.fromkeys(gate().Measurements.model_fields, 0))
+    _, mixed = gate().read_baseline(path, policy, dataset)
+    assert mixed["status"] == "partial" and mixed["release_ready"] is False
+    assert mixed["inconsistent_pair_fields"] == [field] and mixed["counts"] == candidate["counts"]
+    assert all(case["status"] == "passed" for case in mixed["cases"])
+    assert gate().compare_runs(mixed, candidate, policy)["status"] == "partial"
+    assert gate().compare_runs(mixed, mixed, policy)["status"] == "partial"
+    judgements[0]["findings"] = []
+    assert gate().evaluate(dataset, captures, judgements, ROOT)["status"] == "failed"
+
+
 def test_cli_compares_frozen_review_runs_without_averaging_away_one_regression(tmp_path):
     _, captures, judgements = inputs()
     paths = [tmp_path / name for name in ("captures.json", "adjudications.json", "policy.json")]

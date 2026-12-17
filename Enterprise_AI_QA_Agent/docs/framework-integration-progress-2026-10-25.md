@@ -43992,3 +43992,17 @@ Agent_Server 用 `$py -X utf8 -m pytest tests/test_code_review_quality_gate.py::
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §12.2、§13.4、§17.2 | §1335 | code_review_quality_gate、test_code_review_quality_gate | 5 红→12 过，扩大 84 过 | 同次评测来源可比性、独立 API/Worker/四存储、供应商和独立评审 | 本节同提交，见 git log |
+
+## 1336. v4 D §13.4、§17.2，区分逐例评分与同次历史对照（2026-12-17）
+
+承接 §1335 `65b294704`。§1235 原比较只在同案跨运行检查来源种类，同次评测只汇总逐例状态。用 §313 历史源码对、合成答案和测试裁决，将第二例的 capture_kind、model_key、environment_sha256、runtime_version 各变一项并重新绑定裁决。评分 CLI 四次均误报 passed、退出 0。f1336red 4 败。核对 §1322 旧原件及本次独立 capture，合法两例的 prompt_sha256、model_config_sha256 确有差异，不能要求配置字典全等。模型键也不能证明实际端点身份。
+
+沿 evaluate 公用评分和 read_baseline 复算入口，上述四个整次声明有分歧时只在报告列出 inconsistent_pair_fields，保留逐例结论、引用与测量，整体 partial，退出 2。混合基线不得给出通过对比，已知失败或超额仍优先。正常旧报告无需新增字段，旧混合报告若声称通过则重算不符，不改其原件。capture 真实性和评审者仍未认证。
+
+- Agent_Server 用 `$py -X utf8 -m pytest tests/test_code_review_quality_gate.py::test_mixed_review_pair_cannot_pass_as_one_run_or_baseline -q -rs --tb=short`，加入原缺测及逐项容差比较后 f1336green 10 过。
+- 先确认 Redis DB3 为空且无其它客户端。沿 §1322 四存储环境及本机模型，设置 QA_ISOLATED_RUNTIME_REDIS_URL 指向本机 DB3、RUN_LIVE_EXECUTION_CLI_TESTS=1、RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS=0。运行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_code_review_quality_gate.py tests/test_code_review_quality_capture.py tests/test_code_review_quality_execution_contract.py tests/test_configured_review_quality_contract.py tests/test_code_review_quality_capture_cli.py tests/test_code_review_quality_failure_cli.py tests/test_configured_review_quality_loopback_cli.py -v -rs --tb=short --basetemp=C:/f1336cross --junitxml=.codex-logs/f1336cross.xml`。93 过、0 skip、0 deselect，483.984 秒，JUnit SHA256 `4340e1f80f8c3dfa26e19d0f99379b278ddd33e4ce7c05043101c2bb4b13289c`。包括独立 API、Worker、capture、评分，以及缺结构化结果、重复报量两类负例。中继 12 次连接重置，隔离 PG 已停，DB3 空且无客户端，DB4 原三永久空流保留。两文件 py_compile、限定 diff --check 通过。
+- 另用 `$py -X utf8 -m scripts.code_review_quality_gate --dataset tests/fixtures/code_review_quality_v1.json --captures C:/f1336replay/captures-0.json --output-root C:/f1336replay/reports`，再用第二次导出和 §1235 零差异重放策略比较第一次导出。两例 v2.3.0，每例 2 次本机请求，输入 14、输出 6，7.604816 和 7.835479 秒。两份报告均 partial/2、两例 pending_adjudication，原四份捕获 SHA 未变，四项差值为零、工具轨迹相同。报告 SHA256 为 `06521b991c10e03309191d72c30aaeb6317c238f4cea6aae992139e6afd254dd` 和 `3224bd4e51e76e45b89019838398a7d22ea11defb17fba86a3478e975cf95e91`。只核验同次重放，没有人工分数，未调用真实供应商。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §13.4、§17.2 | §1336 | code_review_quality_gate、test_code_review_quality_gate、四存储 CLI | 4 红→10 过，联合 93 过，双例重放保持待评审 | §1078、独立评审、逐模式 E3 与跨机 E4 | 本节同提交，见 git log |

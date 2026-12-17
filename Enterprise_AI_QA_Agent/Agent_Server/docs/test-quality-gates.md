@@ -2262,3 +2262,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1334 v4 B/C H09/H11。已选中原摘要但冷 Worker 未触发时，ready、completed 均须保留 recovery_required 及原 attempt 诊断，不能结算普通 failed。双方向四场强杀、重投与无新增副作用通过，单测 40 过、扩大 269 过，无跳过。
 
 §1335 v4 D §13.4。historical_regression_pair 目录须有两例不同身份、两份不同 Git revision，至少一项已知问题。无效目录评分退出 1，不产生通过分数。合法目录仅捕获一例仍 partial。原 CLI 五个错误通过样本已拒绝，扩大 84 过。
+
+§1336 v4 D §13.4。同次历史对照的 capture_kind、model_key、runtime_version、environment_sha256 不一致时报告 inconsistent_pair_fields，保留逐例数据，整体最高 partial。比较时混合基线同样不能授予通过。逐例 Prompt 和临时端点指纹可不同。四个误过已修复，联合 93 过。两份本机捕获均待独立裁决。

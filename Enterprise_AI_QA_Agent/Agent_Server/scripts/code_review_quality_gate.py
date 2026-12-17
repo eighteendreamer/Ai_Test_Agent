@@ -323,12 +323,18 @@ def evaluate(dataset: dict, captures: list[dict], adjudications: list[dict], pro
         failed = any(counts[key] for key in ("false_positive", "false_negative", "duplicates", "invalid_evidence"))
         partial = counts["valid_out_of_catalog"] > 0 or any(value is None for value in measurements.values())
         reports.append({**report, "status": "failed" if failed else "partial" if partial else "passed"})
+    # Prompt content and local endpoint fingerprints can vary by case.
+    # Compare only declarations that describe the entire historical pair.
+    configs = [capture.configuration for capture, _ in captured.values()]
+    inconsistent = [field for field in ("capture_kind", "environment_sha256", "model_key", "runtime_version")
+        if len({getattr(config, field) for config in configs}) > 1]
     status = "failed" if any(case["status"] == "failed" for case in reports) else (
-        "passed" if all(case["status"] == "passed" for case in reports) else "partial")
+        "passed" if not inconsistent and all(case["status"] == "passed" for case in reports) else "partial")
     return {"schema_version": 1, "dataset_id": selected.dataset_id, "dataset_sha256": digest(dataset),
         "scope": selected.scope, "status": status, "release_ready": False,
         "score_basis": "supplied_adjudication_bound_to_capture", "capture_authentication": "not_performed",
-        "capture_kinds": sorted({item[0].configuration.capture_kind for item in captured.values()}),
+        "capture_kinds": sorted({config.capture_kind for config in configs}),
+        **({"inconsistent_pair_fields": inconsistent} if inconsistent else {}),
         "counts": {key: sum(case["counts"][key] for case in reports) for key in COUNTS}, "cases": reports}
 
 
@@ -381,7 +387,8 @@ def compare_runs(baseline: dict, candidate: dict, policy: ComparisonPolicy) -> d
             "candidate_status": after["status"], "measurement_delta": delta, "exceeded": exceeded,
             "configuration_changes": changes, "tool_trace_changed": traces[0] != traces[1] if all(traces) else None,
             "count_delta": {key: after["counts"][key] - before["counts"][key] for key in COUNTS} if judged else None})
-    missing = any(case["count_delta"] is None or None in case["measurement_delta"].values()
+    missing = bool(baseline.get("inconsistent_pair_fields")) or any(
+        case["count_delta"] is None or None in case["measurement_delta"].values()
         or "capture_kind" in (case["configuration_changes"] or []) for case in cases)
     status = "failed" if candidate["status"] == "failed" or any(case["exceeded"] for case in cases) else (
         "partial" if missing or candidate["status"] != "passed" else "passed")
