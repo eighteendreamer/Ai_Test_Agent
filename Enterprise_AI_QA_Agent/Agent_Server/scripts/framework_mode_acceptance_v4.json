@@ -57,22 +57,22 @@
     }
   },
   "ui_automation": {
-    "runtime": "录制回放 Worker / §1276",
-    "entry": "ReplayService → Outbox → 回放 Worker",
-    "resources": "PG、Redis、受控执行器，真实 Chromium 另见同节",
-    "frozen_input": "专用录制、操作序列与独立队列",
-    "trace": "持久化回放检查点，恢复原操作",
-    "oracle": "恢复后终态重投幂等，未知效果不得重发",
-    "fault": "执行 attempt 失租",
-    "cleanup": "夹具核验自有流及死信，浏览器租约由原 owner 释放",
-    "remaining": "同一正式 Worker 连接真实浏览器的完整回放及模型验收",
-    "target": "tests/test_recording_replay_worker_product.py::test_real_postgres_outbox_redis_worker_replay_is_recoverable_and_terminal_idempotent",
+    "runtime": "录制回放 Worker / checkpoint v1",
+    "entry": "RecordingReplayService → Outbox → RedisTaskWorker → RecordingReplayExecutor",
+    "resources": "隔离 PG、Redis、真实 Chromium 和本机 data 页面",
+    "frozen_input": "专用录制及不连续序号 0、2、3、4",
+    "trace": "已完成第 0 步，未决第 2 步，核对后继续或停止",
+    "oracle": "滚动只读验证后真实点击及填写，未知点击停在第 2 步，终态重投无变化",
+    "fault": "检查点保存后取消原协程并等租约到期",
+    "cleanup": "执行器关闭浏览器，夹具核验自有流及死信已释放",
+    "remaining": "独立进程强杀、真实模型和完整授权业务环境验收",
+    "target": "tests/test_recording_replay_worker_product.py::test_browser_worker_resumes_at_the_persisted_action_after_a_completed_prefix",
     "history": {
-      "section": 1276,
-      "level": "E2",
-      "file": "f1276-wide.xml",
-      "passed": 1,
-      "sha256": "8c337601006aa9a85efd8cd16f32a69a4cf206d422c88b39b145dfb4fa6b1cd0"
+      "section": 1339,
+      "level": "E3",
+      "file": "f1339live.xml",
+      "passed": 2,
+      "sha256": "4ce92349462a15d239029470e50c187e3b969de13a9fe927982e7be47a81c233"
     }
   },
   "security_testing": {

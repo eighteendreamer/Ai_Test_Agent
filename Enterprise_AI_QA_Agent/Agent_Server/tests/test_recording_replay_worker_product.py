@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import os
+from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
@@ -127,6 +128,90 @@ async def test_real_postgres_outbox_redis_worker_replay_is_recoverable_and_termi
                 await client.delete(stream, stream + ":dead_letter")
     async with Redis.from_url(shared_redis) as client:
         assert not await client.exists(stream, stream + ":dead_letter")
+
+
+@pytest.mark.skipif(os.getenv("RUN_LIVE_REPLAY") != "1", reason="requires local Chromium")
+@pytest.mark.parametrize("action", ["scroll", "click"])
+async def test_browser_worker_resumes_at_the_persisted_action_after_a_completed_prefix(tmp_path, monkeypatch, action):
+    redis_url = os.environ["QA_REPLAY_WORKER_SHARED_REDIS_URL"]
+    stream = f"qa:test:{uuid4().hex}:recording_replay"
+    project = "project-replay-checkpoint"
+    recording_id = str(uuid4())
+    # The final field only exists after the real button click, without a network target.
+    url = "data:text/html," + quote(
+        """<button id="go" onclick="document.querySelector('input').id='confirmed'">OK</button><input>""")
+    button = {"tag": "BUTTON", "locators": {"css": "#go"}}
+    async with isolated_runtime(tmp_path, redis_url=redis_url) as (settings, *_):
+        settings.orchestration.redis_task_outbox_streams = stream
+        recordings = PostgresRecordingStore(settings)
+        store = PostgresRecordingReplayStore(settings)
+        outbox = PostgresTaskOutbox(settings)
+        await recordings.initialize()
+        await store.initialize()
+        await outbox.initialize()
+        await recordings.create_session(RecordingSession(id=recording_id, project_id=project, entry_url=url,
+            status=RecordingStatus.active, created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc)))
+        await recordings.append_events(recording_id, [
+            RecorderEvent(seq=0, type="scroll", value={"top": 0}),
+            RecorderEvent(seq=2, type=action, target=button if action == "click" else None, value={"top": 0}),
+            RecorderEvent(seq=3, type="click", target=button),
+            RecorderEvent(seq=4, type="fill", target={"tag": "INPUT", "locators": {"css": "#confirmed"}}, value="ok"),
+        ])
+        await recordings.update_status(recording_id, RecordingStatus.completed, ended_at=datetime.now(timezone.utc))
+        service = RecordingReplayService(recordings=recordings, projects=Projects(), store=store, dispatch_stream=stream)
+        submitted = await service.run(recording_id, RecordingReplayRequest(request_id="browser-loss", project_id=project))
+        queue = RedisTaskQueue(redis_url, stream=stream, group="replay-" + uuid4().hex, socket_timeout_seconds=1)
+        await queue.connect()
+        try:
+            assert await outbox.relay_once(queue) == 1
+            store.lease_seconds = 8
+            first = await store.claim(project, submitted.id, worker_id="initial-browser")
+            assert first is not None
+            save = store.save_checkpoint
+
+            async def interrupt_after_persist(claim, checkpoint):
+                saved = await save(claim, checkpoint)
+                if checkpoint["in_progress"] == {"seq": 2, "action": action}:
+                    raise asyncio.CancelledError()
+                return saved
+
+            with monkeypatch.context() as fault:
+                fault.setattr(store, "save_checkpoint", interrupt_after_persist)
+                with pytest.raises(asyncio.CancelledError):
+                    await service.execute_claim(first)
+            original = await store.get_by_id(project, submitted.id)
+            assert original.checkpoint["steps"]["0"]["status"] == "passed"
+            assert original.checkpoint["in_progress"] == {"seq": 2, "action": action}
+            await asyncio.sleep(8.1)
+            worker = RedisTaskWorker(queue, consumer="replacement-browser",
+                handler=RecordingReplayTaskHandler(service, store, worker_id="replacement-browser"),
+                block_ms=0, reclaim_idle_ms=100, task_timeout_seconds=45)
+            assert await worker.run_once() == 1
+            finished = await store.get_by_id(project, submitted.id)
+            assert finished.status == "completed", finished.error
+            report = finished.report
+            if action == "click":
+                assert report["recovery_required"]["seq"] == 2
+                assert report["recovery_required"]["reason"] == "recovery_unknown_side_effect"
+                assert finished.checkpoint == original.checkpoint
+                expected = [(0, "skipped"), (2, "failed")]
+            else:
+                assert "recovery_required" not in report, report.get("recovery_required")
+                assert finished.checkpoint["in_progress"] is None
+                assert finished.checkpoint["steps"]["2"]["status"] == "verified"
+                expected = [(0, "skipped"), (2, "skipped"), (3, "passed"), (4, "passed")]
+            assert [(step["seq"], step["status"]) for step in report["steps"]] == expected
+            assert finished.checkpoint["steps"]["0"] == original.checkpoint["steps"]["0"]
+            await queue.enqueue(RecordingReplayCommand(task_id=submitted.id, replay_id=submitted.id,
+                recording_id=recording_id, project_id=project).model_dump(mode="json"))
+            assert await worker.run_once() == 1 and not await queue.pending()
+            assert await store.get_by_id(project, submitted.id) == finished
+            assert await outbox.relay_once(queue) == 0
+        finally:
+            await queue.close()
+            async with Redis.from_url(redis_url) as client:
+                await client.delete(stream, stream + ":dead_letter")
+                assert not await client.exists(stream, stream + ":dead_letter")
 
 
 @pytest.mark.asyncio

@@ -209,6 +209,45 @@ def test_checkpoint_resume_requires_read_only_proof_for_business_actions() -> No
     asyncio.run(scenario())
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("drift", ["action", "sequence", "pending", "overlap", "gap", "complete",
+                                   "version", "steps", "in_progress"])
+async def test_persisted_prefix_is_checked_before_browser_start(drift):
+    executor = RecordingReplayExecutor()
+
+    async def forbidden(*args):
+        pytest.fail("completed or conflicting replay must not launch Chromium or write a checkpoint")
+
+    executor._start_playwright = forbidden
+    first = {"seq": 0, "action": "scroll", "status": "passed", "strategy": "scroll_to"}
+    pending = {"seq": 2, "action": "scroll"}
+    checkpoint = {"version": 1, "steps": {"0": first}, "in_progress": pending}
+    if drift in {"version", "steps", "in_progress"}:
+        checkpoint[drift] = True
+    elif drift == "action":
+        first["action"] = "click"
+    elif drift == "sequence":
+        first["seq"] = False
+    elif drift == "pending":
+        pending["action"] = "click"
+    elif drift == "overlap":
+        pending["seq"] = 0
+    elif drift == "gap":
+        checkpoint["steps"] = {}
+    else:
+        checkpoint["steps"]["2"] = {**pending, "status": "verified"}
+        checkpoint["in_progress"] = None
+    report = await executor.execute_with_checkpoint(recording_id="stored", entry_url="about:blank",
+        events=[_event(0, "scroll"), _event(2, "scroll")],
+        checkpoint=checkpoint, checkpoint_callback=forbidden)
+    assert report.finished_at is not None
+    if drift == "complete":
+        assert report.recovery_required is None and report.skipped == report.total == 2
+    else:
+        assert report.recovery_required["policy"] == "stop_without_replay"
+        assert report.failed == 1
+
+
 def test_checkpoint_payload_marks_action_before_and_after_execution() -> None:
     class Page:
         url = "https://example.test/"

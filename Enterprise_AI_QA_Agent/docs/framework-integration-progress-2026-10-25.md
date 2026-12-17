@@ -44027,3 +44027,16 @@ Agent_Server `$py -X utf8 -m pytest tests/test_quality_gate_reporting.py::test_c
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E/F §13.2、§17.2 | §1338 | run_test_quality_gate、run_system_acceptance、test_quality_gate_reporting | 收集跳过误报红转绿，扩大 88 过 | 实际各模式必跑项按各自环境验收 | 本节同提交，见 git log |
+
+## 1339. v4 E/A3 §10.1、§11、§12.2、H06/H07/H11，真实 Chromium 接管从原未决动作继续（2026-12-17）
+
+承接 §1338 `f29c5ac97`。§1276 Worker 用受控执行器，独立 Chromium 回放未经过同一 Worker。沿原 RecordingReplayService、PG 回执、Outbox、RedisTaskWorker 和默认 RecordingReplayExecutor，用本机 data 页面和 0、2、3、4 非连续事件。第 0 步滚动完成，第 2 步 in_progress 真正保存后注入协程取消，8 秒测试租约自然到期，替换 Worker 用原投递和新 Chromium 接管。f1339red 两场均错误停在 0，滚动报 checkpoint contains an unresolved earlier action，点击为 0 != 2。JUnit SHA256 `9a5e33a1d0773a8f2da4084a1c4749d3c18bc8e6b9a35258bfd5a6f1acb515bc`。f1339unitred 6 败、f1339formatred 3 败，冲突、已完成或格式损坏仍启动浏览器。
+
+根因是执行循环在读取原步骤回执之前就把全局 in_progress 与当前步骤比较，损坏材料还会被归一化为空记录。参考原 save_checkpoint 先保存当前动作、完成后保存回执并清空当前动作的 v1 写法，按录制顺序匹配连续回执前缀与实际序号、动作、结果，再将剩余步骤交给唯一执行循环。未决必须紧跟前缀。冲突记录停止原因，不启动浏览器，不修改旧回执。全部完成无需重新导航。原 _resume_decision 保留只读判定，未授权点击重试。
+
+- Agent_Server 用 `$py -X utf8 -m pytest tests/test_replay_executor.py tests/test_recording_replay_service.py -q -rs --tb=short`，27 过。开启 RUN_LIVE_REPLAY、RUN_LIVE_RECORDING_REPLAY_WORKER，QA_REPLAY_WORKER_SHARED_REDIS_URL 指向预检空闲 DB3，隔离入口选择 `tests/test_recording_replay_worker_product.py::test_browser_worker_resumes_at_the_persisted_action_after_a_completed_prefix`，f1339live 2 过、30.882 秒，SHA256 `4ce92349462a15d239029470e50c187e3b969de13a9fe927982e7be47a81c233`。滚动只读验证后点击改变 DOM，才可填写新字段。未知点击在原 2 停止并保留原检查点。两场终态重投记录全等，outbox/PEL 无遗留。使用 Projects 测试替身、同一进程两个 attempt，非操作系统进程强杀。
+- 另开 RUN_LIVE_RECORDING_REPLAY_PRODUCT、RUN_LIVE_RECORDING_MEMGRAPH、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS，QA_REPLAY_SHARED_REDIS_URL 同 DB3，沿 §1279 的本机 Memgraph。执行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_replay_executor.py tests/test_recording_replay_service.py tests/test_recording_replay_worker_product.py tests/test_replay_live.py tests/test_recording_replay_product.py -v -rs --tb=short --basetemp=C:/f1339wide --junitxml=.codex-logs/f1339wide.xml`，33 过、102.803 秒，SHA256 `be5d52afe685c1ce4da409c93b45c1bb0135bab9342975f8f792474acc9b70fe`。真实录制后改变本机目标，失败定位可见、额外业务效果 0、重复请求身份未变、跨项目 404、重启读回及构建前端展示通过。产品内 npm run build 通过。11 条中继连接重置，隔离 PG 已停，DB3 空且无其它客户端，DB4 原 3 个空流保留。未新建容器。更新 §1337 UI 索引，清单测试 3 过，八份原件匹配。上述绿色各组无 skip/deselect。三文件 py_compile、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/A3 §10–12、§13 | §1339 | replay_executor、test_replay_executor、recording_replay_worker_product、模式清单 | 实测 2 红转绿，扩大 33 过 | 原录制权限夹具缺历史文件，独立进程强杀和真实模型，跨机发布仍待 | 本节同提交，见 git log |

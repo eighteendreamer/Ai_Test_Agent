@@ -279,7 +279,14 @@ class RecordingReplayExecutor:
     ) -> ReplayReport:
         plan = build_replay_plan(events)
         report = ReplayReport(recording_id=recording_id, entry_url=entry_url)
-        state = self._normalise_checkpoint(checkpoint)
+        if checkpoint is not None:
+            plan = self._remaining_plan(plan, checkpoint, report)
+            if not plan:
+                report.finished_at = datetime.now(timezone.utc)
+                return report
+            state = self._checkpoint_payload(checkpoint)
+        else:
+            state = {"version": 1, "steps": {}, "in_progress": None}
         self._playwright = await self._start_playwright()
         try:
             self._browser = await self._playwright.chromium.launch(headless=self._headless)
@@ -295,13 +302,8 @@ class RecordingReplayExecutor:
                     )
             else:
                 for step in plan:
-                    prior = state["steps"].get(str(step.seq))
                     in_progress = state.get("in_progress")
                     if in_progress is not None:
-                        if str(in_progress.get("seq")) != str(step.seq):
-                            self._mark_recovery_required(report, step,
-                                "checkpoint contains an unresolved earlier action")
-                            break
                         decision = await self._resume_decision(page, step, {"status": "in_progress"})
                         if decision == "verified":
                             report.steps.append(ReplayStepResult(
@@ -322,17 +324,6 @@ class RecordingReplayExecutor:
                             break
                         # replay_safe: execute navigation/scroll again, which has
                         # no generic business write boundary.
-                    if prior is not None:
-                        if prior.get("status") in {"passed", "skipped", "verified"}:
-                            report.steps.append(ReplayStepResult(
-                                seq=step.seq, action=step.action,
-                                strategy=str(prior.get("strategy") or ""), status="skipped",
-                                error="recovered_without_replay",
-                            ))
-                            continue
-                        self._mark_recovery_required(report, step, "recovery_unknown_side_effect")
-                        break
-
                     if checkpoint_callback is not None:
                         state["in_progress"] = {"seq": step.seq, "action": step.action}
                         await checkpoint_callback(self._checkpoint_payload(state))
@@ -357,16 +348,43 @@ class RecordingReplayExecutor:
         )
         return report
 
-    @staticmethod
-    def _normalise_checkpoint(checkpoint: dict[str, Any] | None) -> dict[str, Any]:
-        if not isinstance(checkpoint, dict):
-            return {"version": 1, "steps": {}, "in_progress": None}
-        steps = checkpoint.get("steps")
-        return {
-            "version": int(checkpoint.get("version") or 1),
-            "steps": dict(steps) if isinstance(steps, dict) else {},
-            "in_progress": checkpoint.get("in_progress") if isinstance(checkpoint.get("in_progress"), dict) else None,
-        }
+    def _remaining_plan(self, plan: list[ReplayStep], checkpoint: dict[str, Any],
+                        report: ReplayReport) -> list[ReplayStep]:
+        """Match receipts in recording order, never by JSON key order or a dense sequence."""
+        def matches(row, step):
+            return (isinstance(row, dict) and type(row.get("seq")) is int
+                    and row["seq"] == step.seq and row.get("action") == step.action)
+
+        def conflict(step, reason):
+            logger.warning("recording_replay_checkpoint_conflict", extra={
+                "recording_id": report.recording_id, "step_seq": step.seq, "reason": reason})
+            self._mark_recovery_required(report, step, reason)
+            return []
+
+        if not plan:
+            raise ValueError("Stored replay checkpoint has no corresponding recording events")
+        if (not isinstance(checkpoint, dict) or type(checkpoint.get("version")) is not int
+                or checkpoint["version"] != 1 or not isinstance(checkpoint.get("steps"), dict)
+                or "in_progress" not in checkpoint):
+            return conflict(plan[0], "invalid_checkpoint_format")
+
+        receipts = checkpoint["steps"]
+        pending = checkpoint["in_progress"]
+        cursor = len(receipts)
+        if cursor > len(plan) or (pending is not None and cursor == len(plan)):
+            return conflict(plan[-1], "checkpoint_outside_recording")
+        for step in plan[:cursor]:
+            prior = receipts.get(str(step.seq))
+            if not matches(prior, step):
+                return conflict(step, "checkpoint_step_mismatch")
+            if prior.get("status") not in {"passed", "skipped", "verified"}:
+                return conflict(step, "recovery_unknown_side_effect")
+            report.steps.append(ReplayStepResult(
+                seq=step.seq, action=step.action, strategy=str(prior.get("strategy") or ""),
+                status="skipped", error="recovered_without_replay"))
+        if pending is not None and not matches(pending, plan[cursor]):
+            return conflict(plan[cursor], "checkpoint_pending_mismatch")
+        return plan[cursor:]
 
     @staticmethod
     def _checkpoint_payload(state: dict[str, Any]) -> dict[str, Any]:

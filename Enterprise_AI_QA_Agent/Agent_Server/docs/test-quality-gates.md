@@ -2268,3 +2268,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1337 v4 E/F §13.1。Agent_Server 内运行 `python -X utf8 -m scripts.system_acceptance_inventory --output <新文件> [--evidence-root <历史 JUnit 目录> ...]`。仅核对目录指名文件，matched 仅对应历史摘要与指定函数范围，无目录为 not_checked。八模式均为本次 not_run，另六项 placeholder。实际 pytest 选择为 `python -X utf8 -m pytest <acceptance.target> -v -rs --tb=short`，隔离环境、开关、原命令与授权边界见 history.section。清单不启动任何测试或服务。
 
 §1338 v4 §13.2。收集时跳过的模块不产生运行条目。质量报告用 collection_skips 单列节点，CLI 摘要给数量，系统汇总保留节点，旧报告未知。即使其他用例全过也只能 partial。缺失全部测试或收集错误仍保留 pytest 非零退出。外层 88 过。
+
+§1339 v4 E/A3 UI。真实 Chromium 和 Redis Worker 共享原持久检查点，先验已完成前缀，再按真实未决序号继续。滚动经只读验证后继续，未知点击停止且不重发。失租为持久写后协程取消，非独立进程强杀。两场及扩大 33 过，无 skip/deselect。§1337 历史索引改指本次两场。
