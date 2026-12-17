@@ -14,6 +14,7 @@ from src.application.deep_agents.result_projection import DeepAgentRuntimeError
 from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
 from src.application.models.framework_model_call_policy import graph_model_logical_call_id
 from src.application.models.framework_model_observation import observe_framework_model
+from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 from src.schemas.framework_summary import summary_source_proof
 from deepagents.middleware.summarization import (
     DEEPAGENTS_DEFAULT_SUMMARY_PROMPT, SummarizationMiddleware, compute_summarization_defaults,
@@ -39,8 +40,6 @@ class _BoundSummarizationMiddleware(SummarizationMiddleware):
         if self._graph_call is not None:
             selected = self._graph_call.selection_for(get_runtime().execution_info)
             if selected is not None:
-                from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
-
                 logger.warning("framework_summary_before_selected_model_rejected", extra={
                     "model_attempt_id": selected.intent.attempt_id, "model_purpose": selected.intent.purpose})
                 raise FrameworkMessageStageRecoveryRequired(
@@ -51,8 +50,10 @@ class _BoundSummarizationMiddleware(SummarizationMiddleware):
         async def after_summary(updated_request):
             if self.pending_summary is not None:
                 logger.warning("framework_selected_summary_not_consumed", extra={
+                    "model_attempt_id": self.pending_summary.intent.attempt_id,
                     "model_purpose": self.pending_summary.intent.purpose})
-                raise DeepAgentRuntimeError("The selected summary must be consumed before the main model call.")
+                raise FrameworkMessageStageRecoveryRequired(
+                    "The selected summary must be consumed before the main model call.")
             return await handler(updated_request)
 
         # The SDK callback receives only trimmed messages. Keep the originating

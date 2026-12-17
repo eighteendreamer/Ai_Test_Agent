@@ -2258,3 +2258,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1332 v4 F H12。eaf4bddbd 与 bcb5a2d84 离线制品升级和回滚均无新增模型调用或执行尝试。待审批和原 ToolJob 两场四存储恢复通过。外层 14 过，官方内部 66 过、3 个未提供的管理扩展跳过。未验证生产自动路由、跨机和存量排空。
 
 §1333 v4 B/C H09/H11。冷进程摘要阈值漂移不得绕过原主模型 ready 或 completed 选择。媒体和历史卸载前按原生位置拒绝，任务待对账。子代理兄弟位置和主调用后续位置仍可正常工作。同一旧检查点新增两条结算保持拒绝。真实强杀 7 过，扩大 265 过，均无跳过。
+
+§1334 v4 B/C H09/H11。已选中原摘要但冷 Worker 未触发时，ready、completed 均须保留 recovery_required 及原 attempt 诊断，不能结算普通 failed。双方向四场强杀、重投与无新增副作用通过，单测 40 过、扩大 269 过，无跳过。

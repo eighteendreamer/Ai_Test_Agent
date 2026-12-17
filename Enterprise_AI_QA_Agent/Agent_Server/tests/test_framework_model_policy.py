@@ -394,11 +394,12 @@ async def test_selected_main_rejects_summary_before_offload_and_allows_it_at_lat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("selection", ["ready_call", "completed_response"])
-async def test_selected_summary_cannot_be_skipped_when_sdk_does_not_trigger(selection):
+async def test_selected_summary_cannot_be_skipped_when_sdk_does_not_trigger(selection, caplog):
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
     from src.application.deep_agents.model_call_middleware import configure_model_policy
 
-    selected = SimpleNamespace(intent=SimpleNamespace(purpose="summary", branch_id="root"))
+    selected = SimpleNamespace(intent=SimpleNamespace(purpose="summary", branch_id="root", attempt_id="original"))
     owner = SimpleNamespace(binding=SimpleNamespace(binding_id="binding"))
     configured = configure_model_policy({}, policy=None, owner=owner,
         model=FakeListChatModel(responses=["unexpected"]), model_key="model", **{selection: selected})
@@ -407,9 +408,12 @@ async def test_selected_summary_cannot_be_skipped_when_sdk_does_not_trigger(sele
     request = SimpleNamespace(state={}, messages=[HumanMessage(content="short", id="m")],
         system_message=None, tools=[], override=lambda **kwargs: request)
     handler = AsyncMock()
-    with pytest.raises(DeepAgentRuntimeError, match="selected summary"):
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="selected summary"):
         await summary.awrap_model_call(request, handler)
     handler.assert_not_awaited()
+    assert summary.pending_summary is selected
+    assert any(item.getMessage() == "framework_selected_summary_not_consumed"
+        and item.model_attempt_id == "original" for item in caplog.records)
 
 
 @pytest.mark.asyncio

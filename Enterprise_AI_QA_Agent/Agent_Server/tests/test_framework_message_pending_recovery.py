@@ -1115,6 +1115,21 @@ def ordinary_followup_tool_provider(monkeypatch):
     monkeypatch.setattr(providers, "_provider", followup)
 
 
+async def _assert_summary_drift_parked(h, completed, lost, before, jobs, queue, requests, expected_calls):
+    assert completed.status == "recovery_required", (completed.status, completed.error_code)
+    assert completed.error_code == "FrameworkMessageStageRecoveryRequired"
+    events = await h.store.list_events(h.session_id)
+    tasks = await h.tasks.list_session(h.session_id)
+    assert len(requests) == expected_calls and await h.calls.snapshot(h.binding) == before
+    assert await h.outbox.relay_once(queue) == 0
+    await run_delivery(h, completed.id)
+    assert await h.tasks.list_session(h.session_id) == tasks and await h.tasks.get(lost.id) == lost
+    assert await h.store.list_events(h.session_id) == events
+    assert await h.jobs.list_jobs(h.session_id) == jobs and h.effects == h.pending_original_effects
+    assert len(requests) == expected_calls and await h.calls.snapshot(h.binding) == before
+    assert await h.outbox.relay_once(queue) == 0 and not await queue.pending()
+
+
 @LIVE_RUSTFS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider,mode,ordinary_pending_message", [
@@ -1126,7 +1141,7 @@ def ordinary_followup_tool_provider(monkeypatch):
     *(("openai_chat_completions", mode, "archived_reader") for mode in (
         "unsaved-old-reader", "unsaved-attached", "unattached-upload", "before-reserve", "before-reserve-repeated",
         "before-reserve-settled", "transferred-settled", "transferred-settled-twice",
-        "reclaim", "transferred", "claim-proof", "invoking", "old-reader", "main-drift")),
+        "reclaim", "transferred", "claim-proof", "invoking", "old-reader", "main-drift", "summary-skipped")),
 ], indirect=["root_budget_provider", "ordinary_pending_message"])
 async def test_killed_worker_unsent_model_reservation_continues_without_a_second_slot(
     ordinary_pending_message, root_budget_provider, caplog, mode, tmp_path,
@@ -1370,7 +1385,7 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
                 assert advanced.schema_version == (58 if settled_after_recovery else 57)
                 assert advanced.recoveries[-1].pending_sha256_version == (4 if settled_after_recovery else 5)
             assert await h.outbox.relay_once(queue) == 1
-        check_summary_reader = summary and not unstored and transport == "openai_chat_completions"
+        check_summary_reader = mode in {"summary-ready", "summary-repeat-ready"} and transport == "openai_chat_completions"
         if (check_summary_reader or mode in {"old-reader", "unsaved-old-reader", "before-reserve"}
             or reserve_after_recovery or settled_after_recovery):
             from pathlib import Path
@@ -1407,18 +1422,15 @@ async def test_killed_worker_unsent_model_reservation_continues_without_a_second
         worker.close()
         worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
             args=(h.settings, h.prefix, h.binding, "none",
-                "settled-summary-continue" if mode == "main-drift" else summary_mode or "settled-model-continue",
+                "settled-summary-continue" if mode == "main-drift" or (summary and mode != "summary-skipped")
+                else "settled-model-continue",
                 "inspect_value", True, transport, url, "unsent-model-successor"))
         worker.start()
         await asyncio.to_thread(worker.join, 90)
         assert worker.exitcode == 0
         completed = await h.tasks.get(resumed.id)
-        if mode == "main-drift":
-            assert len(requests) == prior_count, "Unexpected summary sent before consuming the selected reservation"
-            assert await h.calls.snapshot(h.binding) == before
-            assert await h.tasks.get(lost.id) == lost and await h.jobs.list_jobs(h.session_id) == jobs
-            assert h.effects == h.pending_original_effects
-            assert completed.status == "recovery_required", (completed.status, completed.error_code)
+        if mode in {"main-drift", "summary-skipped"}:
+            await _assert_summary_drift_parked(h, completed, lost, before, jobs, queue, requests, prior_count)
             return
         assert completed.status == "completed" and completed.result_status == "completed", (
             f"status={completed.status}, result={completed.result_status}, error={completed.error_code}, "
@@ -1691,7 +1703,7 @@ async def test_recovery_worker_new_settled_tools_checkpoint_gets_an_exact_succes
     *((transport, True, "archived_reader") for transport in TRANSPORTS),
     *(("openai_chat_completions", mode, "archived_reader") for mode in (
         False, "reclaim", "claim-proof", "claim-source", "claim-ledger", "old-reader", "summary-position",
-        "summary-drift", "summary-and-main")),
+        "summary-drift", "summary-and-main", "summary-skipped")),
     pytest.param(("openai_chat_completions", 2), "summary-position", "archived_repeat_summary",
         id="openai_chat_completions-summary-position-archived_repeat_summary"),
 ], indirect=["root_budget_provider", "ordinary_pending_message"])
@@ -1713,6 +1725,7 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
     h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:settled-model-read:v2"
     initial = await h.calls.snapshot(h.binding)
     paired = recover == "summary-and-main"
+    selected_summary = recover in {"summary-position", "summary-skipped"}
     expected_calls = initial.reserved_calls + 1 + int(paired)
     caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
     queue = RedisTaskQueue(h.settings.database.redis_url,
@@ -1728,7 +1741,7 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
         assert await h.outbox.relay_once(queue) == 1
         worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
             args=(h.settings, h.prefix, h.binding, "after_summary_and_main" if paired else "after_model_settlement",
-                "settled-summary-continue" if paired or recover == "summary-position" else None,
+                "settled-summary-continue" if paired or selected_summary else None,
                 "inspect_value", True, transport, url, "settled-model-worker"))
         worker.start()
         await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=worker)
@@ -1758,7 +1771,7 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
             assert await h.jobs.list_jobs(h.session_id) == jobs and len(requests) == expected_calls
             assert h.effects == h.pending_original_effects
             return
-        if recover == "summary-position":
+        if selected_summary:
             call = before.calls[-1]
             assert call.intent.purpose == "summary"
             repeated = initial.reserved_calls == 2
@@ -1798,12 +1811,16 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
             assert await h.outbox.relay_once(queue) == 1
             worker.close()
             worker = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-                args=(h.settings, h.prefix, h.binding, "none", "settled-summary-continue",
+                args=(h.settings, h.prefix, h.binding, "none",
+                    "settled-model-continue" if recover == "summary-skipped" else "settled-summary-continue",
                     "inspect_value", True, transport, url, "settled-summary-successor"))
             worker.start()
             await asyncio.to_thread(worker.join, 90)
             assert worker.exitcode == 0
             completed = await h.tasks.get(resumed.id)
+            if recover == "summary-skipped":
+                await _assert_summary_drift_parked(h, completed, lost, before, jobs, queue, requests, expected_calls)
+                return
             assert completed.status == completed.result_status == "completed", (
                 completed.status, completed.waiting_reason, completed.error_code)
             assert await h.tasks.get(lost.id) == lost
@@ -1975,11 +1992,7 @@ async def test_killed_worker_settled_model_has_exact_pending_originals(
             assert worker.exitcode == 0
             completed = await h.tasks.get(resumed.id)
             if recover == "summary-drift":
-                assert len(requests) == expected_calls, "Unexpected summary sent before consuming the selected main response"
-                assert await h.calls.snapshot(h.binding) == before
-                assert await h.tasks.get(lost.id) == lost and await h.jobs.list_jobs(h.session_id) == jobs
-                assert h.effects == h.pending_original_effects
-                assert completed.status == "recovery_required", (completed.status, completed.error_code)
+                await _assert_summary_drift_parked(h, completed, lost, before, jobs, queue, requests, expected_calls)
                 return
             assert completed.status == "completed" and completed.result_status == "completed", (
                 completed.status, completed.waiting_reason, completed.error_code)
