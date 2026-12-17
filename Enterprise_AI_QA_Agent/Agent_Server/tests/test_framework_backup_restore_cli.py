@@ -39,7 +39,8 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_paired_inventory_forwards_the_isolated_port_before_starting_any_client(monkeypatch, tmp_path):
+@pytest.mark.parametrize("with_work", [False, True])
+async def test_paired_inventory_forwards_the_isolated_port_before_starting_any_client(monkeypatch, tmp_path, with_work):
     from tests.test_framework_postgres_inventory_backup import test_paired_dump_cli_publishes_matching_snapshot_metadata
 
     class Captured(Exception):
@@ -50,6 +51,7 @@ async def test_paired_inventory_forwards_the_isolated_port_before_starting_any_c
         assert args[args.index("--postgres-docker-container") + 1] == "fixture-tools"
         assert "--postgres-docker-port" in args
         assert args[args.index("--postgres-docker-port") + 1] == "55440"
+        assert ("--include-work-activity" in args) is with_work
         raise Captured
 
     monkeypatch.setenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "fixture-tools")
@@ -58,7 +60,7 @@ async def test_paired_inventory_forwards_the_isolated_port_before_starting_any_c
     config = SimpleNamespace(postgres_database="fixture", model_dump_json=lambda: "{}")
     sample = SimpleNamespace(h=SimpleNamespace(settings=SimpleNamespace(database=config, deep_agents=config)))
     with pytest.raises(Captured):
-        await test_paired_dump_cli_publishes_matching_snapshot_metadata(sample, None, None, tmp_path)
+        await test_paired_dump_cli_publishes_matching_snapshot_metadata(sample, None, None, tmp_path, with_work)
 
 
 @pytest.mark.parametrize("port", [None, "55440"])

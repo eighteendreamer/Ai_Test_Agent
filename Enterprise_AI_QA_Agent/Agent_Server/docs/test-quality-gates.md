@@ -2284,3 +2284,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1345 v4 P0/E/F。9c6f0d55f 与 e23ea092b 离线安装、双向交接和两场四存储恢复 14 过。官方 saver 66 过、3 个管理扩展 skip。e72f6ed97 前端 85 文件 703 过，原审批强杀、Delta、原生终态与真实产品 41 过。外层三组无 skip/deselect。本机复验不开放生产。
 
 §1346 v4 E。回放丢响应在服务端 201 后向本机浏览器注入 503。该次 POST 恰一次，核对时 GET 原件全等，刷新不增加业务效果。近期列表缺行只允许用户明确使用原编号重试。完整前端 708、产品与服务 4 过，无 skip/deselect。
+
+§1347 v4 F。配对清单带与不带任务活动都要核对显式隔离端口。修复测试漏传 with_work 后 CLI 参数 9 过，0 skip/deselect。

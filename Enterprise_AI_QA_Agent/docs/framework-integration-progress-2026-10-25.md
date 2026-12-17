@@ -44121,3 +44121,11 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §10–12 | §1346 | RecordingScenesView 及测试、recording_replay_product | 丢响应后真实 GET 原件一致，前端 708、产品及服务 4 过 | 额外生产级验收仍见 §1345，未重开供应商或发布门 | 本节同提交，见 git log |
+
+## 1347. v4 F §14、H12，恢复配对清单的端口回归（2026-12-17）
+
+承接 §1346 33104c883。验证七模式入口草稿时，Agent_Server 运行 `$py -X utf8 -m pytest tests/test_quality_gate_reporting.py tests/test_system_acceptance_inventory.py tests/test_framework_backup_restore_cli.py -q -rs --tb=short --basetemp=C:/f1347wide --junitxml=.codex-logs/f1347wide.xml`，23 过、1 败。a434d3e82 为配对快照测试增加 with_work 后，旧调用方漏传必填参数，在核对隔离端口前即 TypeError。沿用同一 CLI 构造，两个参数分支都要求 55440，并逐项核对 --include-work-activity。只拦截子进程参数，不访问真实数据库。上述命令只选 tests/test_framework_backup_restore_cli.py，输出改为 f1347ports，9 过，0 skip/deselect，JUnit SHA256 `5bb634fd54f215d47084caa14bc0be39cec32f5371f5d865a57d9034eabca25a`。py_compile、限定 diff --check 通过。七模式草稿分开验证与提交。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、H12 | §1347 | test_framework_backup_restore_cli | CLI 参数 9 过 | 本节未复跑制品恢复，生产存量与跨机仍待验 | 本节同提交，见 git log |
