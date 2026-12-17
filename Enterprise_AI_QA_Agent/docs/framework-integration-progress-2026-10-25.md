@@ -44129,3 +44129,18 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14、H12 | §1347 | test_framework_backup_restore_cli | CLI 参数 9 过 | 本节未复跑制品恢复，生产存量与跨机仍待验 | 本节同提交，见 git log |
+
+## 1348. v4 D/E/F §12.2、§13、§17，按本次源码核对七模式的 23 个实测参数（2026-12-17）
+
+承接 §1347 a9d0d3e44。§1337 的历史 matched 没有授予当前源码通过。原质量门只核对所选集合，少收参数仍可报通过，同名节点会合并。参考 §1337 固定目录与原 ExecutionEvidence，沿用同一 pytest 入口和逐阶段回执，按 nodeid 核对参数与次数。收集跳过、重复、缺项、运行中源码或产品摘要变化、JUnit 缺失均不通过。只在 v4-local 选择七个已核查的本机入口，拒绝缺省或共享 5432 和非本机 Redis，关闭继承的真实供应商开关。系统摘要传递本次范围和指纹，历史索引单独保留。安全测试未重新授权，明确 not_run，release_ready=false。
+
+- Agent_Server 使用 Agent Python，tests/test_quality_gate_reporting.py 新三项 f1347red 3 败（缺 profile、参数清单、漏项误绿）→ f1347green 3 过。另三项 f1347guardred 3 败、10 deselect（缺环境校验、重复被合并、系统摘要丢字段）。§1347 失败和端口复核单列。最终 `$py -X utf8 -m pytest tests/test_quality_gate_reporting.py tests/test_system_acceptance_inventory.py tests/test_framework_backup_restore_cli.py -q -rs --tb=short --basetemp=C:/f1348wide --junitxml=.codex-logs/f1348wide.xml` 25 过，SHA256 `5957c101af5c8ccde3ecf59e3883ae0b65e7bb34c46b9ea354cffe3649ac755b`。另用 pytest --collect-only 确认 23 项参数全等。
+- `$py -X utf8 scripts/run_test_quality_gate.py --profile targeted --target tests/test_api_authentication_live.py --target tests/test_api_auth_lineage_http.py --target tests/test_api_dependency_restore_http.py --target tests/test_api_required_binding_http.py --target tests/test_api_request_body_contract.py --target tests/test_api_unknown_write_recovery.py --target tests/test_api_task_executor_recovery.py --target tests/test_api_401_refresh_gap.py --output-root C:/a48` 94 过，68.66 秒，JUnit SHA256 `46b94989103096bbe9b9f3897339ca22b835b6f1a99ced7793228d8b8cf7a2c8`。含本机 HTTP 鉴权、依赖恢复、未知写入只读对账与单元替身。
+- `$py -X utf8 .codex-logs/f1347_isolated_gate.py --profile v4-local --output-root C:/g47`，沿 §1345 独立 PG helper，仅将 pytest 入口替换为 scripts/run_test_quality_gate.py。bigdata-major 既有 PG19 二进制独立数据目录 55440，宿主 55439，备份容器内端口显式 55440。QA_ISOLATED_RUNTIME_REDIS_URL 与 QA_REPLAY_WORKER_SHARED_REDIS_URL 均为预检独占的本机 DB3，基础 Redis DB4。MySQL、RustFS 复用既有测试资源。无新镜像或共享 PG 操作。
+- C:/g47/20261217T022010-v4-local-4e592fe23c6b，测试启动时 HEAD a9d0d3e44，含本节未提交脚本和测试。report.json SHA256 `27944008f793727c80f027c6086acaebb965fda5d6272ed68c8d9771715ba6a2`，JUnit SHA256 `a8b64db6b59c12919ee4ed949fa35ff8cf24a0e4760106038d2e27930937523a`，逐项复读与预期完全一致。源码清单 SHA256 `207c957b9ece33692c0090010db9cbc1143921a80b18d86ab29d4d6ad28e1460`，产品 SHA256 `8d1be94a1a5c58e79a68e83ddc620659f2a72a2e1fe57f01d9f5a31e4fde412b`，前后及结束后复算一致。Deep Agents 0.7.13、LangGraph 1.2.12、Playwright 1.62.0、pytest 9.1.1。
+- 6731.805 秒，23 过。默认协作排队／中断 2，代码审查原件捕获与评分 2，API 正常、回滚、准入前停止及恢复 7，UI 强杀后表单丢值 1，性能报告通过／阻止 2，冒烟失败新建回归 1，兼容性双引擎四协议正负 8。仅本机受控模型，含独立 Worker、真实浏览器与存储，未访问外部业务或付费模型。最终三组均无 skip/deselect/重复。py_compile、限定 diff --check 通过。
+- 一条 AnyIO 弃用提示。中继上行连接重置 75、WinError 10054 另 5。独立 PG 已有事务警告 4，连接被管理员终止 3 与两项强杀中 kill_review_at_gate 合计三次相符。另有 14 次 SELECT id FROM agent_sessions FOR UPDATE 等锁超时，每个 API 参数各两次，正常完成也有，不能归为强杀注入。489 次等待中 475 次取得锁。需区分持锁操作和等待方，未改锁超时或租约。独立实例停机后 55440 无响应，DB3 空且无其他客户端，DB4 原三永久空流未变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E/F §12–13、§17 | §1348 | framework_mode_acceptance_v4、run_test_quality_gate、run_system_acceptance、test_quality_gate_reporting | 25、94、23 过 | API 持锁待定位，A3 §1302 九笔保留，D §1078 供应商与独立评审，E 安全及真实目标，F 跨机和生产窗口 | 本节同提交，见 git log |

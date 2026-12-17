@@ -39,8 +39,11 @@ def command_record(name, command, cwd, output):
 
 
 def profile_summary(gate, evidence):
+    details = ("local_modes", "product_sha256", "source_sha256", "source_unchanged",
+               "junit_sha256", "duplicate_nodeids")
     return {"profile": gate["profile"], "status": gate["status"], "counts": gate.get("counts"),
-            "collection_skips": gate.get("collection_skips"), "evidence": evidence}
+            "collection_skips": gate.get("collection_skips"), "evidence": evidence,
+            **{key: gate[key] for key in details if key in gate}}
 
 
 def archive_features(output, gates, frontend, browser):

@@ -18,11 +18,22 @@ from collections import Counter
 from datetime import UTC, datetime
 from importlib.metadata import distributions
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+V4_CATALOGUE = Path(__file__).with_name("framework_mode_acceptance_v4.json")
+V4_MODES = json.loads(V4_CATALOGUE.read_bytes())
+# Only the reviewed loopback entry points. Never opt a new mode into execution
+# merely because it has archived evidence or the developer has live flags set.
+LOCAL_MODES = ("default", "code_review", "api_testing", "ui_automation",
+               "performance_testing", "smoke_testing", "compatibility_testing")
+LOCAL_FLAGS = ("RUN_LIVE_POSTGRES_TESTS", "RUN_LIVE_REDIS_TESTS", "RUN_LIVE_MYSQL_TESTS",
+               "RUN_LIVE_MYSQL_BACKUP_TESTS", "RUN_LIVE_RUSTFS_TESTS", "RUN_LIVE_EXECUTION_CLI_TESTS",
+               "RUN_LIVE_PLAN_RUN_CREATION", "RUN_LIVE_AI_STREAM_PRODUCTION_CLI", "RUN_LIVE_BROWSER_TESTS",
+               "RUN_LIVE_RECORDING_REPLAY_WORKER", "RUN_LIVE_REPLAY")
 LIVE_FLAGS = (
     "RUN_LIVE_BROWSER_TESTS", "RUN_LIVE_CDP_RECORDING", "RUN_LIVE_DEEP_AGENTS_HITL",
     "RUN_LIVE_DOCKER_TESTS", "RUN_LIVE_MYSQL_TESTS", "RUN_LIVE_P5_ACCEPTANCE", "RUN_LIVE_POSTGRES_CAPACITY",
@@ -31,11 +42,13 @@ LIVE_FLAGS = (
     "RUN_LIVE_TEST_CASE_EMBEDDING_TESTS", "RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS",
     "RUN_LIVE_MODEL_TOOL_TESTS",
     "RUN_LIVE_MODEL_DISPATCH_TESTS",
-    "RUN_LIVE_MODEL_BROWSER_TESTS",
+    "RUN_LIVE_MODEL_BROWSER_TESTS", "RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS",
 )
+LIVE_FLAGS = tuple(dict.fromkeys((*LIVE_FLAGS, *LOCAL_FLAGS)))
 # Core groups are intentionally explicit, rather than claiming every external
 # service has been exercised merely because one PostgreSQL test passed.
 PROFILES = {
+    "v4-local": {"targets": tuple(V4_MODES[key]["target"] for key in LOCAL_MODES), "flags": LOCAL_FLAGS},
     "diagnostic": {"targets": ("tests",), "flags": ()},
     "targeted": {"targets": (), "flags": ()},
     "postgres-core": {
@@ -107,6 +120,7 @@ class ExecutionEvidence:
 
     def __init__(self) -> None:
         self.cases: dict[str, dict] = {}
+        self.duplicate_nodeids: set[str] = set()
         self.deselected: list[str] = []
         self.collection_errors: list[str] = []
         self.collection_skips: list[str] = []
@@ -114,6 +128,8 @@ class ExecutionEvidence:
 
     def pytest_collection_finish(self, session) -> None:
         for item in session.items:
+            if item.nodeid in self.cases:
+                self.duplicate_nodeids.add(item.nodeid)
             self.cases[item.nodeid] = {"nodeid": item.nodeid, "phases": [], "outcome": "not_run"}
             path = Path(item.path)
             self.test_files[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -160,6 +176,7 @@ class ExecutionEvidence:
         counts.update(Counter(case["outcome"] for case in self.cases.values()))
         return {
             "selected": len(self.cases), "counts": counts, "cases": list(self.cases.values()),
+            "duplicate_nodeids": sorted(self.duplicate_nodeids),
             "deselected": self.deselected, "collection_errors": self.collection_errors,
             "collection_skips": self.collection_skips, "test_files": self.test_files,
         }
@@ -177,10 +194,12 @@ def source_manifest() -> dict:
     paths += list(PROJECT_ROOT.joinpath("alembic").rglob("*.py"))
     paths += list(PROJECT_ROOT.joinpath("scripts").glob("*.py"))
     paths += [PROJECT_ROOT / "pyproject.toml", PROJECT_ROOT / "alembic.ini"]
+    paths += [V4_CATALOGUE, PROJECT_ROOT / "uv.lock"]
+    paths += [PROJECT_ROOT.parent / name for name in ("requirements.lock", "uv.lock", "pyproject.toml")]
     for path in sorted(paths):
         if "__pycache__" in path.parts or not path.is_file():
             continue
-        relative = path.relative_to(PROJECT_ROOT).as_posix()
+        relative = Path(os.path.relpath(path, PROJECT_ROOT)).as_posix()
         entry = {"path": relative, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
         if relative.startswith("tests/"):
             entry["tracked"] = relative in tracked
@@ -192,11 +211,37 @@ def source_manifest() -> dict:
     }
 
 
+def local_mode_evidence(cases: list[dict], *, source_unchanged: bool) -> dict:
+    """Compare this run with the declared parameter IDs, independently of historical JUnit."""
+    results = {}
+    for key, row in V4_MODES.items():
+        target = row["target"]
+        expected = [target + suffix for suffix in row["local_cases"]]
+        actual = [case for case in cases if case["nodeid"].partition("[")[0] == target]
+        observed = [case["nodeid"] for case in actual]
+        if not actual:
+            status = "not_run"
+        elif any(case["outcome"] == "failed" for case in actual):
+            status = "failed"
+        elif (source_unchanged and key in LOCAL_MODES and expected and sorted(observed) == sorted(expected)
+              and all(case["outcome"] == "passed" for case in actual)):
+            status = "passed"
+        else:
+            status = "partial"
+        results[key] = {"status": status, "required_in_profile": key in LOCAL_MODES, "target": target,
+                        "expected": expected, "observed": observed, "remaining": row["remaining"]}
+    return results
+
+
 def classify_run(evidence: dict, pytest_exit_code: int, *, diagnostic: bool) -> tuple[str, int]:
     if pytest_exit_code != 0 or evidence["collection_errors"] or evidence["counts"]["failed"]:
         return "failed", pytest_exit_code or 1
     complete = (evidence["selected"] > 0 and evidence["counts"]["passed"] == evidence["selected"]
-                and not evidence["deselected"] and not evidence["collection_skips"])
+                and ("junit_sha256" not in evidence or bool(evidence["junit_sha256"]))
+                and not evidence.get("duplicate_nodeids")
+                and not evidence["deselected"] and not evidence["collection_skips"]
+                and all(row["status"] == "passed" for row in evidence.get("local_modes", {}).values()
+                        if row["required_in_profile"]))
     if complete:
         return "passed", 0
     # Diagnostic exit 0 only means its executed assertions passed. The report
@@ -217,6 +262,26 @@ def configure_live_environment(profile: str) -> dict[str, str]:
     return flags
 
 
+def validate_local_environment() -> None:
+    """Never let the local matrix fall back to the shared development services."""
+    loopback = {"127.0.0.1", "localhost", "::1"}
+    if os.getenv("DATABASE__POSTGRES_HOST", "").strip().lower() not in loopback:
+        raise ValueError("DATABASE__POSTGRES_HOST must be explicit loopback")
+    if not os.getenv("DATABASE__POSTGRES_DATABASE", "").strip():
+        raise ValueError("DATABASE__POSTGRES_DATABASE must name the isolated database")
+    ports = ["DATABASE__POSTGRES_PORT"]
+    if os.getenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "").strip():
+        ports.append("FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT")
+    for key in ports:
+        value = os.getenv(key, "").strip()
+        if not value.isdecimal() or not 0 < int(value) <= 65535 or int(value) == 5432:
+            raise ValueError(f"{key} must explicitly select a dedicated non-default PostgreSQL port")
+    for key in ("DATABASE__REDIS_URL", "QA_ISOLATED_RUNTIME_REDIS_URL", "QA_REPLAY_WORKER_SHARED_REDIS_URL"):
+        url = urlsplit(os.getenv(key, ""))
+        if url.scheme not in {"redis", "rediss"} or url.hostname not in loopback or not url.path[1:].isdecimal():
+            raise ValueError(f"{key} must name an explicit local Redis database")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True, choices=PROFILES)
@@ -227,6 +292,12 @@ def main() -> int:
         parser.error("--target is required for targeted, and cannot replace a fixed profile's scope")
     if any(target.startswith("-") for target in args.target):
         parser.error("--target accepts test paths/node IDs, not pytest options")
+
+    if args.profile == "v4-local":
+        try:
+            validate_local_environment()
+        except ValueError as exc:
+            parser.error(str(exc))
 
     os.chdir(PROJECT_ROOT)
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -239,9 +310,18 @@ def main() -> int:
     output = args.output_root.resolve() / run_id
     output.mkdir(parents=True, exist_ok=False)
     # Tests may archive explicitly safe observations beside their pinned report.
-    os.environ["QA_TEST_GATE_OUTPUT_DIR"] = str(output)
+    if args.profile == "v4-local":
+        # Each integration already writes its originals into tmp_path. A shared
+        # CLI probe directory overwrites same-named files across parametrizations.
+        os.environ.pop("QA_TEST_GATE_OUTPUT_DIR", None)
+    else:
+        os.environ["QA_TEST_GATE_OUTPUT_DIR"] = str(output)
     targets = args.target or list(PROFILES[args.profile]["targets"])
     pytest_args = [*targets, "-q", "--tb=short", "-o", "addopts=", f"--junitxml={output / 'junit.xml'}"]
+    if args.profile == "v4-local":
+        from scripts.system_acceptance_inventory import product_fingerprint
+        pytest_args.extend(["-vv", "-rs", f"--basetemp={output / 'cases'}"])
+        product_before = product_fingerprint()["sha256"]
     manifest = source_manifest()
     metadata = {
         "schema_version": 1, "run_id": run_id, "profile": args.profile,
@@ -255,6 +335,8 @@ def main() -> int:
         "source_manifest": "sources.json", "source_sha256": manifest["sha256"],
         "status": "running",
     }
+    if args.profile == "v4-local":
+        metadata.update(product_sha256=product_before, local_modes=local_mode_evidence([], source_unchanged=False))
     (output / "sources.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     # Save metadata before collection, leaving a visible running record even if
     # the process is killed. A rerun always uses a new directory.
@@ -263,6 +345,13 @@ def main() -> int:
     observer = ExecutionEvidence()
     pytest_exit = int(pytest.main(pytest_args, plugins=[observer]))
     evidence = observer.summary()
+    if args.profile == "v4-local":
+        unchanged = (manifest["sha256"] == source_manifest()["sha256"]
+                     and product_before == product_fingerprint()["sha256"])
+        junit = output / "junit.xml"
+        evidence["junit_sha256"] = hashlib.sha256(junit.read_bytes()).hexdigest() if junit.is_file() else None
+        evidence["source_unchanged"] = unchanged
+        evidence["local_modes"] = local_mode_evidence(evidence["cases"], source_unchanged=unchanged)
     status, gate_exit = classify_run(evidence, pytest_exit, diagnostic=args.profile == "diagnostic")
     metadata.update(evidence)
     metadata.update({"finished_at": datetime.now(UTC).isoformat(), "status": status,

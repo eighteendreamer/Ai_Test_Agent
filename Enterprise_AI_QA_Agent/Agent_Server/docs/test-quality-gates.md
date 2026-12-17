@@ -2286,3 +2286,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1346 v4 E。回放丢响应在服务端 201 后向本机浏览器注入 503。该次 POST 恰一次，核对时 GET 原件全等，刷新不增加业务效果。近期列表缺行只允许用户明确使用原编号重试。完整前端 708、产品与服务 4 过，无 skip/deselect。
 
 §1347 v4 F。配对清单带与不带任务活动都要核对显式隔离端口。修复测试漏传 with_work 后 CLI 参数 9 过，0 skip/deselect。
+
+§1348 v4 D/E/F。在 Agent_Server 使用 `python -X utf8 scripts/run_test_quality_gate.py --profile v4-local --output-root <私有目录>`。必须显式指向独立本机 DATABASE__POSTGRES_HOST、非 5432 的 DATABASE__POSTGRES_PORT、DATABASE__POSTGRES_DATABASE，本机带逻辑库号的 DATABASE__REDIS_URL、QA_ISOLATED_RUNTIME_REDIS_URL、QA_REPLAY_WORKER_SHARED_REDIS_URL。预检独占空库，另备可用的隔离 MySQL、RustFS、Chromium、Firefox 和数据库工具。选择 FRAMEWORK_BACKUP_POSTGRES_CONTAINER 时必须另给独立 FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT。目录可能含测试原件，不提交。核对 7 模式 23 个参数、收集、执行、清理及首尾指纹，安全 not_run，供应商开关关闭，release_ready=false。实测 23 过，API 另 94、报告与端口 25 过，均无 skip/deselect。独立 PG 的 14 次 Session 锁超时另查。

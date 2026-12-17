@@ -1,5 +1,6 @@
 {
   "default": {
+    "local_cases": ["[queued_followup]", "[interrupting_followup]"],
     "runtime": "Deep Agents 0.7.13 / LangGraph 1.2.12",
     "entry": "Session 消息 → Agent v2 Worker",
     "resources": "隔离四存储、本机模型",
@@ -19,6 +20,7 @@
     }
   },
   "code_review": {
+    "local_cases": ["[0]", "[1]"],
     "runtime": "Deep Agents 0.7.13 / v2.3.0",
     "entry": "Session 消息 → 只读图 → capture → 评分 CLI",
     "resources": "隔离四存储、本机模型",
@@ -38,6 +40,7 @@
     }
   },
   "api_testing": {
+    "local_cases": ["[complete]", "[settlement_rollback]", "[stop_before_admission]", "[database_restore]", "[completed_database_restore]", "[redis_database_restore]", "[mysql_redis_database_restore]"],
     "runtime": "LangGraph 1.2.12 / Agent v2",
     "entry": "正式 RunItem → Main → Agent v2 CLI",
     "resources": "隔离四存储、本机 HTTP、恢复工具",
@@ -57,6 +60,7 @@
     }
   },
   "ui_automation": {
+    "local_cases": [""],
     "runtime": "录制回放 Worker / checkpoint v1",
     "entry": "RecordingReplayService → Outbox → 两个独立 run_recording_replay_worker CLI",
     "resources": "隔离 PG、空闲 Redis 逻辑库、真实 Chromium 和本机 HTTP 表单",
@@ -76,6 +80,7 @@
     }
   },
   "security_testing": {
+    "local_cases": [],
     "runtime": "原领域 Runner / §1060",
     "entry": "已授权本机 Campaign → ToolJob → 产品报告",
     "resources": "历史本机 HTTP、已缓存执行环境、浏览器和独立存储",
@@ -95,6 +100,7 @@
     }
   },
   "performance_testing": {
+    "local_cases": ["[1-passed]", "[3-blocked]"],
     "runtime": "Agent v2 / §1277",
     "entry": "正式审批 → 负载 Worker → 产品报告",
     "resources": "隔离四存储、本机流式模型、浏览器",
@@ -114,6 +120,7 @@
     }
   },
   "smoke_testing": {
+    "local_cases": [""],
     "runtime": "LangGraph 1.2.12 / Agent v2",
     "entry": "正式冒烟 RunItem → 原生审批 → Worker",
     "resources": "隔离四存储、本机健康检查与模型",
@@ -133,6 +140,7 @@
     }
   },
   "compatibility_testing": {
+    "local_cases": ["[False-openai_chat_completions]", "[False-openai_responses]", "[False-anthropic_messages]", "[False-google_gemini_generate_content]", "[True-openai_chat_completions]", "[True-openai_responses]", "[True-anthropic_messages]", "[True-google_gemini_generate_content]"],
     "runtime": "LangGraph 1.2.12 / §1196",
     "entry": "正式固定用例 → 原浏览器 Runner → 差异裁决",
     "resources": "Chromium、Firefox、本机页面和受控四协议模型",

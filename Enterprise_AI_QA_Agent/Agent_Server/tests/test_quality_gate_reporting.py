@@ -143,3 +143,107 @@ def test_reporter_records_collection_failure_without_passing_empty_suite(tmp_pat
     assert report["status"] == "failed"
     assert report["collection_errors"]
     assert report["counts"]["passed"] == 0
+
+
+def test_v4_local_gate_is_bound_to_the_reviewed_loopback_cases(monkeypatch):
+    from scripts import run_test_quality_gate as gate
+
+    catalogue = json.loads((RUNNER.parent / "framework_mode_acceptance_v4.json").read_bytes())
+    profile = gate.PROFILES["v4-local"]
+    assert set(profile["targets"]) == {row["target"] for key, row in catalogue.items()
+                                      if key != "security_testing"}
+    assert len(profile["targets"]) == 7
+    assert {k: len(v["local_cases"]) for k, v in catalogue.items()} == {
+        "default": 2, "code_review": 2, "api_testing": 7, "ui_automation": 1,
+        "performance_testing": 2, "smoke_testing": 1, "compatibility_testing": 8,
+        "security_testing": 0,
+    }
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setenv("RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS", "1")
+    monkeypatch.setenv("RUN_LIVE_MODEL_TOOL_TESTS", "1")
+    enabled = gate.configure_live_environment("v4-local")
+    assert os.environ["RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS"] == "0"
+    assert enabled["RUN_LIVE_MODEL_TOOL_TESTS"] == enabled["RUN_LIVE_DOCKER_TESTS"] == "0"
+    assert enabled["RUN_LIVE_EXECUTION_CLI_TESTS"] == "1"
+    manifest = {row["path"] for row in gate.source_manifest()["files"]}
+    assert {"scripts/framework_mode_acceptance_v4.json", "../requirements.lock", "../uv.lock"} <= manifest
+
+
+def test_current_mode_results_require_exact_parameters_and_unchanged_source():
+    from scripts import run_test_quality_gate as gate
+
+    catalogue = json.loads((RUNNER.parent / "framework_mode_acceptance_v4.json").read_bytes())
+    cases = [{"nodeid": row["target"] + suffix, "outcome": "passed"}
+             for row in catalogue.values() for suffix in row["local_cases"]]
+    result = gate.local_mode_evidence(cases, source_unchanged=True)
+    assert result["security_testing"]["status"] == "not_run"
+    assert all(row["status"] == "passed" for key, row in result.items() if key != "security_testing")
+    first, second = cases[:2]
+    for altered in (cases[1:], [second, *cases[1:]], [{**first, "nodeid": first["nodeid"] + "-other"}, *cases[1:]],
+                    [{**first, "outcome": "skipped"}, *cases[1:]], [first, *cases]):
+        result = gate.local_mode_evidence(altered, source_unchanged=True)
+        assert result["default"]["status"] == "partial"
+        assert result["code_review"]["status"] == "passed"
+    failed = gate.local_mode_evidence([{**first, "outcome": "failed"}, *cases[1:]], source_unchanged=True)
+    assert failed["default"]["status"] == "failed"
+    changed = gate.local_mode_evidence(cases, source_unchanged=False)
+    assert {x["status"] for x in changed.values()} == {"partial", "not_run"}
+    assert gate.local_mode_evidence([], source_unchanged=True)["default"]["status"] == "not_run"
+
+
+def test_expected_mode_omission_cannot_pass_a_green_pytest_run():
+    from scripts import run_test_quality_gate as gate
+
+    evidence = {"selected": 1, "counts": {"passed": 1, "failed": 0}, "deselected": [],
+                "collection_skips": [], "collection_errors": [],
+                "local_modes": {"default": {"status": "partial", "required_in_profile": True}}}
+    assert gate.classify_run(evidence, 0, diagnostic=False) == ("partial", 2)
+    evidence["local_modes"]["default"]["status"] = "passed"
+    evidence["local_modes"]["security_testing"] = {"status": "not_run", "required_in_profile": False}
+    assert gate.classify_run(evidence, 0, diagnostic=False) == ("passed", 0)
+
+
+def test_local_profile_requires_explicit_isolation_before_collection(monkeypatch):
+    from scripts import run_test_quality_gate as gate
+    import pytest
+
+    isolated = dict(DATABASE__POSTGRES_HOST="127.0.0.1", DATABASE__POSTGRES_PORT="55439",
+                    DATABASE__POSTGRES_DATABASE="qa_gate", DATABASE__REDIS_URL="redis://localhost/4",
+                    QA_ISOLATED_RUNTIME_REDIS_URL="redis://localhost/3",
+                    QA_REPLAY_WORKER_SHARED_REDIS_URL="redis://localhost/3",
+                    FRAMEWORK_BACKUP_POSTGRES_CONTAINER="local", FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT="55440")
+    monkeypatch.setattr(os, "environ", isolated.copy())
+    gate.validate_local_environment()
+    for key, value in [*((key, "") for key in isolated if key != "FRAMEWORK_BACKUP_POSTGRES_CONTAINER"),
+                       ("DATABASE__POSTGRES_PORT", "05432"), ("FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT", "5432"),
+                       ("DATABASE__POSTGRES_HOST", "remote.invalid"), ("QA_ISOLATED_RUNTIME_REDIS_URL", "redis://remote.invalid/3")]:
+        monkeypatch.setattr(os, "environ", {**isolated, key: value})
+        with pytest.raises(ValueError, match=key):
+            gate.validate_local_environment()
+
+
+def test_repeated_node_cannot_collapse_to_one_passing_case(tmp_path):
+    from scripts import run_test_quality_gate as gate
+    from types import SimpleNamespace
+
+    observer = gate.ExecutionEvidence()
+    case = SimpleNamespace(nodeid="example", path=RUNNER)
+    observer.pytest_collection_finish(SimpleNamespace(items=[case, case]))
+    for phase in ("setup", "call", "teardown") * 2:
+        observer.pytest_runtest_logreport(SimpleNamespace(nodeid=case.nodeid, when=phase,
+            outcome="passed", duration=0, skipped=False))
+    result = observer.summary()
+    assert gate.classify_run(result, 0, diagnostic=False) == ("partial", 2)
+    assert result["duplicate_nodeids"] == ["example"]
+
+
+def test_system_summary_preserves_current_mode_scope(monkeypatch):
+    monkeypatch.syspath_prepend(str(RUNNER.parent))
+    import run_system_acceptance as system
+
+    extra = dict(product_sha256="a" * 64, source_sha256="b" * 64, junit_sha256="c" * 64,
+                 source_unchanged=False, local_modes={"security_testing": {"status": "not_run"}})
+    report = dict(profile="v4-local", status="partial", **extra)
+    summary = system.profile_summary(report, "report.json")
+    assert {key: summary[key] for key in extra} == extra
+    assert "local_modes" not in system.profile_summary(dict(profile="targeted", status="passed"), "old")
