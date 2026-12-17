@@ -93,6 +93,64 @@ async def test_parallel_graph_return_equals_reloaded_state_and_continuation(chec
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("version", "length"), [(2, 20), (4, 36)])
+async def test_delta_ancestor_reads_are_bounded_and_fresh_per_walk(checkpoint_harness, monkeypatch, version, length):
+    """§1356: repeated native checks must not require a round trip per ancestor."""
+    from contextlib import contextmanager
+    from langgraph.checkpoint.base import BaseCheckpointSaver
+    from src.application.deep_agents.path_ordered_postgres_saver import PathOrderedPostgresSaver
+
+    h = checkpoint_harness
+    await start(h)
+    async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+        selected = config(h, "tools:paused")
+        root = empty_checkpoint()
+        root["v"] = version
+        root["channel_values"] = {"events": [], "other": ["original"]}
+        root["channel_versions"] = {"events": 1, "other": 1}
+        head = await saver.aput(selected, root, {"source": "loop", "step": 0}, root["channel_versions"])
+        first = head
+        for step in range(1, length):
+            await saver.aput_writes(head, [("events", [step])], f"z-{step}", "path-1")
+            child = empty_checkpoint()
+            child["v"] = version
+            child["channel_versions"] = {"events": step + 1, "other": step + 1}
+            if step == 8:
+                child["channel_values"] = {"other": ["nearest"]}
+            head = await saver.aput(head, child, {"source": "loop", "step": step}, child["channel_versions"])
+        await saver.aput_writes(head, [("events", ["pending"])], "target", "path-0")
+        channels = ["events", "other"]
+        reference = BaseCheckpointSaver.get_delta_channel_history(saver, config=head, channels=channels)
+        assert reference["other"]["seed"] == ["nearest"]
+        assert [item[2] for item in reference["events"]["writes"]] == [[i] for i in range(1, length)]
+        cursor = PathOrderedPostgresSaver._cursor
+        queries = []
+
+        @contextmanager
+        def counted(self, *args, **kwargs):
+            with cursor(self, *args, **kwargs) as cur:
+                class Counter:
+                    def execute(self, *args, **kwargs):
+                        queries.append(None)
+                        return cur.execute(*args, **kwargs)
+
+                    def __getattr__(self, name):
+                        return getattr(cur, name)
+
+                yield Counter()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(PathOrderedPostgresSaver, "_cursor", counted)
+            assert await saver.aget_delta_channel_history(config=head, channels=channels) == reference
+            assert len(queries) == 2, len(queries)
+
+        await saver.aput_writes(first, [("events", ["late"])], "late", "path-0")
+        changed = await saver.aget_delta_channel_history(config=selected, channels=channels)
+        assert changed == BaseCheckpointSaver.get_delta_channel_history(saver, config=head, channels=channels)
+        assert [item[2] for item in changed["events"]["writes"]] == [["late"], *[[i] for i in range(1, length)]]
+
+
+@pytest.mark.asyncio
 async def test_delta_walk_keeps_snapshot_seed_and_excludes_sibling_branch(checkpoint_harness):
     from langgraph.checkpoint.serde.types import _DeltaSnapshot
 
