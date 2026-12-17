@@ -765,6 +765,46 @@ async def test_adopted_successor_checkpoints_the_exact_inherited_prefix_before_n
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
+async def test_native_adoption_rechecks_lease_after_locked_original_read(ordinary_pending_message, monkeypatch):
+    from src.runtime import framework_message_recovery as recovery
+    from src.runtime.store import ContinuationLeaseLostError
+
+    h = ordinary_pending_message
+    reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader
+    successor = await h.tasks.ensure_framework_message_recovery(h.owner.id, native_reader=reader)
+    claimed = await h.tasks.claim(successor.id, worker_id="delayed-adopter", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="delayed-adopter", fencing_token=4)
+    before = h.pending_stages.get(h.owner.id, h.session_id)
+    budget = await h.calls.snapshot(h.binding)
+    events = await h.store.list_events(h.session_id)
+    original = recovery.require_message_recovery_claim
+    checked = []
+
+    def delay_after_verification(cur, *args, **kwargs):
+        result = original(cur, *args, **kwargs)
+        # §1355: the heartbeat waited behind this transaction for 2.026 s.
+        # Let the real DB clock pass the original expiry while still holding the lock.
+        cur.execute(f"SELECT EXTRACT(EPOCH FROM (metadata->>'turn_lease_expires_at')::timestamptz "
+            f"- clock_timestamp()) AS remaining FROM {h.settings.database.postgres_session_table} WHERE id=%s",
+            (h.session_id,))
+        remaining = float(cur.fetchone()["remaining"])
+        cur.execute("SELECT pg_sleep(%s)", (max(0, remaining) + .05,))
+        checked.append(result.task_id)
+        return result
+
+    monkeypatch.setattr(recovery, "require_message_recovery_claim", delay_after_verification)
+    assert await h.tasks.renew_framework_execution(claimed, 2)
+    with pytest.raises(ContinuationLeaseLostError):
+        await h.pending_stages.resume_native_continuing(claimed.runtime_owner, modes=h.sessions._mode_registry.list())
+    assert checked == [before.task_id]
+    assert h.pending_stages.get(h.owner.id, h.session_id) == before
+    assert await h.calls.snapshot(h.binding) == budget
+    assert await h.store.list_events(h.session_id) == events
+    assert h.effects == h.pending_original_effects
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_budget_provider", ["openai_chat_completions"], indirect=True)
 @pytest.mark.parametrize("loss_count", [1, 2])
 async def test_adopted_native_successor_without_new_graph_writes_recovers_original_source(ordinary_pending_message, loss_count):
     from tests.test_framework_approval_recovery import expire

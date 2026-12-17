@@ -1379,6 +1379,9 @@ class FrameworkMessageStages:
                     "schema_version": max(values.get("schema_version", 3), original.schema_version),
                     "phase": phase, "updated_at": cur.fetchone()["now"]}).model_dump())
                 cur.execute(f"UPDATE {self._table} SET record=%s::jsonb WHERE task_id=%s", (saved.model_dump_json(), original.task_id))
+                # Native and object verification can outlive the lease while the
+                # Session lock blocks renewal. Roll back the entire transition.
+                assert_runtime_owner(cur, self._settings, owner)
                 return saved
 
         try:

@@ -44236,3 +44236,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/C/D §10–11、§13.3 | §849、§1314、§1355 | test_framework_branch_cancellation_live 及回调、投影消费方 | 8 断连红→16 过，扩大 124 过 | 另 3 败待独立查证，§1353 外部门未变 | 本节同提交，见 git log |
+
+## 1356. v4 A2/C §8、§10–11、H07，阶段写入前后核对同一执行权（2026-12-17）
+
+承接 §1355 `2d61508f5`。_advance 进入事务时锁 Session 校验，通过后仍会在锁内验证外部对象和原生状态。心跳也要此锁，SQL 不会自动按墙钟废弃已获锁的事务。参照 begin_pause_resume 的二次 assert_runtime_owner，在阶段 UPDATE 后、提交前用同一事务重新读 PG 时钟和原 owner，拒绝则整个阶段事务回滚。无新恢复分支、超时或租约调整。
+
+- 在 Agent_Server 沿 §1355 命令。f1356red 只选新增 test_native_adoption_rechecks_lease_after_locked_original_read，真实后继续租 2 秒、真实核验后按 PG 剩余时间持锁到逾期，1 败（DID NOT RAISE ContinuationLeaseLostError），SHA256 `30ff3f37760b620866c88d3f139cf5bdb6613145469ab1cdaf0407adabc7e16d`。f1356green 选择 tests/test_framework_message_pending_recovery.py::test_native_adoption_rechecks_lease_after_locked_original_read tests/test_framework_message_pending_recovery.py::test_adopted_native_successor_without_new_graph_writes_recovers_original_source tests/test_framework_message_stages.py，18 过／156.760s，原阶段、预算、事件和工具效果未动，合法再次接管通过，SHA256 `ec7045aa3807abc61d2e8e68bf53c259f786acc85d71473de303adb6b43d286c`。
+- f1356observed 在原命令加 -s，选择 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-killed-worker]' 'tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-stage63-all-acks]' 'tests/test_framework_model_evidence_cancellation.py::test_evidence_cancellation_retains_confirmed_references_without_continuing[failed-deadline-wire-response.bin-graph]'。1 过（上传取消）2 败／231.355s，SHA256 `2e0f549510013c7f7a1bb2b7833c1eef6b1cfb744f6d9e5e67f55c4d9edf3fb1`。两次均在目标 gate 前退出 0。首场阶段复核时超期 90ms，已拒绝，心跳等锁 1.936s。次场阶段先通过，心跳等锁 1.902s，比到期晚约 2ms。自有 PG 只读采样观察到两级 transactionid 阻塞，阻塞方多次为 idle in transaction / ClientRead。不能把持锁性能、单次上传转绿与越权修复混作一个结论。
+- f1356cross 选择 tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_framework_message_pending_recovery.py::test_adopted_native_pending_drift_never_reuses_old_checkpoint tests/test_framework_message_pending_recovery.py::test_repeated_native_pending_claim_rejects_checkpoint_lineage_drift tests/test_framework_finalization_projection.py。80 过／279.930s，SHA256 `6870e34101c94e8d3b6adc8c413dc276750f6d79fb77d3c0e82c091a1eef443c`，含 §53 原拒绝强杀、严格消息、原件漂移和收尾事务强杀。上述无 skip/deselect。PG 独立实例已停，存在中继连接重置 10054，DB4 原三条永久空流保持。py_compile、定向 diff --check 通过。§1352–1354 仍为旧候选，不借用其结果。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C §8、§10–11 | §1191、§1355–1356 | framework_message_stages、test_framework_message_pending_recovery | 1 红→18 过，扩大 80 过，三原场 1 过 2 败 | 两场持锁与候选复验、外部门保留 | 本节同提交，见 git log |
