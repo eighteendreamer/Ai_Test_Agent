@@ -166,6 +166,86 @@ it("reports a bounded lookup timeout without substituting an unrelated terminal 
   } finally { wrapper.unmount();vi.useRealTimers(); }
 });
 
+it("recovers a lost replay response by GET after reload without using another request",async()=>{
+  mocks.runRecordingReplay.mockRejectedValue(new HttpError("lost after commit",503));
+  let wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain("own-request");
+    expect(button(wrapper,"运行回放诊断").attributes("disabled")).toBeDefined();
+    wrapper.unmount();
+    mocks.listRecordingReplays.mockResolvedValue([{...completedReplay,id:"unrelated",request_id:"other"}]);
+    wrapper=mountView();await flushPromises();
+    expect(wrapper.text()).toContain("own-request");
+    expect(wrapper.find(".replay-report").exists()).toBe(false);
+    mocks.listRecordingReplays.mockResolvedValue([completedReplay]);
+    await button(wrapper,"核对回放结果").trigger("click");await flushPromises();
+    expect(wrapper.get(".replay-report").text()).toContain("own-replay");
+    expect(button(wrapper,"运行回放诊断").attributes("disabled")).toBeUndefined();
+    expect(mocks.runRecordingReplay).toHaveBeenCalledTimes(1);
+  } finally { wrapper.unmount(); }
+});
+
+it("reuses the original identity only after an explicit retry of a missing replay",async()=>{
+  let n=0;
+  vi.stubGlobal("crypto",{randomUUID:()=>n++===0?"own-request":"new-request"});
+  mocks.runRecordingReplay.mockRejectedValueOnce(new TypeError("response interrupted")).mockResolvedValue(completedReplay);
+  const wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    await button(wrapper,"核对回放结果").trigger("click");await flushPromises();
+    expect(mocks.runRecordingReplay).toHaveBeenCalledTimes(1);
+    await button(wrapper,"用原编号重试回放").trigger("click");await flushPromises();
+    expect(mocks.runRecordingReplay).toHaveBeenCalledTimes(2);
+    expect(mocks.runRecordingReplay.mock.calls[1]).toEqual(mocks.runRecordingReplay.mock.calls[0]);
+    expect(wrapper.get(".replay-report").text()).toContain("own-replay");
+  } finally { wrapper.unmount(); }
+});
+
+it("keeps a timed out replay bound to its response hash across reload",async()=>{
+  vi.useFakeTimers();
+  mocks.runRecordingReplay.mockResolvedValue(submittedReplay);
+  let wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    await vi.advanceTimersByTimeAsync(120000);await flushPromises();
+    wrapper.unmount();
+    mocks.listRecordingReplays.mockResolvedValue([{...completedReplay,request_hash:"wrong"}]);
+    wrapper=mountView();await flushPromises();
+    expect(wrapper.find(".replay-report").exists()).toBe(false);
+    expect(button(wrapper,"运行回放诊断").attributes("disabled")).toBeDefined();
+    expect(wrapper.text()).toContain("own-request");
+    expect(mocks.runRecordingReplay).toHaveBeenCalledTimes(1);
+  } finally { wrapper.unmount();vi.useRealTimers(); }
+});
+
+it("clears only a definitively rejected new request",async()=>{
+  mocks.runRecordingReplay.mockRejectedValue(new HttpError("recording not found",404));
+  const wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    expect(wrapper.get("[role=alert]").text()).toContain("recording not found");
+    expect(button(wrapper,"运行回放诊断").attributes("disabled")).toBeUndefined();
+    expect(window.sessionStorage.length).toBe(0);
+  } finally { wrapper.unmount(); }
+});
+
+it("hides pending replay identity immediately when switching projects even if the new load fails",async()=>{
+  mocks.runRecordingReplay.mockRejectedValue(new HttpError("lost",503));
+  const wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    expect(wrapper.text()).toContain("own-request");
+    mocks.getProjectOverview.mockRejectedValueOnce(new HttpError("not found",404));
+    route.params.projectId="other";await flushPromises();
+    expect(wrapper.text()).not.toContain("own-request");
+    expect(wrapper.text()).not.toContain("核对回放结果");
+    route.params.projectId=id;await flushPromises();
+    expect(wrapper.text()).toContain("own-request");
+    expect(mocks.runRecordingReplay).toHaveBeenCalledTimes(1);
+  } finally { wrapper.unmount(); }
+});
+
 it("keeps an unknown creation identity and recovers by GET without an automatic write retry",async()=>{
   mocks.create.mockRejectedValue(new Error("connection closed after submission"));
   mocks.recoverCreation.mockResolvedValue(recorded);

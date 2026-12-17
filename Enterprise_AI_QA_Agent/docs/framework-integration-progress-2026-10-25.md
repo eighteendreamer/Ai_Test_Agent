@@ -44108,3 +44108,16 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/E/F §8、§12、§14、§17 | §1345 | §1342–1344 运行时、前端和原制品／存储／审批矩阵 | 两个后端制品、前端 703、候选 41、发布 14 过 | A3 原 9 笔无回执、D §1078 供应商及独立评审、逐模式 E3、生产存量和跨机灰度审批 | 本节同提交，见 git log |
+
+## 1346. v4 E §10.1、§11–12、H05/H07/H10/H11，真实回放丢响应后按原请求核对（2026-12-17）
+
+承接 §1345 `f3b45c37c` 和 §1344 的已返回请求关联。§1345 已验证正常 201 与重复请求，但丢失响应时页面仍会遗失请求号。参考 generation_retry_product_scenario 让 Playwright route.fetch 真正提交，等服务返回 201 后只对浏览器返回 503。f1346red 1 败，页面只显示 test-owned lost replay response，未显示已落库的原请求号。f1346webred 3 败 15 过，覆盖重载后找错报告、无原身份重试、未保留原响应摘要。f1346projectred 另 1 败 19 过，切到无法加载的新项目时旧请求身份仍可见。
+
+复用同页提交身份与 PostgresRecordingReplayStore 的 recording_id、request_id 冲突去重，首次发送前按项目和录制把最小身份放入 sessionStorage，运行中补回放 id 和 request_hash。未确认时保留身份，禁止另建请求，刷新和核对只 GET。列表未命中不等于任务不存在，只能由操作者显式用原编号重试；原请求从未送达时该操作会实际执行。明确拒绝的新请求和已核实终态释放待核对状态。切换项目先清旧视图。同页签存储受限时会提示，跨设备恢复未验收。没有新增服务或后端接口。
+
+- agent_web `npm.cmd test -- src/views/RecordingScenesView.test.ts` 20 过。全量 `npm.cmd test -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=../Agent_Server/.codex-logs/f1346fullweb.xml` 85 文件 708 过、123 秒，SHA256 `2f7ecff843df62bf4b07fd55cc101fa7bbf40ce3d44358bb50389222690e8d67`。接口替身覆盖原编号手动重试及跨项目失败。
+- 真实产品 f1346product 1 过。再保留原两行核对，增强浏览器存储最小字段、实际 GET 原响应全等和终态释放断言。Agent_Server 沿 §1343 本机配置，`$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_recording_replay_service.py tests/test_recording_replay_product.py -v -rs --tb=short --basetemp=C:/f1346final --junitxml=.codex-logs/f1346final.xml` 4 过、119.688 秒，SHA256 `1662ff6ddd347cd113ca22fd32fa2ce47ee876b017b5bd2c8aaf8b2cdf05f899`。含构建和 vue-tsc、真实 Chromium、独立 API、PG、存储及产品重启。原请求与正常界面提交后两行，再丢响应的一次 POST 仅增加第三行，刷新和核对不增加页面业务效果。跨项目 404，未启用生产路由。上述绿色组 0 skip/deselect。最终组中继 11 次连接重置，独立 PG 停止，DB3 空且无其它客户端，DB4 原三空流未变。py_compile、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §10–12 | §1346 | RecordingScenesView 及测试、recording_replay_product | 丢响应后真实 GET 原件一致，前端 708、产品及服务 4 过 | 额外生产级验收仍见 §1345，未重开供应商或发布门 | 本节同提交，见 git log |

@@ -226,19 +226,63 @@ async def test_actual_recording_replay_failure_report_survives_restart_and_rende
                             await page.get_by_role("button", name="运行回放诊断", exact=True).click()
                         response = await replayed.value
                         assert response.status == 201, await response.text()
+                        second = await response.json()
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"SELECT id FROM {table} WHERE recording_id=%s ORDER BY created_at", (recording_id,))
+                            assert [row["id"] for row in cur.fetchall()] == [first["id"], second["id"]]
                         await expect(page.get_by_role("status")).to_contain_text("失败")
+                        await expect(page.locator(".replay-report")).to_contain_text(second["id"])
                         await expect(page.locator(".replay-report tbody tr").filter(has_text="click")).to_contain_text("failed")
                         await page.screenshot(path=str(evidence / "replay-failure-report.png"), full_page=True)
                         assert not errors, errors
                         unexpected = [item for item in network if "/api/v1/" in item["url"] and item["status"] >= 400]
                         assert not unexpected, unexpected
+
+                        # Lose only the response after the real service has committed its report.
+                        committed = []
+                        async def lose_ack(route):
+                            if route.request.method != "POST":
+                                return await route.continue_()
+                            actual = await route.fetch(timeout=30000, max_retries=0)
+                            assert actual.status == 201
+                            committed.append(await actual.json())
+                            await route.fulfill(status=503, json={"detail": "test-owned lost replay response"})
+
+                        await page.route(f"**/recordings/{recording_id}/replays", lose_ack)
+                        async with page.expect_response(lambda r: r.status == 503 and r.request.method == "POST",
+                                                        timeout=35000):
+                            await page.get_by_role("button", name="运行回放诊断", exact=True).click()
+                        assert len(committed) == 1 and committed[0]["status"] == "completed"
+                        lost = committed[0]
+                        assert lost["id"] not in {first["id"], second["id"]}
+                        await expect(page.get_by_role("alert")).to_contain_text(lost["request_id"])
+                        counts = target.counts()
+                        key = f"recording-replay:{project_id}:{recording_id}"
+                        stored = await page.evaluate("(key) => JSON.parse(sessionStorage.getItem(key))", key)
+                        assert stored == {field: lost[field] for field in ("project_id", "recording_id", "request_id")}
+                        async with page.expect_response(lambda r: r.request.method == "GET" and
+                                                        f"/recordings/{recording_id}/replays?" in r.url) as lookup:
+                            await page.get_by_role("button", name="核对回放结果", exact=True).click()
+                        assert lost in await (await lookup.value).json()
+                        await expect(page.locator(".replay-report")).to_contain_text(lost["id"])
+                        await expect(page.locator(".replay-report")).to_contain_text("failed")
+                        assert await page.evaluate("(key) => sessionStorage.getItem(key)", key) is None
+                        await page.reload()
+                        await expect(page.locator(".replay-report")).to_contain_text(lost["id"])
+                        assert target.counts() == counts and len(committed) == 1
+                        assert not errors, errors
+                        failures = [item for item in network if "/api/v1/" in item["url"] and item["status"] >= 400]
+                        assert [(r["method"], r["status"]) for r in failures] == [("POST", 503)]
                     assert target.counts()["loads"] > before_ui["loads"]
                     assert target.counts()["effects"] == 0
 
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
                         cur.execute(f"SELECT * FROM {table} WHERE recording_id=%s ORDER BY created_at", (recording_id,))
                         final_rows = [dict(row) for row in cur.fetchall()]
-                    assert len(final_rows) == 2
+                    assert len(final_rows) == 3
+                    assert [row["id"] for row in final_rows[:2]] == [first["id"], second["id"]]
+                    assert final_rows[-1]["id"] == lost["id"] and final_rows[-1]["request_id"] == lost["request_id"]
+                    assert final_rows[-1]["report"] == lost["report"]
                     save("postgres-replay-final.json", final_rows)
                     save("facts.json", {
                         "recording_id": recording_id,
@@ -250,6 +294,8 @@ async def test_actual_recording_replay_failure_report_survives_restart_and_rende
                         "built_ui_rendered_failed_step": True,
                         "cross_project_status": 404,
                         "postgres_rows": len(final_rows),
+                        "lost_reply_post_count": len(committed),
+                        "lost_reply_readback": True,
                         "target_effects_after_drift": target.counts()["effects"],
                         "redis_url": shared_redis.rsplit("/", 1)[-1],
                         "created_test_container": False,

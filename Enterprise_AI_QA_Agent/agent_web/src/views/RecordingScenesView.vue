@@ -72,6 +72,7 @@ async function refreshList() {
 }
 async function load() {
   const current = ++revision;
+  projectName.value = ""; recordingId.value = ""; replayPending.value = null; replayMissing.value = false;
   selected.value = null; content.value = null; pending.value = null; replay.value = null;
   error.value = ""; message.value = ""; offset.value = 0; scenes.value = []; recordings.value = [];
   storageWarning.value=""; restorePending();
@@ -86,18 +87,78 @@ async function load() {
   } catch (e) { if (current === revision) error.value = e instanceof Error ? e.message : String(e); }
   finally { if (current === revision) busy.value = false; }
 }
+type ReplayIdentity = Pick<RecordingReplayRecord, "project_id" | "recording_id" | "request_id">
+  & Partial<Pick<RecordingReplayRecord, "id" | "request_hash">>;
+const replayPending = ref<ReplayIdentity | null>(null);
+const replayMissing = ref(false);
+const replayKey = () => `recording-replay:${projectId.value}:${recordingId.value}`;
+function rememberReplay(identity: ReplayIdentity | null) {
+  replayPending.value = identity;
+  replayMissing.value = false;
+  try {
+    if (identity) window.sessionStorage.setItem(replayKey(), JSON.stringify(identity));
+    else window.sessionStorage.removeItem(replayKey());
+  } catch {
+    storageWarning.value = "浏览器未能更新回放请求编号，请在离开前核对结果。";
+  }
+}
+function restoreReplay() {
+  replayPending.value = null;
+  replayMissing.value = false;
+  if (!recordingId.value) return;
+  try {
+    const raw = window.sessionStorage.getItem(replayKey());
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    const valid = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 160;
+    if (saved.project_id !== projectId.value || saved.recording_id !== recordingId.value || !valid(saved.request_id)
+      || ((saved.id !== undefined || saved.request_hash !== undefined) && !(valid(saved.id) && valid(saved.request_hash)))) {
+      throw new Error("invalid replay identity");
+    }
+    replayPending.value = saved;
+  } catch {
+    storageWarning.value = "无法核对本地回放请求编号，请先检查已有报告，避免重复执行。";
+  }
+}
+function matchesReplay(item: RecordingReplayRecord, expected: ReplayIdentity) {
+  return item.project_id === expected.project_id && item.recording_id === expected.recording_id
+    && item.request_id === expected.request_id
+    && (expected.id === undefined || (item.id === expected.id && item.request_hash === expected.request_hash));
+}
+function acceptReplay(record: RecordingReplayRecord) {
+  replay.value = record;
+  const {project_id, recording_id, request_id, id, request_hash} = record;
+  rememberReplay(record.status === "running" ? {project_id, recording_id, request_id, id, request_hash} : null);
+}
 function beginReplayRead() {
   const current = revision, read = ++replayRevision, id = recordingId.value;
   return () => current === revision && read === replayRevision && id === recordingId.value;
 }
 async function loadReplay() {
-  const active = beginReplayRead();
+  const active = beginReplayRead(), expected = replayPending.value;
   replay.value = null;
   if (!recordingId.value) return;
+  if (expected) {
+    error.value = ""; message.value = ""; replayMissing.value = false;
+    busy.value = true;
+  }
   try {
     const items = await listRecordingReplays(recordingId.value, projectId.value);
-    if (active()) replay.value = items[0] ?? null;
+    if (!active()) return;
+    if (!expected) {
+      replay.value = items[0] ?? null;
+      return;
+    }
+    const found = items.find(item => matchesReplay(item, expected));
+    if (found) {
+      acceptReplay(found);
+      message.value = found.status === "running" ? "回放仍在运行，请稍后核对。" : replayMessage(found);
+    } else {
+      replayMissing.value = true;
+      message.value = "近期报告中没有匹配的回放，请核对请求编号。";
+    }
   } catch (e) { if (active()) error.value = e instanceof Error ? e.message : String(e); }
+  finally { if (expected && active()) busy.value = false; }
 }
 async function waitForReplay(submitted: RecordingReplayRecord, active: () => boolean) {
   for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -106,9 +167,7 @@ async function waitForReplay(submitted: RecordingReplayRecord, active: () => boo
     const items = await listRecordingReplays(submitted.recording_id, submitted.project_id);
     if (!active()) return null;
     // The bounded history can temporarily omit our request under concurrent submissions.
-    const latest = items.find(item => item.id === submitted.id && item.project_id === submitted.project_id
-      && item.recording_id === submitted.recording_id && item.request_id === submitted.request_id
-      && item.request_hash === submitted.request_hash);
+    const latest = items.find(item => matchesReplay(item, submitted));
     if (!latest) continue;
     replay.value = latest;
     if (latest.status !== "running") return latest;
@@ -122,29 +181,38 @@ function replayMessage(record: RecordingReplayRecord) {
 }
 async function diagnoseReplay() {
   const id = recordingId.value, project = projectId.value;
-  if (!id) return;
+  if (!id || busy.value || (replayPending.value && !replayMissing.value)) return;
   const active = beginReplayRead();
-  busy.value = true; error.value = ""; message.value = "";
+  busy.value = true; error.value = ""; message.value = ""; replay.value = null;
+  const retry = replayPending.value;
+  let received = false;
   try {
-    const requestId = crypto.randomUUID();
-    const result = await runRecordingReplay(id, project, requestId);
+    const identity = retry ?? {project_id: project, recording_id: id, request_id: crypto.randomUUID()};
+    rememberReplay(identity);
+    const result = await runRecordingReplay(id, project, identity.request_id);
     if (!active()) return;
-    if (result.project_id !== project || result.recording_id !== id || result.request_id !== requestId) {
-      throw new Error(`回放响应身份不匹配，请先核对请求 ${requestId}，避免重复执行。`);
-    }
-    replay.value = result;
+    if (!matchesReplay(result, identity)) throw new Error("回放响应身份不匹配");
+    received = true;
+    acceptReplay(result);
     if (result.status === "running") {
       message.value = "回放已提交，等待 Worker 完成";
       const settled = await waitForReplay(result, active);
       if (!active() || !settled) return;
+      acceptReplay(settled);
       message.value = settled.status === "running"
         ? `暂未查到本次回放的终态，请先核对请求 ${result.request_id}，避免重复执行。`
         : replayMessage(settled);
       return;
     }
     message.value = replayMessage(result);
-  } catch (e) { if (active()) error.value = e instanceof Error ? e.message : String(e); }
-  finally { if (active()) busy.value = false; }
+  } catch (e) {
+    if (!active()) return;
+    if (!received && !retry && e instanceof HttpError && [401, 403, 404, 409, 422].includes(e.status)) {
+      rememberReplay(null);
+    }
+    const detail = e instanceof Error ? e.message : String(e);
+    error.value = replayPending.value ? `${detail}。请核对回放请求 ${replayPending.value.request_id}，避免重复执行。` : detail;
+  } finally { if (active()) busy.value = false; }
 }
 async function select(sceneId: string, versionId?: string) {
   const id = projectId.value, current = revision;
@@ -215,7 +283,7 @@ async function draft(read=false) {
   finally { if(current===revision) busy.value=false; }
 }
 watch(projectId, load, {immediate:true});
-watch(recordingId, loadReplay);
+watch(recordingId, () => { restoreReplay(); void loadReplay(); });
 onBeforeUnmount(() => { revision++; listRevision++; });
 </script>
 
@@ -225,8 +293,13 @@ onBeforeUnmount(() => { revision++; listRevision++; });
     <p v-if="error" role="alert" class="error">{{ error }}</p><p v-if="message" role="status">{{ message }}</p>
     <p v-if="storageWarning" class="error">{{ storageWarning }}</p>
     <div v-if="pending" class="pending"><span>提交身份 {{ pending.creation?.request_id || pending.edit?.request_id || pending.versionRequestId }} 已保留，请先查询保存结果。</span><button :disabled="busy" @click="recover">恢复提交</button><button :disabled="busy || (!pending.creation && !pending.edit)" @click="submit(!!pending.creation)">使用原身份重试</button></div>
-    <div class="create"><label>已完成录制<select v-model="recordingId" :disabled="busy || !!pending"><option v-for="r in recordings" :key="r.id" :value="r.id">{{ r.name || r.id }}</option></select></label><button :disabled="busy || archived || !recordingId || !!pending" @click="submit(true)">从录制创建场景</button><button :disabled="busy || archived || !recordingId || !!pending" @click="diagnoseReplay">运行回放诊断</button><small>回放会在独立浏览器重复已录制操作；显示最近 200 份录制</small></div>
-    <section v-if="replay" class="replay-report" aria-label="回放诊断报告"><h3>回放诊断 · {{ replay.status }}</h3>
+    <div v-if="replayPending" class="pending">
+      <span>回放请求 {{ replayPending.request_id }} 尚未确认终态。</span>
+      <button :disabled="busy" @click="loadReplay">核对回放结果</button>
+      <button v-if="replayMissing" :disabled="busy || archived" @click="diagnoseReplay">用原编号重试回放</button>
+    </div>
+    <div class="create"><label>已完成录制<select v-model="recordingId" :disabled="busy || !!pending"><option v-for="r in recordings" :key="r.id" :value="r.id">{{ r.name || r.id }}</option></select></label><button :disabled="busy || archived || !recordingId || !!pending" @click="submit(true)">从录制创建场景</button><button :disabled="busy || archived || !recordingId || !!pending || !!replayPending" @click="diagnoseReplay">运行回放诊断</button><small>回放会在独立浏览器重复已录制操作；显示最近 200 份录制</small></div>
+    <section v-if="replay" class="replay-report" aria-label="回放诊断报告"><h3>回放诊断 · {{ replay.status }}</h3><p>回放编号 {{ replay.id }}</p>
       <p v-if="replay.report?.recovery_required" role="alert" class="error">
         回放已停止，需人工核对。步骤 {{ replay.report.recovery_required.seq }}（{{ replay.report.recovery_required.action }}）未重放。
         <span v-if="replay.report.recovery_required.reason === 'recovery_context_unverified'">无法确认新浏览器中的页面状态，请核对已执行的操作。</span>
