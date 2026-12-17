@@ -44062,3 +44062,13 @@ Agent_Server 下沿用 §1340 的独立 PG19、MySQL、RustFS 开关，另开 RU
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F §12–14 | §1341 | recording_samples 与 12 个消费者 | 43 个缺件异常收敛，扩大 92 过 | 回放实际动作边界、独立进程强杀、供应商和跨机验收 | 本节同提交，见 git log |
+
+## 1342. v4 A3/E §10.1–10.2、§12.2、H06/H11，回放定位只读（2026-12-17）
+
+§1341 提交 `ec7752f57`。用 test_replay_live 原本机 Chromium 页面与画布坐标记录真实事件。f1342red 3 败 1 过。未决 fill 的只读核对返回 unknown 和普通 fill 报失败前都发生一次 click:board，dblclick 只触发一个 click。根因是 _apply_strategy 的 point 分支定位时就调用 mouse.click，_VirtualHandle 的两个点击方法随后直接返回。参考同文件 _ElementHandleAdapter 把动作留给 _dispatch，核实固定 Playwright Mouse.click/dblclick 签名，改为只读命中返回 _PointHandle，动作只在调用对应方法时发生。无法读取或填写 Canvas 文本时保持未知或失败。无新恢复链路。
+
+Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_live.py tests/test_replay_executor.py tests/test_recording_replay_service.py -q -rs --tb=short` 32 过。前两场点击均零、单击一次、双击两次 click 和一次 dblclick。沿 §1339 隔离配置执行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_replay_executor.py tests/test_recording_replay_service.py tests/test_recording_replay_worker_product.py tests/test_replay_live.py tests/test_recording_replay_product.py -v -rs --tb=short --basetemp=C:/f1342wide --junitxml=.codex-logs/f1342wide.xml`，37 过，99.220 秒，SHA256 `70e4b56961ae1af2566090a50784cd866a535ef04b7406d307c326ff4782bd17`。两组无 skip/deselect，含真实浏览器、Worker 同进程失租、产品构建和重启读回。中继 11 次连接重置，独立 PG 已停，DB3 空且无客户端，DB4 原三空流未变。py_compile、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E §10、§12 | §1342 | replay_executor、test_replay_live | 真实浏览器 3 红转绿，扩大 37 过 | 独立 Worker 强杀及新浏览器页面状态核对，供应商与跨机 | 本节同提交，见 git log |

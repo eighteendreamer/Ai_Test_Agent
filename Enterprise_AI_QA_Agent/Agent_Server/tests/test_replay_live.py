@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import pytest
 
-from src.application.recorder.replay_executor import RecordingReplayExecutor
+from src.application.recorder.replay_executor import RecordingReplayExecutor, build_replay_plan
 from src.schemas.recording import RecorderEvent
 
 pytestmark = pytest.mark.skipif(
@@ -125,3 +125,36 @@ def test_live_replay_full_chain_with_strategy_hits() -> None:
         assert report.success_rate == 0.8
 
     asyncio.run(scenario())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("action", "expected"), [
+    ("recover_fill", []),
+    ("fill", []),
+    ("click", ["click:board"]),
+    ("dblclick", ["click:board", "click:board", "dblclick:board"]),
+])
+async def test_canvas_lookup_has_no_business_effect_before_dispatch(action, expected):
+    from playwright.async_api import async_playwright
+
+    event = _event(3, "fill" if action == "recover_fill" else action, value="sample",
+                   target={"tag": "CANVAS"}, pixel={"viewport_point": {"x": 100, "y": 450}})
+    step, = build_replay_plan([event])
+    executor = RecordingReplayExecutor()
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        try:
+            page = await browser.new_page()
+            await page.goto(_TEST_PAGE)
+            await page.evaluate("""() => document.getElementById('board').addEventListener(
+                'dblclick', () => window.__marks.push('dblclick:board'))""")
+            if action == "recover_fill":
+                assert await executor._resume_decision(page, step, {"status": "in_progress"}) == "unknown"
+            else:
+                result = await executor._run_step(page, step)
+                assert result.status == ("failed" if action == "fill" else "passed")
+                if result.status == "passed":
+                    assert result.strategy == "viewport_point"
+            assert await page.evaluate("() => window.__marks") == expected
+        finally:
+            await browser.close()

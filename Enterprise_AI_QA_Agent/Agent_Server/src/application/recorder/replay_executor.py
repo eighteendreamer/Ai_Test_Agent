@@ -8,7 +8,7 @@
       ↓ 仍失败
     viewport_point 绝对坐标兜底（Canvas 类页面唯一手段）
 
-回放动作映射：navigate→goto、fill→fill、click/dblclick→click、
+回放动作映射：navigate→goto、fill→fill、click/dblclick→单击/双击、
 submit→表单提交语义（点击触发元素）、key→keyboard、scroll→滚动；
 page_scan 是采集副产物不回放；file_change 只记文件名（无文件实体）与
 脱敏输入（value={"length":n}）标记 skipped——安全红线优先于回放完整度。
@@ -586,8 +586,7 @@ class RecordingReplayExecutor:
             )
             if str(hit or "").upper() != tag:
                 raise RuntimeError(f"viewport point no longer resolves recorded {tag} target")
-            await page.mouse.click(float(strategy["x"]), float(strategy["y"]))
-            return _VirtualHandle("viewport_point")
+            return _PointHandle(page.mouse, float(strategy["x"]), float(strategy["y"]))
         raise RuntimeError(f"unknown strategy kind: {kind}")
 
     async def _verify_candidate(self, handle: Any, target: dict[str, Any], strategy: str,
@@ -672,17 +671,22 @@ class RecordingReplayExecutor:
         return _ElementHandleAdapter(element)
 
 
-class _VirtualHandle:
-    """坐标兜底命中的虚拟句柄（动作已由 mouse 执行，fill 不可用）。"""
+class _PointHandle:
+    """定位只读，和 DOM 句柄一样由 _dispatch 执行实际动作。"""
 
-    def __init__(self, strategy: str) -> None:
-        self.strategy = strategy
+    strategy = "viewport_point"
+
+    def __init__(self, mouse: Any, x: float, y: float) -> None:
+        self._mouse, self._x, self._y = mouse, x, y
 
     async def click(self, timeout: float = 0) -> None:
-        return None  # 坐标点击已在策略内完成
+        await self._mouse.click(self._x, self._y)
 
     async def dblclick(self, timeout: float = 0) -> None:
-        return None
+        await self._mouse.dblclick(self._x, self._y)
+
+    async def input_value(self) -> str:
+        raise RuntimeError("viewport_point cannot verify text input")
 
     async def fill(self, value: str, timeout: float = 0) -> None:
         raise RuntimeError("viewport_point fallback cannot fill text (use DOM strategies)")

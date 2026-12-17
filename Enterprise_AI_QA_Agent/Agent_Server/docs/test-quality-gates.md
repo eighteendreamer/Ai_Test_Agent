@@ -2274,3 +2274,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1340 v4 E/F。录制和回放权限及录制草稿时间线使用固定 Git 历史会话和 8 条事件，字节 SHA256 不符即失败。JSON 原文按标签定位并保留完整内容断言，真实丢响应后一次提交、单用例单版本与重新加载通过。扩大 38 过。
 
 §1341 v4 E/F。12 个消费者共用固定 Git 历史原件校验，显式场景草稿路径仍可使用。扩大 92 过，0 skip/deselect。包含受限 PG 版本、CDP 暂停恢复及并发草稿，历史模型证据不计作新供应商调用。
+
+§1342 v4 A3/E。Canvas 坐标定位只读，恢复验证和失败填写的真实点击均须为零。普通点击、双击必须与页面事件对应。Chromium、回放服务及产品扩大 37 过，0 skip/deselect。
