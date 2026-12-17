@@ -314,7 +314,7 @@ async def test_inventory_validates_bound_cleanup_before_redacting_sql_original(i
     from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
     from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
     from src.runtime.resource_lease_manager import ResourceLease
-    from tests.test_resource_cleanup_worker import expired_lease
+    from tests.test_resource_cleanup_worker import absence_observation, expired_lease
 
     settings = inventory_harness.h.settings.model_copy(deep=True)
     settings.database.postgres_resource_cleanup_table = "cleanup_inventory_" + uuid4().hex[:12]
@@ -325,7 +325,8 @@ async def test_inventory_validates_bound_cleanup_before_redacting_sql_original(i
     await allocations.initialize()
     try:
         targets = {}
-        for index, kind in enumerate(("intact", "missing", "changed", "foreign", "unproven")):
+        for index, kind in enumerate(("intact", "missing", "changed", "foreign", "unproven",
+                "absent", "foreign-namespace", "missing-binding-time")):
             allocation_id, target = uuid4().hex, uuid4().hex * 2
             targets[allocation_id] = target
             lease = replace(expired_lease("docker", f"slot-{index}", target),
@@ -339,10 +340,17 @@ async def test_inventory_validates_bound_cleanup_before_redacting_sql_original(i
             if kind == "foreign":
                 lease = replace(lease, session_id="different")
             await store.begin(kind, lease, worker_id="cleanup")
-            await store.finish(kind, worker_id="cleanup", status="completed", lease=lease)
+            if kind in {"absent", "foreign-namespace"}:
+                await store.complete_observed_absence(kind, lease, absence_observation(lease), namespace="qa:test")
+            else:
+                await store.finish(kind, worker_id="cleanup", status="completed", lease=lease)
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             cur.execute(sql.SQL("UPDATE {} SET updated_at=updated_at + interval '1 second' WHERE task_id='changed'").format(store._table))
             cur.execute(sql.SQL("UPDATE {} SET record=record-'result_commit' WHERE task_id='unproven'").format(store._table))
+            cur.execute(sql.SQL("UPDATE {} SET lease_namespace='qa:other' WHERE container_name='owned-foreign-namespace'")
+                .format(allocations._table))
+            cur.execute(sql.SQL("UPDATE {} SET bound_at=NULL WHERE container_name='owned-missing-binding-time'")
+                .format(allocations._table))
 
         def originals():
             with postgres_connect(settings) as conn, conn.cursor() as cur:
@@ -355,7 +363,9 @@ async def test_inventory_validates_bound_cleanup_before_redacting_sql_original(i
         assert "private-inventory-lease" not in result.model_dump_json()
         assert "result_commit" not in result.model_dump_json()
         assert {r.task_id: r.reconciliation_status for r in result.resource_cleanup_references} == {
-            "intact": "completed", "changed": "drifted", "foreign": "drifted", "unproven": "drifted"}
+            "intact": "completed", "changed": "drifted", "foreign": "drifted", "unproven": "drifted",
+            "absent": "completed", "foreign-namespace": "drifted", "missing-binding-time": "unknown"}
+        assert "qa:other" not in result.model_dump_json()
         assert {a.allocation_id: a.external_resource_id for a in result.resource_allocation_references} == targets
     finally:
         with postgres_connect(settings) as conn, conn.cursor() as cur:

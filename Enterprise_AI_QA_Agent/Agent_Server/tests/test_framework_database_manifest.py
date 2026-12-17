@@ -404,9 +404,10 @@ async def test_retention_preserves_bound_docker_intent_without_exact_cleanup(tmp
     _, manifest = await manifest_files(tmp_path)
     now = datetime.now(timezone.utc)
     missing = [f"missing-{n}" for n in range(9)]
-    cases = ["intact", "wrong-target", "skipped", "drifted", "old-no-target", "conflicting", "other-slot"]
+    cases = ["intact", "wrong-target", "skipped", "drifted", "old-no-target", "no-bound-at", "conflicting", "other-slot"]
     intents = tuple(FrameworkResourceAllocationRetentionReference(allocation_id=name,
-        resource_type="docker", resource_id="slot", state="bound", created_at=now, bound_at=now,
+        resource_type="docker", resource_id="slot", state="bound", created_at=now,
+        bound_at=None if name == "no-bound-at" else now,
         external_resource_id=None if name == "old-no-target" else "a" * 64) for name in missing + cases)
     receipts = tuple(FrameworkResourceCleanupRetentionReference(task_id=name, allocation_id=name,
         resource_id="another" if name == "other-slot" else "slot", resource_type="docker",

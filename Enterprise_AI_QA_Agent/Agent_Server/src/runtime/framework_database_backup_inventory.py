@@ -768,10 +768,11 @@ def _cleanup_retention_status(row):
     """Check the SQL postimage and original target before redacting private fields."""
     try:
         if row["resource_type"] == "docker" and row["allocation_id"] and row["status"] == "completed":
-            if not isinstance(row["intent"], dict) or not row["container_id"]:
+            if (not isinstance(row["intent"], dict) or not row["container_id"]
+                    or not row["lease_namespace"] or row["bound_at"] is None):
                 return "unknown"
             lease = ExpiredResourceLease.from_payload({**row["intent"], "external_resource_id": row["container_id"]})
-            result = reconcile_cleanup_receipt(row["task_id"], lease, row)
+            result = reconcile_cleanup_receipt(row["task_id"], lease, row, namespace=row["lease_namespace"])
             if result.status != "completed":
                 return result.status
             # A pre-proof receipt remains readable but cannot clear a hold.
@@ -947,11 +948,11 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     if presence["resource_cleanup"]:
         # One snapshot, no adapter calls. The lease and result proof stay local.
         join = sql.SQL("")
-        target = sql.SQL("NULL AS intent, NULL AS container_id")
+        target = sql.SQL("NULL AS intent, NULL AS container_id, NULL AS lease_namespace, NULL AS bound_at")
         if presence["resource_allocation"]:
             join = sql.SQL(" LEFT JOIN {} a ON a.allocation_id = r.record->>'allocation_id'").format(
                 sql.Identifier(tables["resource_allocation"]))
-            target = sql.SQL("a.lease_record AS intent, a.container_id")
+            target = sql.SQL("a.lease_record AS intent, a.container_id, a.lease_namespace, a.bound_at")
         cur.execute(sql.SQL(
             "SELECT r.*,to_jsonb(r) AS original,{},"
             "r.record->>'resource_id' AS resource_id,r.record->>'resource_type' AS resource_type,"

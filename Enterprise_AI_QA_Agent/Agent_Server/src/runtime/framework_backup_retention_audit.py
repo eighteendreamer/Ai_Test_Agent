@@ -96,7 +96,8 @@ def _preservation_allocation_ids(inventory):
         if not inventory.resource_cleanup_activity_captured or len(receipts) != 1:
             return False
         receipt = receipts[0]
-        return (item.state == "bound" and item.resource_type == "docker" and item.resource_id is not None
+        return (item.state == "bound" and item.bound_at is not None
+            and item.resource_type == "docker" and item.resource_id is not None
             and item.external_resource_id is not None and receipt.status == "completed"
             and receipt.reconciliation_status == "completed" and receipt.completed_at is not None
             and (receipt.resource_type, receipt.resource_id, receipt.external_resource_id)

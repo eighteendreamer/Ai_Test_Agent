@@ -502,6 +502,80 @@ async def test_absence_settlement_rechecks_identity_and_running_receipt(drift):
 
 @pytest.mark.skipif(os.environ.get("RUN_LIVE_POSTGRES_TESTS") != "1", reason="requires live PostgreSQL")
 @pytest.mark.asyncio
+async def test_absence_proof_must_match_the_submitted_observation():
+    settings = get_settings()
+    store = PostgresResourceCleanupStore(settings)
+    await store.initialize()
+    task_id = f"cleanup-observation-{uuid4().hex}"
+    lease = replace(expired_lease("docker", "slot-query", uuid4().hex * 2), allocation_id=uuid4().hex)
+    function = sql.Identifier("drift_observation_" + uuid4().hex)
+    try:
+        await store.begin(task_id, lease, worker_id="owner", namespace="qa:test")
+        before = await asyncio.to_thread(store._read_sync, task_id)
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("""
+                CREATE FUNCTION {}() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+                BEGIN
+                    NEW.record = jsonb_set(NEW.record, '{{absence_observation,lease_namespace}}', '"qa:other"');
+                    RETURN NEW;
+                END $$
+            """).format(function))
+            cur.execute(sql.SQL("CREATE TRIGGER {} BEFORE UPDATE ON {} FOR EACH ROW "
+                "WHEN (NEW.task_id = {} AND OLD.status = 'running') EXECUTE FUNCTION {}()")
+                .format(function, store._table, sql.Literal(task_id), function))
+        with pytest.raises(ValueError, match="changed during settlement"):
+            await store.complete_observed_absence(task_id, lease, absence_observation(lease), namespace="qa:test")
+        assert await asyncio.to_thread(store._read_sync, task_id) == before
+    finally:
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("DROP TRIGGER IF EXISTS {} ON {}").format(function, store._table))
+            cur.execute(sql.SQL("DROP FUNCTION IF EXISTS {}()").format(function))
+            cur.execute(sql.SQL("DELETE FROM {} WHERE task_id=%s").format(store._table), (task_id,))
+
+
+@pytest.mark.skipif(os.environ.get("RUN_LIVE_POSTGRES_TESTS") != "1", reason="requires live PostgreSQL")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer", ["worker", "alias", "reconcile", "completed", "legacy", "query", "history", "settle"])
+async def test_committed_absence_cannot_settle_another_namespace(consumer):
+    settings = get_settings()
+    store = PostgresResourceCleanupStore(settings)
+    await store.initialize()
+    task_id = f"cleanup-origin-{uuid4().hex}"
+    lease = replace(expired_lease("docker", "slot-query", uuid4().hex * 2), allocation_id=uuid4().hex)
+    manager = Manager()
+    manager.namespace = "qa:other"
+    try:
+        await store.begin(task_id, lease, worker_id="owner", namespace="qa:test")
+        await store.complete_observed_absence(task_id, lease, absence_observation(lease), namespace="qa:test")
+        before = await asyncio.to_thread(store._read_sync, task_id)
+        assert (await store.reconcile(task_id, lease, namespace="qa:test")).status == "completed"
+        if consumer == "reconcile":
+            assert (await store.reconcile(task_id, lease, namespace=manager.namespace)).status == "drifted"
+        else:
+            with pytest.raises(ValueError, match="identity"):
+                if consumer == "completed":
+                    await store.completed(task_id, allocation_id=lease.allocation_id, lease=lease, namespace=manager.namespace)
+                elif consumer == "legacy":
+                    await store.completed(task_id, allocation_id=lease.allocation_id, namespace=manager.namespace)
+                elif consumer == "history":
+                    await store.list_target_queries(task_id, lease, namespace=manager.namespace)
+                elif consumer == "query":
+                    await store.begin_target_query(task_id, lease, namespace=manager.namespace, observer_worker_id="reader")
+                elif consumer == "settle":
+                    await store.complete_observed_absence(task_id, lease,
+                        absence_observation(lease, lease_namespace=manager.namespace), namespace=manager.namespace)
+                else:
+                    delivery = task_id if consumer == "worker" else task_id + "-alias"
+                    await ResourceCleanupTaskHandler(store, {}, manager=manager).execute(lease, task_id=delivery)
+        assert manager.finalized == []
+        assert await asyncio.to_thread(store._read_sync, task_id) == before
+    finally:
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("DELETE FROM {} WHERE task_id=%s").format(store._table), (task_id,))
+
+
+@pytest.mark.skipif(os.environ.get("RUN_LIVE_POSTGRES_TESTS") != "1", reason="requires live PostgreSQL")
+@pytest.mark.asyncio
 async def test_concurrent_absence_settlements_preserve_one_receipt_and_original_owner(caplog):
     caplog.set_level(logging.INFO, logger="src.runtime.postgres_resource_cleanup_store")
     settings = get_settings()

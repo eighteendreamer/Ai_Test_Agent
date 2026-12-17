@@ -2292,3 +2292,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1349 v4 A2/C/E。正式收尾在同一游标共享一次历史解析。Session 写后要再次核对实际任务、RunItem、Attempt 和执行权，不能用预检前的回执覆盖变化。评估后重读保留。真实 PG 等 166 过，正常 CLI 前后各 1 过，终态重投额外效果 0，无 skip/deselect。
 
 §1350 v4 D/E/F。fb397f9dd 七模式 23 过，无 skip/deselect，安全 not_run。API 七场应用提交前竞争 0、评估前仍有 5 次。e23ea092b ↔ fb397f9dd 离线安装、双向交接和四存储恢复 14 过，官方 saver 内部 66 过、3 管理扩展 skip。严格保留 v3/v4 均过，生产路由仍关闭。
+
+§1351 v4 A3/F。指定 namespace 的重投、查询、结算与审计必须核对原 absence_observation 的 lease_namespace。Docker 和浏览器写入后均复验实际观察。备份缺 bound_at 保留分配。11 项红转绿，扩大 473 过，无 skip/deselect，历史 13 笔中 9 笔缺回执仍 unknown。

@@ -61,8 +61,16 @@ def _allocation_identity(record):
     return identity
 
 
-def _receipt_identity_matches(lease: ExpiredResourceLease, record: Any) -> bool:
-    return _record_identity_matches(_lease_record(lease), record)
+def _receipt_identity_matches(lease: ExpiredResourceLease, record: Any, *, namespace=None) -> bool:
+    return _record_identity_matches(_lease_record(lease), record, namespace=namespace)
+
+
+def _absence_namespace_matches(record, namespace):
+    # Adapter returns and legacy unscoped reads carry no namespace assertion.
+    if namespace is None or "absence_observation" not in record:
+        return True
+    observation = record["absence_observation"]
+    return isinstance(observation, dict) and observation.get("lease_namespace") == namespace
 
 
 def _validate_process_identity(record):
@@ -83,8 +91,8 @@ def _query_absence_matches(lease, namespace, observer_worker_id, observation):
         and absence.observer_worker_id == observer_worker_id)
 
 
-def _record_identity_matches(expected: dict[str, Any], record: Any) -> bool:
-    if not isinstance(record, dict):
+def _record_identity_matches(expected: dict[str, Any], record: Any, *, namespace=None) -> bool:
+    if not isinstance(record, dict) or not _absence_namespace_matches(record, namespace):
         return False
     try:
         cleanup_record_version(record)
@@ -112,6 +120,8 @@ def reconcile_cleanup_receipt(
     task_id: str,
     lease: ExpiredResourceLease,
     receipt: dict[str, Any] | None,
+    *,
+    namespace: str | None = None,
 ) -> ResourceCleanupReconciliation:
     """Classify a durable cleanup receipt without calling an external adapter.
 
@@ -144,7 +154,7 @@ def reconcile_cleanup_receipt(
     valid_attempts = type(attempts) is int and attempts >= 0
     identity_ok = (
         receipt.get("task_id") == task_id
-        and _receipt_identity_matches(lease, receipt.get("record"))
+        and _receipt_identity_matches(lease, receipt.get("record"), namespace=namespace)
         and valid_attempts
     )
     try:
@@ -356,10 +366,10 @@ class PostgresResourceCleanupStore:
             process_scope_sha256=approval_value_hash(scope.model_dump(mode="json")),scope_id=scope.scope.scope_id,
             closure_sha256=approval_value_hash(scope.closure.model_dump(mode="json")),observed_at=absence.observed_at)
 
-    def _operation_receipt(self,cur,task_id,lease,*,lock=False):
+    def _operation_receipt(self,cur,task_id,lease,*,namespace,lock=False):
         record=_lease_record(lease)
         delivered=self._receipt(cur,task_id,lock=lock)
-        if delivered is not None and not _record_identity_matches(record,delivered["record"]):
+        if delivered is not None and not _record_identity_matches(record,delivered["record"],namespace=namespace):
             raise CleanupOperationIdentityDrift(f"Cleanup receipt identity differs for task {task_id}")
         identity=_operation_identity(record)
         allocation_identity=_allocation_identity(record)
@@ -393,7 +403,7 @@ class PostgresResourceCleanupStore:
                 validate_cleanup_result_commit(row)
             except ValueError as exc:
                 raise CleanupOperationIdentityDrift("Cleanup receipt result commit is malformed") from exc
-        if matches and not _record_identity_matches(record,matches[0]["record"]):
+        if matches and not _record_identity_matches(record,matches[0]["record"],namespace=namespace):
             raise CleanupOperationIdentityDrift("Cleanup external operation source identity differs")
         return matches[0] if matches else None
 
@@ -469,7 +479,7 @@ class PostgresResourceCleanupStore:
         def begin():
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
                 row = self._receipt(cur,task_id,lock=True)
-                if row is None or not _receipt_identity_matches(lease, row["record"]):
+                if row is None or not _receipt_identity_matches(lease, row["record"], namespace=namespace):
                     raise ValueError("Cleanup query receipt identity differs")
                 if row["status"] in {"completed", "skipped"}:
                     return None
@@ -489,7 +499,7 @@ class PostgresResourceCleanupStore:
                 cur.execute(sql.SQL("SELECT * FROM {} WHERE query_id=%s").format(self._queries),(query_id,))
                 current_query=cur.fetchone()
                 current_request,_=self._validate_query(current_query,lease,namespace,current_receipt,cur)
-                if (not _receipt_identity_matches(lease,current_receipt["record"])
+                if (not _receipt_identity_matches(lease,current_receipt["record"],namespace=namespace)
                     or current_request.model_dump(mode="json")!=request or current_query["task_id"]!=task_id
                     or current_query["result"] is not None or current_query["recorded_at"] is not None):
                     raise ValueError("Cleanup query request changed during its transaction")
@@ -510,7 +520,7 @@ class PostgresResourceCleanupStore:
         def finish():
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
                 receipt = self._receipt(cur,task_id,lock=True)
-                if receipt is None or not _receipt_identity_matches(lease, receipt["record"]):
+                if receipt is None or not _receipt_identity_matches(lease, receipt["record"], namespace=namespace):
                     raise ValueError("Cleanup query receipt identity differs")
                 cur.execute(sql.SQL("SELECT * FROM {} WHERE query_id=%s FOR UPDATE").format(
                     self._queries), (query_id,))
@@ -550,7 +560,7 @@ class PostgresResourceCleanupStore:
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
                 cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 receipt = self._receipt(cur,task_id)
-                if receipt is None or not _receipt_identity_matches(lease, receipt["record"]):
+                if receipt is None or not _receipt_identity_matches(lease, receipt["record"], namespace=namespace):
                     raise ValueError("Cleanup query receipt identity differs")
                 cur.execute(sql.SQL("SELECT * FROM {} WHERE task_id=%s AND sequence>%s ORDER BY sequence LIMIT %s").format(
                     self._queries), (task_id, after_sequence, limit))
@@ -587,16 +597,18 @@ class PostgresResourceCleanupStore:
         with postgres_connect(self._settings) as conn,conn.cursor() as cur:
             cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             receipt=self._receipt(cur,task_id,validate_result=False)
-            result=reconcile_cleanup_receipt(task_id,lease,dict(receipt) if receipt is not None else None)
+            result=reconcile_cleanup_receipt(task_id,lease,dict(receipt) if receipt is not None else None,
+                namespace=namespace)
             if result.status=="drifted":
                 return result
             try:
-                receipt=self._operation_receipt(cur,task_id,lease)
+                receipt=self._operation_receipt(cur,task_id,lease,namespace=namespace)
             except CleanupOperationIdentityDrift as exc:
                 return ResourceCleanupReconciliation(**{**result.model_dump(),"status":"drifted",
                     "reason_code":exc.reason_code,"terminal_status":None})
             if receipt is not None:
-                result=reconcile_cleanup_receipt(receipt["task_id"],lease,dict(receipt)).model_copy(update={"task_id":task_id})
+                result=reconcile_cleanup_receipt(receipt["task_id"],lease,dict(receipt),
+                    namespace=namespace).model_copy(update={"task_id":task_id})
             if result.status=="unknown" and receipt is not None and receipt["status"]=="failed":
                 query=self._failure_resolution(cur,receipt["task_id"],lease,namespace,receipt)
                 if query is not None:
@@ -631,13 +643,15 @@ class PostgresResourceCleanupStore:
                 cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 if lease.allocation_id!=allocation_id:
                     raise ValueError("Cleanup completion allocation identity differs")
-                receipt=self._operation_receipt(cur,task_id,lease)
+                receipt=self._operation_receipt(cur,task_id,lease,namespace=namespace)
                 return bool(receipt is not None and (receipt["status"]=="completed"
                     or self._failure_resolution(cur,receipt["task_id"],lease,namespace,receipt)))
             receipt=self._receipt(cur,task_id)
             if receipt is None:
                 return False
             validate_cleanup_result_commit(receipt)
+            if not _absence_namespace_matches(receipt["record"], namespace):
+                raise CleanupOperationIdentityDrift("Cleanup completion namespace identity differs")
             return (receipt["status"]=="completed" and receipt["record"].get("allocation_id")==allocation_id
                 and receipt["record"].get("browser_process_pid") is None
                 and receipt["record"].get("browser_process_created_at") is None)
@@ -661,7 +675,7 @@ class PostgresResourceCleanupStore:
             if key>=1<<63:
                 key-=1<<64
             cur.execute("SELECT pg_catalog.pg_advisory_xact_lock(%s::bigint)",(key,))
-            existing=self._operation_receipt(cur,task_id,lease,lock=True)
+            existing=self._operation_receipt(cur,task_id,lease,namespace=namespace,lock=True)
             def result(status,receipt_id):
                 return ResourceCleanupClaim(status=status,delivery_task_id=task_id,receipt_task_id=receipt_id)
             if existing is not None:
@@ -719,7 +733,7 @@ class PostgresResourceCleanupStore:
         record=_lease_record(lease)
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             row = self._receipt(cur,task_id,lock=True)
-            if row is None or not _record_identity_matches(record, row["record"]):
+            if row is None or not _record_identity_matches(record, row["record"], namespace=observation["lease_namespace"]):
                 raise ValueError(f"Cleanup receipt identity differs for task {task_id}")
             if row["status"] in {"completed", "skipped"}:
                 return False
@@ -748,13 +762,13 @@ class PostgresResourceCleanupStore:
             if cur.rowcount != 1:
                 raise RuntimeError(f"Cleanup absence settlement lost for task {task_id}")
             current=self._receipt(cur,task_id,validate_result=False)
+            immutable={key:value for key,value in row["original"].items()
+                if key not in {"status","error_type","updated_at","completed_at","record"}}
+            if (current is None or any(current["original"].get(key)!=value for key,value in immutable.items())
+                or current["status"]!="completed" or current["error_type"] is not None
+                or current["record"].get("absence_observation")!=observation):
+                raise ValueError("Cleanup completion receipt changed during settlement")
             if method=="browser_native_scope_absence":
-                immutable={key:value for key,value in row["original"].items()
-                    if key not in {"status","error_type","updated_at","completed_at","record"}}
-                if (current is None or any(current["original"].get(key)!=value for key,value in immutable.items())
-                    or current["status"]!="completed" or current["error_type"] is not None
-                    or current["record"].get("absence_observation")!=observation):
-                    raise ValueError("Browser cleanup completion receipt changed during settlement")
                 cur.execute(sql.SQL("SELECT * FROM {} WHERE query_id=%s").format(self._queries),(completion_query[0]["query_id"],))
                 current_query=cur.fetchone()
                 request,result=self._validate_query(current_query,lease,observation["lease_namespace"],row,cur)
