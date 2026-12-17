@@ -109,6 +109,7 @@ class ExecutionEvidence:
         self.cases: dict[str, dict] = {}
         self.deselected: list[str] = []
         self.collection_errors: list[str] = []
+        self.collection_skips: list[str] = []
         self.test_files: dict[str, str] = {}
 
     def pytest_collection_finish(self, session) -> None:
@@ -123,6 +124,9 @@ class ExecutionEvidence:
     def pytest_collectreport(self, report) -> None:
         if report.failed:
             self.collection_errors.append(report.nodeid)
+        elif report.skipped:
+            # A skipped collector does not produce runnable items or phase reports.
+            self.collection_skips.append(report.nodeid)
 
     def pytest_runtest_logreport(self, report) -> None:
         case = self.cases.setdefault(report.nodeid, {"nodeid": report.nodeid, "phases": [], "outcome": "not_run"})
@@ -157,7 +161,7 @@ class ExecutionEvidence:
         return {
             "selected": len(self.cases), "counts": counts, "cases": list(self.cases.values()),
             "deselected": self.deselected, "collection_errors": self.collection_errors,
-            "test_files": self.test_files,
+            "collection_skips": self.collection_skips, "test_files": self.test_files,
         }
 
 
@@ -191,7 +195,8 @@ def source_manifest() -> dict:
 def classify_run(evidence: dict, pytest_exit_code: int, *, diagnostic: bool) -> tuple[str, int]:
     if pytest_exit_code != 0 or evidence["collection_errors"] or evidence["counts"]["failed"]:
         return "failed", pytest_exit_code or 1
-    complete = evidence["selected"] > 0 and evidence["counts"]["passed"] == evidence["selected"] and not evidence["deselected"]
+    complete = (evidence["selected"] > 0 and evidence["counts"]["passed"] == evidence["selected"]
+                and not evidence["deselected"] and not evidence["collection_skips"])
     if complete:
         return "passed", 0
     # Diagnostic exit 0 only means its executed assertions passed. The report
@@ -264,6 +269,7 @@ def main() -> int:
                      "pytest_exit_code": pytest_exit, "gate_exit_code": gate_exit})
     report_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"profile": args.profile, "status": status, "counts": evidence["counts"],
+                      "collection_skips": len(evidence["collection_skips"]),
                       "gate_exit_code": gate_exit, "report": str(report_path)}, ensure_ascii=False))
     return gate_exit
 

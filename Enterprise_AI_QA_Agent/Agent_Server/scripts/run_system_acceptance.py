@@ -38,6 +38,11 @@ def command_record(name, command, cwd, output):
     return record
 
 
+def profile_summary(gate, evidence):
+    return {"profile": gate["profile"], "status": gate["status"], "counts": gate.get("counts"),
+            "collection_skips": gate.get("collection_skips"), "evidence": evidence}
+
+
 def archive_features(output, gates, frontend, browser):
     features = json.loads((DOCS / "functional_catalog.json").read_text(encoding="utf-8"))
     directory = output / "features"
@@ -123,16 +128,18 @@ def main():
     unchanged = before["sha256"] == product_fingerprint()["sha256"]
     report = {"generated_at_utc": datetime.now(UTC).isoformat(), "product_source_unchanged": unchanged,
               "product_sha256": before["sha256"], "commands": commands, "features": summaries,
-              "profiles": [{"profile": g["profile"], "status": g["status"], "counts": g.get("counts"),
-                            "evidence": p.relative_to(output).as_posix()} for p, g in gates],
+              "profiles": [profile_summary(g, p.relative_to(output).as_posix()) for p, g in gates],
               "frontend": {key: frontend.get(key) for key in ("success", "numPassedTests", "numFailedTests", "numPendingTests")},
               "browser": browser, "release_ready": False,
               "status": "partial" if unchanged and all(c["exit_code"] == 0 for c in commands) else "failed"}
     (output / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
     lines = ["# 本轮系统功能验收记录", "", f"执行目录：{output.name}；整体：{report['status']}；产品代码指纹未变化：{unchanged}。", "",
              "通过的是实际执行断言；整项功能验收仍为 partial。诊断组跳过的集成条目不是通过。", "",
-             "## 后端分组", "", "|分组|状态|结果统计|", "|---|---|---|"]
-    lines += [f"|{g['profile']}|{g['status']}|{g.get('counts')}|" for _, g in gates]
+             "## 后端分组", "", "|分组|状态|结果统计|收集阶段跳过数|", "|---|---|---|---|"]
+    for group in report["profiles"]:
+        skipped = group["collection_skips"]
+        lines.append(f"|{group['profile']}|{group['status']}|{group['counts']}|"
+                     f"{len(skipped) if skipped is not None else '未记录'}|")
     lines += ["", f"前端：{report['frontend']}。浏览器时间探针：{browser.get('status', '未执行')}。", "",
               "## 按功能留档", "", "|编号|功能|状态|记录|", "|---|---|---|---|"]
     lines += [f"|{f['id']}|{f['name']}|{f['status']}|[执行记录](features/{f['id']}.md)|" for f in summaries]

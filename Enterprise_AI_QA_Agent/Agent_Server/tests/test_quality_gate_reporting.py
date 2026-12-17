@@ -112,6 +112,29 @@ def test_reporter_does_not_count_successful_call_with_failed_teardown(tmp_path):
     assert report["cases"][0]["phases"][-1]["phase"] == "teardown"
 
 
+def test_collection_skip_cannot_disappear_behind_a_passing_module(tmp_path, monkeypatch):
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "test_ok.py").write_text("def test_ok(): pass\n", encoding="utf-8")
+    (suite / "test_absent.py").write_text(
+        "import pytest\npytest.skip('missing fixture', allow_module_level=True)\n", encoding="utf-8")
+    process, _, report = run_gate(tmp_path / "reports", str(suite))
+    assert process.returncode == 2, process.stdout + process.stderr
+    assert report["pytest_exit_code"] == 0 and report["status"] == "partial"
+    assert report["selected"] == report["counts"]["passed"] == 1
+    assert report["counts"]["skipped"] == 0 and not report["collection_errors"]
+    skipped, = report["collection_skips"]
+    assert skipped.endswith("test_absent.py") and report["release_ready"] is False
+    assert json.loads(process.stdout.splitlines()[-1])["collection_skips"] == 1
+    monkeypatch.syspath_prepend(str(RUNNER.parent))
+    import run_system_acceptance as system
+
+    summary = system.profile_summary(report, "gates/targeted/report.json")
+    assert summary["collection_skips"] == [skipped] and summary["status"] == "partial"
+    del report["collection_skips"]
+    assert system.profile_summary(report, "old/report.json")["collection_skips"] is None
+
+
 def test_reporter_records_collection_failure_without_passing_empty_suite(tmp_path):
     sample = tmp_path / "test_collection_contract.py"
     sample.write_text("raise RuntimeError('reporter fixture collection failure')\n", encoding="utf-8")

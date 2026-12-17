@@ -44017,3 +44017,13 @@ Agent_Server 用 `$py -X utf8 -m pytest tests/test_code_review_quality_gate.py::
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F §13.1、§17 | §1337 | system_acceptance_inventory、八模式目录、同名测试 | 20 过，8 份历史原件与指定测试匹配 | 逐模式候选版本实测、H01–H12 全量及环境条件、跨机与存量 | 本节同提交，见 git log |
+
+## 1338. v4 D/E/F §13.2、§17.2，质量门保留收集阶段跳过（2026-12-17）
+
+承接 §1337 `4084cc2a8`。真实 pytest 子进程一模块执行通过、一模块在收集时跳过，f1338red 内层 `1 passed, 1 skipped`，外层质量门却返回 passed、退出 0。原 ExecutionEvidence 只保留收集错误及测试执行阶段，跳过的 collector 没有进入 session.items。按固定 pytest 的 _pytest/reports.py CollectReport.skipped，沿 pytest_collectreport 单列 collection_skips 节点，不推测模块内用例数。定向组变 partial/2，诊断组仍遵循原 partial 退出约定。报告和终端分别保存节点和数量，系统汇总透传，旧记录显示未记录。未将采集跳过伪造成已选择的测试。
+
+Agent_Server `$py -X utf8 -m pytest tests/test_quality_gate_reporting.py::test_collection_skip_cannot_disappear_behind_a_passing_module -q -rs --tb=short`，f1338red 1 红，修复后加入系统汇总断言 f1338consumerred 1 红，缺 profile_summary。同步原汇总与 Markdown，加入原收集失败负控 f1338green 2 过。扩大 `$py -X utf8 -m pytest tests/test_system_acceptance_inventory.py tests/test_quality_gate_reporting.py tests/test_integration_route_status.py -W error::pytest.PytestUnhandledThreadExceptionWarning tests/test_code_review_quality_gate.py -q -rs --tb=short --basetemp=C:/f1338wide --junitxml=.codex-logs/f1338wide.xml`，88 过、0 skip、0 deselect，41.756 秒，SHA256 `04943818e4b2adfcc14f411863844d12684996d0b7a3bccf6100ea7f313be7b2`。内层刻意触发收集跳过及错误的报告为反例，未启动 system acceptance 全部 profiles 或模型。三文件 py_compile 和限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E/F §13.2、§17.2 | §1338 | run_test_quality_gate、run_system_acceptance、test_quality_gate_reporting | 收集跳过误报红转绿，扩大 88 过 | 实际各模式必跑项按各自环境验收 | 本节同提交，见 git log |
