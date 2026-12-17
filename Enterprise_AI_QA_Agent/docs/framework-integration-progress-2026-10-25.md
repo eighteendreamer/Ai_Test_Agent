@@ -44186,3 +44186,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/F §10.1、§14.3、§17.2.5 | §1299、§1302、§1351 | postgres_resource_cleanup_store、framework_database_backup_inventory、framework_backup_retention_audit 及对应测试 | 8+3 红→11 绿，扩大 473 过，历史 13 笔逐一核对 | 9 笔继续保留。本次提交的制品和模式尚待验证，§1078 和外部门保留 | 本节同提交，见 git log |
+
+## 1352. v4 P0/A3/F §8–10、§14、§17.2，06f7ca47c 独立制品与恢复（2026-12-17）
+
+§1351 提交 `06f7ca47c`。Agent_Server 沿 §1345/1350 的离线固定环境，DB3 预检空无其他客户端，DB4 三个原空流。命令 `& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_performance_fixture_evidence.py tests/test_execution_cli_database_cleanup.py tests/test_framework_saver_conformance.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/f1352release --junitxml=.codex-logs/f1352release.xml`。85 过／3012.788 秒，0 failed/error/skip/deselect，JUnit SHA256 `58dbeec5441b8fa3b0cfe4c0ec1bb8a481a29e325dacbab57c4d428e0200a5dc`。
+
+- Delta 7、原生终态 32、§53 原拒绝强杀样本 1，严格 messages。性能夹具证据 16、CLI 数据库清理 15。官方 saver 外层 2，内部固定 fde3068970679184b68d3d068a92c83c966a4888 六类 66 过（含 Delta 8），delete_for_runs、copy_thread、prune 各跳过 1。故意缺失 Delta 的负控额外 skip 该能力，按预期拒绝。Worker 退场 10、独立安装恢复 2。
+- 两组用 115 个固定本机 wheel，两个环境各 117 依赖。fb397f9dd、06f7ca47c 两组归档一致，分别 `ef9ecf0d2e48676041ca341ce0b729d1d60e7489240133d5a5dbbbf72fbe7cef`、`5b8ced26704c9b6212bbbf4f2092081d9619d28ea01981567e4c27686439fa5a`。升级和回滚交接前空闲 2049/2009 ms，阈值 1000 ms，ACK 后均有两个 Worker 在场、PEL 归零、原投递和 PG 行保留。待审批及原 ToolJob 的 manifest-restore-evidence.json 摘要 `17dcbf955304fdbe5e3def1df2b69c772ae43bbfc69676d2e92b2e8e1d27d593`、`94e0ec6a51e9359d8b2fe7c3fe121073eb7bc262f89a39d1951853ddd823b1ab`。保留审计 v3/v4 均严格通过，逐场 PG 93 张表相等、MySQL 5 表、Redis 6 键、RustFS 4 对象。消费后源清单不变，目标断连后按夹具退场。
+- 临时 PG 独立 55440 已停，无 PG ERROR/FATAL/PANIC，已有事务警告 18 次，中继上行断连 35 次。DB3 复核为空无其他连接，DB4 原三空流保持。仅本机双制品和受控服务，不涉及生产切换、真实供应商、镜像下载或共享 PG19/main。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/A3/F §8–10、§14、§17.2 | §53–54、§1351–1352 | 06f7ca47c、上述八个测试入口 | 85 过，官方内部 66 过 3 skip | 新候选七模式待实测。9 条保留、供应商、独立评分、真实目标、跨机和生产窗口未结 | 本节同提交，见 git log |
