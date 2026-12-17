@@ -2296,3 +2296,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1351 v4 A3/F。指定 namespace 的重投、查询、结算与审计必须核对原 absence_observation 的 lease_namespace。Docker 和浏览器写入后均复验实际观察。备份缺 bound_at 保留分配。11 项红转绿，扩大 473 过，无 skip/deselect，历史 13 笔中 9 笔缺回执仍 unknown。
 
 §1352 v4 P0/A3/F。06f7ca47c 原审批强杀与严格终态、清理证据、fb397f9dd 双向交接及四存储恢复，85 过无 skip/deselect。官方 saver 内部 66 过、3 项管理扩展 skip。限本机。
+
+§1353 v4 D/E/F。06f7ca47c 运行时 v4-local 23 过，收集和执行无 skip/deselect，源码与产品指纹复核一致。安全 not_run，真实供应商保留，release_ready=false。API 评估前两次租约竞争，六场终态重投均无额外调用和业务效果。

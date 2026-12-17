@@ -44198,3 +44198,16 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/A3/F §8–10、§14、§17.2 | §53–54、§1351–1352 | 06f7ca47c、上述八个测试入口 | 85 过，官方内部 66 过 3 skip | 新候选七模式待实测。9 条保留、供应商、独立评分、真实目标、跨机和生产窗口未结 | 本节同提交，见 git log |
+
+## 1353. v4 D/E/F §12–14、§17，清理身份修复后本机七模式候选（2026-12-17）
+
+§1352 提交 `a47d8e380`，运行时 `06f7ca47c`。沿 §1348、§1350 原环境，Agent_Server 下 `& $py -X utf8 .codex-logs/f1347_isolated_gate.py --profile v4-local --output-root C:/g53` 调用 scripts/run_test_quality_gate.py。使用 bigdata-major 内独立 PG19 55440（宿主 55439），DB3 预检空且无其他客户端，DB4 另用，全程无供应商调用、共享 PG19/main 变更、新镜像或生产切换。报告 dirty=true，Agent_Server 定向 status 仅未跟踪 .codex-logs，src、scripts、tests 无差异。
+
+- C:/g53/20261217T090011-v4-local-f7097064d306/report.json SHA256 `5d3c2882dfd92f75af02bfa774b23c6ae3a8c547e5d8077f24272bc45ca79eac`，junit.xml SHA256 `19120619c3e709d70ae8d55bf9ca4ac736abc64fd100165ce9d1a5a89396d07e`，实际 5815.298 秒。23 个节点及完整参数与 V4_MODES 逐项全等。23 过，无 skip/deselect、收集错误、重复、xfail 或 xpass。source_sha256 `6d1a3e3a154a0c1d5666bd589e8db14e40499945f88e67035762f4832e4b4dc7`，product_sha256 `582add34da1c9b2c01e3e6d25bfd99ab00285318d54ffe0c2ce8b9343b9e6efe`，首尾及独立复算一致。固定 deepagents 0.7.13、langgraph 1.2.12、playwright 1.62.0。
+- 默认 2、代码审查 2、正式 API 7、UI 强杀 1、性能 2、冒烟 1、跨引擎兼容 8。安全 not_run，4 个供应商开关为 0，release_ready=false。六份 formal-cli-evidence 各有 5 次本机模型调用、3 次业务操作、终态重投额外调用和效果均为 0。stop_before_admission 单独核验 formal-stop-evidence，5 调用、3 操作、16 模型对象，不计为上述终态重投。
+- API 七场应用提交前续租竞争 0，评估前 2（completed_database_restore、mysql_redis_database_restore），独立 PG 同期 2 条锁超时。未改复核、租约或断言。3 条管理员中止均在等 advisory lock，与 test_controlled_case_execution_cli 调 kill_review_at_gate 的结算回滚 1 次和准入前停止 2 次对应。另有 4 条已有事务警告、72 次中继上行断连、5 次 WinError 10054 和 1 条 Starlette/AnyIO 弃用提示，无 PANIC。临时 PG 停机，55440 无响应。DB3 复核空且无别的客户端，DB4 原三空流保持，DB5/6 指名 11 键摘要全部保持。
+- 仅关闭当前本机候选的七模式与 §1352 制品复核。本轮没有重跑 A1/A2 全部矩阵、B/C 其它上下文与连续接管、全前端和全部领域 Runner。§1351 的 9 条无回执历史分配继续保留。§1078 供应商超量和重复报量未修复，按用户要求保留。真实供应商与独立人工评审、真实目标与安全授权窗口、跨机、生产存量、灰度和撤回仍没有本轮通过证据。不得以本报告授权开路由或清账。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E/F §12–14、§17 | §1348、§1351–1353 | 06f7ca47c 运行时、v4-local 指定 23 项和源码复核 | 本机七模式 23 过，安全未跑 | 历史 9 条保留及上述外部 E3/E4、发布条件 | 本节同提交，见 git log |
