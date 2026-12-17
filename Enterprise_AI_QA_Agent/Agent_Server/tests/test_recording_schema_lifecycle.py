@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -16,6 +15,7 @@ from src.core.config import DatabaseConfig
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.recording_store import PostgresRecordingStore, RecordingEventWriteRejected
 from src.schemas.recording import RecordingSession, RecordingStatus, RecorderEvent
+from tests.recording_samples import recording_json
 from tests.test_framework_runtime_database_privileges import (
     restricted_checkpoint_login, checkpoint_harness, harness, backup_databases, postgres_commands,
 )
@@ -34,9 +34,8 @@ async def recording_login(restricted_checkpoint_login):
     original, store = PostgresRecordingStore(admin), PostgresRecordingStore(runtime)
     runtime.database.postgres_preinitialized_components = ["recordings"]
     await original.initialize()
-    source = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p0-recording-draft-route-http-verified"
-    captured = json.loads((source / "pg-session.json").read_text(encoding="utf-8"))
-    raw_events = json.loads((source / "pg-events.json").read_text(encoding="utf-8"))
+    captured = recording_json("draft_session")
+    raw_events = recording_json("draft_events")
     session = RecordingSession.model_validate(captured)
     events = [RecorderEvent.model_validate(value) for value in raw_events]
     assert session.status == RecordingStatus.completed and session.step_count == len(events) == 8

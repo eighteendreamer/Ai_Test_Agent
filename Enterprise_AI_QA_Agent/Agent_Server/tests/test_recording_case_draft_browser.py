@@ -31,6 +31,7 @@ from src.infrastructure.recording_store import PostgresRecordingStore
 from src.schemas.project import ProjectCreateRequest
 from src.schemas.recording import RecorderEvent, RecordingSession, RecordingStatus
 from test_case_planning import environment
+from tests.recording_samples import recording_bytes, recording_json
 
 
 @pytest.mark.asyncio
@@ -38,7 +39,8 @@ from test_case_planning import environment
                     reason="requires Chromium/Vite and isolated MySQL/PG/RustFS")
 async def test_actual_timeline_lost_reply_review_activate_and_reload(tmp_path):
     root = Path(__file__).resolve().parents[2]
-    captured = root / "docs/upgrade_2026-10-03/p0-recording-draft-route-http-verified"
+    original = RecordingSession.model_validate_json(recording_bytes("draft_session"))
+    events = [RecorderEvent.model_validate(value) for value in recording_json("draft_events")]
     evidence = Path(os.environ["RECORDING_CASE_BROWSER_EVIDENCE"])
     evidence.mkdir(parents=True, exist_ok=False)
 
@@ -56,11 +58,9 @@ async def test_actual_timeline_lost_reply_review_activate_and_reload(tmp_path):
                 assert cursor.fetchone()["existing"] is None
         store = PostgresRecordingStore(env.settings)
         await store.initialize()
-        original = RecordingSession.model_validate_json((captured / "pg-session.json").read_text(encoding="utf-8"))
         session = original.model_copy(update={"id": str(uuid4()), "project_id": project.id,
             "session_id": str(uuid4()), "status": RecordingStatus.active, "step_count": 0})
         await store.create_session(session)
-        events = [RecorderEvent.model_validate(value) for value in json.loads((captured / "pg-events.json").read_text(encoding="utf-8"))]
         await store.append_events(session.id, events)
         await store.update_status(session.id, RecordingStatus.completed, finalize_metrics=original.finalize_metrics)
         graph = RecordingGraphStore(env.settings)
@@ -140,7 +140,7 @@ app.mount('#app');</script>''', encoding="utf-8")
                     await link.click()
                     dialog = page.get_by_role("dialog", name="测试用例内容")
                     await expect(dialog).to_be_visible()
-                    await dialog.get_by_role("button", name="JSON 原文", exact=True).click()
+                    await dialog.get_by_text("JSON 原文", exact=True).click()
                     raw = json.loads(await dialog.locator("pre").inner_text())
                     version = converted["version"].model_dump(mode="json")
                     save("case-version.json", version)

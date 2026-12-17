@@ -44040,3 +44040,15 @@ Agent_Server `$py -X utf8 -m pytest tests/test_quality_gate_reporting.py::test_c
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/A3 §10–12、§13 | §1339 | replay_executor、test_replay_executor、recording_replay_worker_product、模式清单 | 实测 2 红转绿，扩大 33 过 | 原录制权限夹具缺历史文件，独立进程强杀和真实模型，跨机发布仍待 | 本节同提交，见 git log |
+
+## 1340. v4 E/F §12.1–12.2、§14.3、H05/H11/H12，录制与回放权限及草稿丢响应（2026-12-17）
+
+承接 §1339 `bf9b95985`。工作区旧验收目录已删除。f1340red 的录制原终态及回放租约两项均在 pg-session.json 读取时报 FileNotFoundError，f1340browserred 草稿时间线同因 1 败。多处测试直接依赖历史报告目录，是样本来源管理问题。参考 test_framework_dependencies 的固定 Git revision 和 SHA256，录制夹具统一由 tests/recording_samples.py 读取 `fac838b6a0ce77534354057dd38009fa023a58e4` 两份原始字节，固定路径与摘要，不回填历史目录，不复制正文。需要本地 Git 对象。录制表权限和 Chromium 时间线消费同一会话与 8 条事件。仅将该辅助文件增列到 .gitignore 例外。
+
+f1340target 两项存储通过，时间线获取原文超时 1 败，实际已收到 17 个成功 GET 和 1 个预设 503，页面无异常。TestCaseContentDialog.vue 使用 NTabPane，旧测试用按钮定位。按 test_case_import_full_product.py 对话框内精确文本选取原文标签，继续逐值核对 JSON、长输入、原评审和启用，未更改产品。实际只有 1 个转换 POST，丢响应后核对原提交，1 用例 1 版本，评审启用经物理 HTTP，重载未重发，页面错误 0。使用 Vite 挂载实际时间线、Pinia 和弹窗，不代替完整 App。
+
+Agent_Server 沿隔离 PG19 入口，FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major、FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT=55440、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_RECORDING_CASE_BROWSER 均为 1，RECORDING_CASE_BROWSER_EVIDENCE=C:/f1340wide-evidence。执行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_recording_case_draft_browser.py tests/test_recording_schema_lifecycle.py tests/test_recording_replay_schema_lifecycle.py -v -rs --tb=short --basetemp=C:/f1340wide --junitxml=.codex-logs/f1340wide.xml`，38 过、0 skip、0 deselect，130.860 秒，SHA256 `f49c5ebcb43c564f718e4a3e989cb97eeaa52438becb2a74e4bf620c85227f92`。PG 的一次 replay_outbox 拒写为原 REVOKE 事务负例。独立 PG 已停，DB4 原三永久空流不变。三文件 py_compile、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F §12、§14.3 | §1340 | recording_samples、recording_schema_lifecycle、recording_case_draft_browser、回放权限消费者 | 2 错误及 1 失败、2 过 1 超时→38 过 | 其他历史录制样本消费者、候选版本端到端与跨机 | 本节同提交，见 git log |
