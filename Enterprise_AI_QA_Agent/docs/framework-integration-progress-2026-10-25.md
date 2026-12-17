@@ -44095,3 +44095,16 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §11–12 | §1344 | RecordingScenesView 与测试 | 4+1 红，扩大 27 过、构建通过 | 真实浏览器并发，多机和供应商 | 本节同提交，见 git log |
+
+## 1345. v4 P0/E/F §8.3、§12.2、§14.1–14.3、§17.2、H05/H07/H11/H12，当前制品双向切换、恢复和产品复核（2026-12-17）
+
+§1343 提交 e23ea092b，§1344 前端提交 e72f6ed97。按 test_framework_independent_install 的 git log -2 -- Agent_Server/src 实际归档旧 9c6f0d55f 与新 e23ea092b。§1332 的旧结果未代替本批。沿 §1332 开关，固定 115 个原锁 wheel，使用既有 bigdata-major 内独立 PG19 55440，经宿主 55439，DB3 预检空闲，未操作 19/main、未拉镜像、未请求真实模型。以下三组 JUnit 均 0 failed/error/skip/deselect，内部扩展另列。
+
+- Agent_Server 运行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_saver_conformance.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/f1345release --junitxml=.codex-logs/f1345release.xml`。外层 14 过、2694.428 秒，SHA256 `6fc3ed4a3eddaa0018de2860a601745fbd01c40f82ea66784e257f02b2e27b2d`。从 JUnit 属性读取固定官方 saver 六类 66 过，含 Delta 8，管理扩展 delete_for_runs、copy_thread、prune 各 1 skip；缺 Delta 读取的负控按契约拒绝。29 次中继连接重置、独立 PG 18 次已有事务警告，未见 PG ERROR/FATAL/PANIC。
+- 两组离线安装各自核验两个环境各 117 项依赖，旧／新归档 SHA256 为 `56deee6cbc6f16183c42980c5b808d2cd13236c54ce29daa520aa7b722cd09a0`、`81700160401ce139a7d9d4834c7419c5f50799e837b15d4b229bec6d9ddcf347`。升级／回滚交接原投递空闲 2083/2013 ms，阈值 1000 ms，两 Worker 同时在线，各 ACK 一次、PEL 归零，PG 及流原记录不变，没有新执行或模型调用。未证明生产自动路由或生产退场。
+- 两场独立制品恢复各 18 进程，分别含待审批及原 ToolJob。manifest-restore-evidence.json SHA256 为 `e227fc899513114fe216de65f330863d159d209d4da2f17b3b47c3c95bff6392`、`471062b1761e6c7947708383920b927f7e84589abb1cff9b48c64ee95ac88f4e`。每场静默确认和保留检查通过，93 张 PG 表核对一致，5 张 MySQL 表、Redis 6 键及 RustFS 4 个对象恢复，消费后源库未变，目标库断连后按夹具退场。
+- e72f6ed97 下 agent_web 运行 `npm.cmd test -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=../Agent_Server/.codex-logs/f1345fullweb.xml`，85 个文件 703 过、90.23 秒，SHA256 `2de55be6151833613a5edff76e8eb62275e58b8fd7e8b857ac12c83925baf280`。Agent_Server 沿 §1343 隔离环境运行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' tests/test_recording_replay_product.py -v -rs --tb=short --basetemp=C:/f1345candidate --junitxml=.codex-logs/f1345candidate.xml`，41 过、163.927 秒，SHA256 `d3b03d271598987539da2e6eae7e9751a2725cf99863449524ebcdbc4d05698f`。Delta 7、原生终态 32、§53 原样本强杀 1、真实产品 1。§54 task_path 排序及严格 messages 比较保留。重启读回、重复请求身份不变、跨项目 404、页面显示失败、目标漂移后额外效果为 0。并发列表乱序仍属 §1344 模拟接口。16 次中继连接重置。两次独立 PG 已停，DB3 空且无客户端，DB4 原三永久空流保持。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/E/F §8、§12、§14、§17 | §1345 | §1342–1344 运行时、前端和原制品／存储／审批矩阵 | 两个后端制品、前端 703、候选 41、发布 14 过 | A3 原 9 笔无回执、D §1078 供应商及独立评审、逐模式 E3、生产存量和跨机灰度审批 | 本节同提交，见 git log |
