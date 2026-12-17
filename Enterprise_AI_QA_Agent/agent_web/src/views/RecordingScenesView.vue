@@ -28,6 +28,7 @@ const storageWarning = ref("");
 const pending = ref<{projectId: string; sceneId?: string; versionRequestId?: string; creation?: {request_id: string; recording_id: string}; edit?: SceneEdit} | null>(null);
 let revision = 0;
 let listRevision = 0;
+let replayRevision = 0;
 const readOnly = computed(() => archived.value || selected.value?.current_version_id !== selected.value?.version.id || !!pending.value);
 const storageKey = () => `recording-scene-submit:${projectId.value}`;
 function persistPending() {
@@ -85,25 +86,34 @@ async function load() {
   } catch (e) { if (current === revision) error.value = e instanceof Error ? e.message : String(e); }
   finally { if (current === revision) busy.value = false; }
 }
-async function loadReplay() {
-  const id = recordingId.value, current = revision;
-  replay.value = null;
-  if (!id) return;
-  try {
-    const items = await listRecordingReplays(id, projectId.value);
-    if (current === revision && id === recordingId.value) replay.value = items[0] ?? null;
-  } catch (e) { if (current === revision) error.value = e instanceof Error ? e.message : String(e); }
+function beginReplayRead() {
+  const current = revision, read = ++replayRevision, id = recordingId.value;
+  return () => current === revision && read === replayRevision && id === recordingId.value;
 }
-async function waitForReplay(id: string, requestId: string, current: number) {
+async function loadReplay() {
+  const active = beginReplayRead();
+  replay.value = null;
+  if (!recordingId.value) return;
+  try {
+    const items = await listRecordingReplays(recordingId.value, projectId.value);
+    if (active()) replay.value = items[0] ?? null;
+  } catch (e) { if (active()) error.value = e instanceof Error ? e.message : String(e); }
+}
+async function waitForReplay(submitted: RecordingReplayRecord, active: () => boolean) {
   for (let attempt = 0; attempt < 120; attempt += 1) {
     await new Promise((resolve) => window.setTimeout(resolve, 1000));
-    if (current !== revision || id !== recordingId.value) return null;
-    const items = await listRecordingReplays(id, projectId.value);
-    const latest = items.find((item) => item.request_id === requestId) ?? items[0];
-    if (latest) replay.value = latest;
-    if (!latest || latest.status !== "running") return latest ?? null;
+    if (!active()) return null;
+    const items = await listRecordingReplays(submitted.recording_id, submitted.project_id);
+    if (!active()) return null;
+    // The bounded history can temporarily omit our request under concurrent submissions.
+    const latest = items.find(item => item.id === submitted.id && item.project_id === submitted.project_id
+      && item.recording_id === submitted.recording_id && item.request_id === submitted.request_id
+      && item.request_hash === submitted.request_hash);
+    if (!latest) continue;
+    replay.value = latest;
+    if (latest.status !== "running") return latest;
   }
-  return replay.value;
+  return submitted;
 }
 function replayMessage(record: RecordingReplayRecord) {
   if (record.report?.recovery_required) return "回放已停止，需人工核对";
@@ -111,24 +121,30 @@ function replayMessage(record: RecordingReplayRecord) {
   return summary ? `回放完成：通过 ${summary.passed}，失败 ${summary.failed}，跳过 ${summary.skipped}` : `回放${record.status}`;
 }
 async function diagnoseReplay() {
-  const id = recordingId.value, current = revision;
+  const id = recordingId.value, project = projectId.value;
   if (!id) return;
+  const active = beginReplayRead();
   busy.value = true; error.value = ""; message.value = "";
   try {
-    const result = await runRecordingReplay(id, projectId.value, crypto.randomUUID());
-    if (current !== revision || id !== recordingId.value) return;
+    const requestId = crypto.randomUUID();
+    const result = await runRecordingReplay(id, project, requestId);
+    if (!active()) return;
+    if (result.project_id !== project || result.recording_id !== id || result.request_id !== requestId) {
+      throw new Error(`回放响应身份不匹配，请先核对请求 ${requestId}，避免重复执行。`);
+    }
     replay.value = result;
     if (result.status === "running") {
       message.value = "回放已提交，等待 Worker 完成";
-      const settled = await waitForReplay(id, result.request_id, current);
-      if (settled && settled.status !== "running") {
-        message.value = replayMessage(settled);
-      }
+      const settled = await waitForReplay(result, active);
+      if (!active() || !settled) return;
+      message.value = settled.status === "running"
+        ? `暂未查到本次回放的终态，请先核对请求 ${result.request_id}，避免重复执行。`
+        : replayMessage(settled);
       return;
     }
     message.value = replayMessage(result);
-  } catch (e) { if (current === revision) error.value = e instanceof Error ? e.message : String(e); }
-  finally { if (current === revision) busy.value = false; }
+  } catch (e) { if (active()) error.value = e instanceof Error ? e.message : String(e); }
+  finally { if (active()) busy.value = false; }
 }
 async function select(sceneId: string, versionId?: string) {
   const id = projectId.value, current = revision;

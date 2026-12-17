@@ -44085,3 +44085,13 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E §10–12 | §1343 | replay_executor、回放 Worker 与 Chromium、recordingApi、RecordingScenesView、模式索引 | 真实强杀 1 红转绿，扩大 46，前端 8，索引 3 过 | 并发诊断关联、真实模型和授权业务、跨机与生产存量 | 本节同提交，见 git log |
+
+## 1344. v4 E §11–12、H07/H10/H11，回放报告绑定原请求（2026-12-17）
+
+承接 §1343 `e23ea092b`。RecordingScenesView.waitForReplay 在限长列表没有原请求时选取第一条，空页又会直接结束，初次读取与提交、切项目时的在途响应没有共同的过期判定。f1344red 4 败 8 过，分别复现误报他人完成、旧历史覆盖本次报告、切项目后旧结果回写和超时无说明。f1344idred 另 1 败 14 过，POST 仅校验项目和录制仍会接收错误 request_id。
+
+参考同页 listRevision 防旧响应写入的做法，初查、提交与轮询共用回放操作序号和项目／录制校验；提交响应核原请求，列表轮询关联原项目、录制、回放、request_id、request_hash。缺行不冒领，不自动再发 POST，120 次未拿到终态时提示原请求号供核对。后端原列表默认只读最近 20 条，所以持续挤出仍可能超时。未增加路由。agent_web 运行 `npm.cmd test -- src/views/RecordingScenesView.test.ts src/components/chat/RecordingTimelinePanel.test.ts src/features/recorder/recordingApi.test.ts` 三文件 27 过、0 skip/deselect；`npm.cmd run build` 含 vue-tsc、Vite 通过。限定 diff --check 通过。Vitest 为本地模拟接口及时间，未将 §1343 旧产品测试算作本次并发浏览器结果。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §11–12 | §1344 | RecordingScenesView 与测试 | 4+1 红，扩大 27 过、构建通过 | 真实浏览器并发，多机和供应商 | 本节同提交，见 git log |

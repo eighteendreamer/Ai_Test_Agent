@@ -2,7 +2,7 @@
 import recordedFixture from "../test-fixtures/recorded/p5-recording-scene-product-first/version2.json";
 import { flushPromises, mount } from "@vue/test-utils";
 import { reactive } from "vue";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import RecordingScenesView from "./RecordingScenesView.vue";
 import type { SceneBundle } from "../features/recorder/sceneApi";
 import { HttpError } from "../services/http";
@@ -18,8 +18,10 @@ const id=recorded.project_id;
 const mountView=()=>mount(RecordingScenesView,{global:{stubs:{RouterLink:{template:"<a><slot /></a>"}}}});
 function button(wrapper:ReturnType<typeof mountView>,label:string) { return wrapper.findAll("button").find(b=>b.text()===label)!; }
 
+afterEach(()=>{vi.unstubAllGlobals();});
 beforeEach(()=>{
   window.sessionStorage.clear();
+  vi.stubGlobal("crypto", {randomUUID: () => "own-request"});
   vi.resetAllMocks();route.params.projectId=id;
   mocks.getProjectOverview.mockResolvedValue({project:{name:"实际场景项目",status:"active"}});
   mocks.listRecordings.mockResolvedValue([{id:recorded.version.source.recording_id,name:"新录制",status:"completed"}]);
@@ -30,7 +32,7 @@ beforeEach(()=>{
 
 it("shows the persisted per-step replay failure report",async()=>{
   mocks.runRecordingReplay.mockResolvedValue({id:"replay-1",recording_id:recorded.version.source.recording_id,
-    project_id:id,request_id:"request-1",request_hash:"hash",status:"completed",created_at:"2026-10-23T00:00:00Z",
+    project_id:id,request_id:"own-request",request_hash:"hash",status:"completed",created_at:"2026-10-23T00:00:00Z",
     finished_at:"2026-10-23T00:00:01Z",error:null,report:{summary:{total:2,passed:1,failed:1,skipped:0,success_rate:.5},
       steps:[{seq:4,action:"click",strategy:"",status:"failed",error:"all strategies exhausted",elapsed_ms:10}]}});
   const wrapper=mountView();
@@ -63,11 +65,11 @@ it("polls a durable running replay until the worker saves its report",async()=>{
   mocks.listRecordingReplays.mockReset();
   mocks.listRecordingReplays.mockResolvedValueOnce([]).mockResolvedValue([
     {id:"replay-queued",recording_id:recorded.version.source.recording_id,project_id:id,
-      request_id:"request-queued",request_hash:"hash",status:"completed",created_at:"2026-10-23T00:00:00Z",
+      request_id:"own-request",request_hash:"hash",status:"completed",created_at:"2026-10-23T00:00:00Z",
       finished_at:"2026-10-23T00:00:02Z",error:null,report:{summary:{total:1,passed:1,failed:0,skipped:0,success_rate:1},steps:[]}},
   ]);
   mocks.runRecordingReplay.mockResolvedValue({id:"replay-queued",recording_id:recorded.version.source.recording_id,
-    project_id:id,request_id:"request-queued",request_hash:"hash",status:"running",created_at:"2026-10-23T00:00:00Z",
+    project_id:id,request_id:"own-request",request_hash:"hash",status:"running",created_at:"2026-10-23T00:00:00Z",
     finished_at:null,error:null,report:null});
   const wrapper=mountView();
   try {
@@ -78,6 +80,90 @@ it("polls a durable running replay until the worker saves its report",async()=>{
     expect(wrapper.text()).toContain("回放完成：通过 1，失败 0，跳过 0");
     expect(wrapper.get("[aria-label='回放诊断报告']").text()).toContain("completed");
   } finally { wrapper.unmount(); vi.useRealTimers(); }
+});
+
+const submittedReplay = {
+  id:"own-replay", project_id:id, recording_id:recorded.version.source.recording_id,
+  request_id:"own-request", request_hash:"own-hash", status:"running", report:null,
+};
+const completedReplay = {...submittedReplay, status:"completed",
+  report:{summary:{total:1,passed:1,failed:0,skipped:0,success_rate:1},steps:[]}};
+
+it.each(["project_id","recording_id","request_id"])("rejects a mismatched POST %s before displaying a report",async(field)=>{
+  mocks.runRecordingReplay.mockResolvedValue({...completedReplay,[field]:"other"});
+  const wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    expect(wrapper.find("[aria-label='回放诊断报告']").exists()).toBe(false);
+    expect(wrapper.get("[role=alert]").text()).toContain("身份不匹配");
+    expect(mocks.runRecordingReplay).toHaveBeenCalledExactlyOnceWith(
+      submittedReplay.recording_id,id,submittedReplay.request_id);
+  } finally { wrapper.unmount(); }
+});
+
+it("waits for this replay across missing rows, other submissions and identity conflicts",async()=>{
+  vi.useFakeTimers();
+  mocks.runRecordingReplay.mockResolvedValue(submittedReplay);
+  mocks.listRecordingReplays.mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{...completedReplay,id:"other",request_id:"other"}])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce(["id","request_hash","project_id","recording_id","request_id"].map(
+      field=>({...completedReplay,[field]:"other"})))
+    .mockResolvedValueOnce([completedReplay]);
+  const wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    for(let i=0;i<3;i++) {
+      await vi.advanceTimersByTimeAsync(1000);await flushPromises();
+      expect(wrapper.get("[aria-label='回放诊断报告']").text()).toContain("running");
+      expect(button(wrapper,"运行回放诊断").attributes("disabled")).toBeDefined();
+    }
+    await vi.advanceTimersByTimeAsync(1000);await flushPromises();
+    expect(wrapper.text()).toContain("回放完成：通过 1，失败 0，跳过 0");
+    expect(mocks.runRecordingReplay).toHaveBeenCalledTimes(1);
+  } finally { wrapper.unmount();vi.useRealTimers(); }
+});
+
+it("does not replace the submitted report with a slower initial history read",async()=>{
+  let finish!: (rows:unknown[])=>void;
+  mocks.listRecordingReplays.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  mocks.runRecordingReplay.mockResolvedValue(completedReplay);
+  const wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    finish([{...submittedReplay,id:"older"}]);await flushPromises();
+    expect(wrapper.get("[aria-label='回放诊断报告']").text()).toContain("completed");
+  } finally { wrapper.unmount(); }
+});
+
+it("ignores an in-flight replay poll after a project switch",async()=>{
+  vi.useFakeTimers();
+  let finish!: (rows:unknown[])=>void;
+  mocks.listRecordingReplays.mockResolvedValueOnce([]).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  mocks.runRecordingReplay.mockResolvedValue(submittedReplay);
+  const wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    await vi.advanceTimersByTimeAsync(1000);
+    mocks.listRecordings.mockResolvedValue([]);
+    route.params.projectId="other";await flushPromises();
+    finish([completedReplay]);await flushPromises();
+    expect(wrapper.find("[aria-label='回放诊断报告']").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("回放完成");
+  } finally { wrapper.unmount();vi.useRealTimers(); }
+});
+
+it("reports a bounded lookup timeout without substituting an unrelated terminal result",async()=>{
+  vi.useFakeTimers();
+  mocks.runRecordingReplay.mockResolvedValue(submittedReplay);
+  const wrapper=mountView();
+  try {
+    await flushPromises();await button(wrapper,"运行回放诊断").trigger("click");await flushPromises();
+    await vi.advanceTimersByTimeAsync(120000);await flushPromises();
+    expect(wrapper.text()).toContain("暂未查到本次回放的终态");
+    expect(wrapper.text()).toContain(submittedReplay.request_id);
+    expect(mocks.runRecordingReplay).toHaveBeenCalledTimes(1);
+  } finally { wrapper.unmount();vi.useRealTimers(); }
 });
 
 it("keeps an unknown creation identity and recovers by GET without an automatic write retry",async()=>{
