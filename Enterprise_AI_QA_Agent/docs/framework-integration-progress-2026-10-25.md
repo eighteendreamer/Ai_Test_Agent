@@ -44158,3 +44158,19 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C/E §8–10、§12、H05/H07/H11 | §1349 | framework_finalization_projection、framework_projection_source、postgres_session_store、test_framework_event_batch_projection | 两处红测转绿，166 过，正常正式 CLI 前后对照 | §1348 及 §1345 对应旧源码，当前制品和模式矩阵待复验，外部门不变 | 本节同提交，见 git log |
+
+## 1350. v4 P0/A2/C/D/E/F §12–14、§17，fb397f9dd 候选实测及双制品复核（2026-12-17）
+
+§1349 提交 fb397f9dd。本次冻结该提交的运行时，重跑 §1348 和 §1345 的相关出口，不拿旧批结果代替本次。Agent_Server 工作区报告 dirty=true，定向核对仅 .codex-logs 未跟踪，未改动脚本、测试和产品源码。未拉镜像、未启新容器、未连接或重启共享 PG19/main、未调用外部模型。以下两组外层 0 failed/error/skip/deselect，官方管理扩展另列。
+
+- 沿 §1348 环境，`$py -X utf8 .codex-logs/f1347_isolated_gate.py --profile v4-local --output-root C:/g50`。实际入口 scripts/run_test_quality_gate.py。C:/g50/20261217T050823-v4-local-206e10d1a764/report.json SHA256 `0bd0beb23431e5f0ad828bfff57c7331e876ba7f92c1cbadc51e6ebe029f2ab0`，JUnit SHA256 `c91d9832b385e9e08f969e96cfa6f9365c88a30ed103b6d870ae03945fb68c6c`。首尾及结束后复算源码清单 `90b0ad9fd5d773460a8498a4ae395b0f037c1bcaae7115882d41c94a129f8144`，产品摘要 `4b2e4277891f54af7b90871530a3e38e8770675056c42faa232d4c46ae675aa4`，均一致。
+- 6160.197 秒、23 项通过，逐一比对 JUnit 类名、函数与参数全等。默认协作 2、审查 2、API 7、UI 强杀 1、性能 2、冒烟失败新建回归 1、双浏览器四协议 8。真实本机 Worker、浏览器、存储和领域链路，模型与业务目标均为本机受控服务。安全 not_run、release_ready=false。另以 §1337 的 inventory 命令输出 C:/f1350proof/inventory.json，八项历史摘要 matched，六个占位，静态索引不授予实测通过。
+- 对照 §1348 与本批 API 七个目录的所有 Worker stderr，按 agent_task_owner_refresh_contended 后的下一项提交或评估事件分类，最终应用提交前 7→0、评估前 7→5。独立 PG 相应 5 次锁超时，评估前后复核仍不可合并。观察差值不能推出任意负载下无竞争。另 3 次管理员断连对应强杀窗口，4 条已有事务警告，中继上行断连 76、WinError 10054 另 5，AnyIO 弃用警告 1。
+- 沿 §1345 离线安装环境，`$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_saver_conformance.py tests/test_framework_worker_retirement.py tests/test_framework_installed_application_inventory.py -v -rs --tb=short --basetemp=C:/f1350release --junitxml=.codex-logs/f1350release.xml`。14 过／3234.829 秒，JUnit SHA256 `06dc83b398052a35779b40dec77e80fbebabdc5896b2930ade00bad48fa1e93e`。官方 saver 内部六类 66 过（Delta 8），delete_for_runs、copy_thread、prune 各 1 skip。缺 Delta 的负控按契约拒绝。独立 PG 18 条已有事务警告，无 ERROR/FATAL/PANIC，中继上行断连 38。
+- 115 个原锁 wheel，两个安装组各自校验两套环境各 117 项依赖。e23ea092b 与 fb397f9dd 归档 SHA256 分别为 `81700160401ce139a7d9d4834c7419c5f50799e837b15d4b229bec6d9ddcf347` 和 `ef9ecf0d2e48676041ca341ce0b729d1d60e7489240133d5a5dbbbf72fbe7cef`。升级／回滚各重领前空闲 2031/2023 ms，阈值 1000 ms，两个 Worker 同时在线，各原投递一次延后、一次兼容终态确认、PEL 归零、原记录保留且未新增执行或模型调用。
+- 待审批及原 ToolJob 两场各 18 进程，manifest-restore-evidence.json SHA256 分别 `afbd6a7ffd26df8de849131dc3820a7ee693dd3cd694538a5787524f46430cb6` 和 `705326782fed3a6fae70480799b25fd36117c222a41f2827aa53cf4f01259c63`。静默确认和严格保留 v3/v4 通过，各 93 张 PG 表核对全等、MySQL 5 表、Redis 6 键、RustFS 4 对象，消费后源库不变，目标断连后按夹具退场。两组独立 PG 退出后 55440 无响应，DB3 空无其他客户端，DB4 原三永久空流未变。未改生产路由。
+- P0 原样本、A2 收尾与暂停的同源码定向结果在 §1349。前端全量最近一次为 §1346，A1、B/C 其它历史矩阵及 A3 大矩阵本节未整批重跑。没有把本机七模式视为全部 E3，也未证明跨机和生产灰度。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/A2/C/D/E/F §12–14、§17 | §1348–1350 | 34b1d4710 验收入口、fb397f9dd 收尾、制品和四存储原测试 | 当前 23、14 过，管理扩展 3 skip | A3 §1302 九笔无真实清理回执，D §1078 供应商及独立人工评审，E 安全及真实目标授权，F 跨机、存量、生产灰度与撤回窗口 | 本节同提交，见 git log |
