@@ -2260,3 +2260,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1333 v4 B/C H09/H11。冷进程摘要阈值漂移不得绕过原主模型 ready 或 completed 选择。媒体和历史卸载前按原生位置拒绝，任务待对账。子代理兄弟位置和主调用后续位置仍可正常工作。同一旧检查点新增两条结算保持拒绝。真实强杀 7 过，扩大 265 过，均无跳过。
 
 §1334 v4 B/C H09/H11。已选中原摘要但冷 Worker 未触发时，ready、completed 均须保留 recovery_required 及原 attempt 诊断，不能结算普通 failed。双方向四场强杀、重投与无新增副作用通过，单测 40 过、扩大 269 过，无跳过。
+
+§1335 v4 D §13.4。historical_regression_pair 目录须有两例不同身份、两份不同 Git revision，至少一项已知问题。无效目录评分退出 1，不产生通过分数。合法目录仅捕获一例仍 partial。原 CLI 五个错误通过样本已拒绝，扩大 84 过。

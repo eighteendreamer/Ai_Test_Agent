@@ -43980,3 +43980,15 @@ Agent_Server 内定向红转绿。执行 `$py -X utf8 -m pytest tests/test_quali
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/C §6.2、§10.1 H09/H11、P0 | §1334 | model_call_middleware、model_policy、message_pending_recovery | 双方向原生摘要漂移强杀 4 过，单测 40 过，扩大 269 过 | D 双样本质量与独立评审、各模式 E3、F 存量及跨机 | 本节同提交，见 git log |
+
+## 1335. v4 D §12.2、§13.4、§17.2，历史回归对不能只剩对照样本（2026-12-17）
+
+承接 §1334 `d86506460`。按 §313 真实 Git 采样缺陷和修复后对照、§1235 基线复算、本地《评测工程化与CICD》的版本对照，复读捕获和评分入口。旧 Dataset 对 historical_regression_pair 只要求至少一例，评分器仅遍历提供的目录。用这两份历史源码及合成答案、测试裁决，分别只留修复后、只留修复前、补第三条、两例改用相同 Git revision 及原件、清空已知问题。逐场重算目录和捕获摘要，真实 CLI 五场均误报 passed、退出 0，只有对照的场景甚至为 0 命中。f1335red 5 败。既有报告和输入原件未改。
+
+将成对校验放在 capture、评分与基线复算共用的 Dataset，要求恰好两例、不同 case_id 和 Git revision、合计至少一项已知问题。现有 case_id 排重前移。单例捕获仍使用完整目录，未运行的一例照旧 not_run，整次 partial。未更改合法输入格式、摘要和发布权限。
+
+Agent_Server 用 `$py -X utf8 -m pytest tests/test_code_review_quality_gate.py::test_cli_requires_an_actual_historical_regression_pair -q -rs --tb=short`，增加原缺采集、逐例对比及基线重放后 f1335green 12 过。再用 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_code_review_quality_gate.py tests/test_code_review_quality_capture.py tests/test_code_review_quality_execution_contract.py tests/test_configured_review_quality_contract.py -v -rs --tb=short --basetemp=C:/f1335score --junitxml=.codex-logs/f1335score.xml`，84 过、0 skip、0 deselect，42.930 秒，SHA256 `53692d139bf43ac8aa41ed7623d0a3cc47406e9746c0dd765f5224628c88d380`。包括官方图、本机 HTTP、隔离 PG19/Redis、对象客户端替身。两条中继连接重置，独立 PG 已停，DB4 三条永久空流保留。py_compile、限定 diff --check 通过。未运行付费模型、未代替独立评审。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §12.2、§13.4、§17.2 | §1335 | code_review_quality_gate、test_code_review_quality_gate | 5 红→12 过，扩大 84 过 | 同次评测来源可比性、独立 API/Worker/四存储、供应商和独立评审 | 本节同提交，见 git log |

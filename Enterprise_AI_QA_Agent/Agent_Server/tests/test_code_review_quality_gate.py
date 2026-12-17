@@ -121,6 +121,39 @@ def test_adjudication_requires_strict_human_review_fields(field, value):
         gate().evaluate(dataset, captures, judgements, ROOT)
 
 
+@pytest.mark.parametrize("variant", ["control_only", "broken_only", "extra", "same_revision", "no_known_issue"])
+def test_cli_requires_an_actual_historical_regression_pair(tmp_path, variant):
+    dataset, captures, judgements = inputs()
+    cases = dataset["cases"]
+    if variant in {"control_only", "broken_only"}:
+        for items in (cases, captures, judgements):
+            items.pop(0 if variant == "control_only" else 1)
+    elif variant == "extra":
+        cases.append({**cases[1], "case_id": "extra-control"})
+        captures.append({**captures[1], "case_id": "extra-control"})
+        judgements.append(deepcopy(judgements[1]))
+    elif variant == "same_revision":
+        cases[1].update(source_revision=cases[0]["source_revision"], files=cases[0]["files"])
+    else:
+        cases[0]["issues"] = []
+        judgements[0]["findings"] = []
+    for capture, judgement in zip(captures, judgements, strict=True):
+        capture["dataset_sha256"] = gate().digest(dataset)
+        judgement["capture_sha256"] = gate().digest(capture)
+    command = [sys.executable, "-m", "scripts.code_review_quality_gate", "--output-root", str(tmp_path / "runs")]
+    for name, data in (("dataset", dataset), ("captures", captures), ("adjudications", judgements)):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        command.extend([f"--{name}", str(path)])
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads(Path(json.loads(result.stdout)["report"]).read_bytes())
+    assert report["status"] == "failed" and report["release_ready"] is False
+    assert report["operation"] == "evaluate_review_quality" and "cases" not in report
+    with pytest.raises(ValueError):
+        gate().evaluate(dataset, captures, judgements, ROOT)
+
+
 def test_missing_adjudication_or_capture_remains_partial():
     dataset, captures, judgements = inputs()
     report = gate().evaluate(dataset, captures, [], ROOT)

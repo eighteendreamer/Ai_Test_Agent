@@ -70,7 +70,19 @@ class Dataset(InputModel):
     scope: Literal["historical_regression_pair"]
     rubric_version: str = Field(min_length=1)
     policy: Literal["all_catalogued_issues_no_false_positives_valid_evidence"]
-    cases: list[ReviewCase] = Field(min_length=1)
+    cases: list[ReviewCase] = Field(min_length=2, max_length=2)
+
+    @field_validator("cases")
+    @classmethod
+    def historical_pair(cls, cases):
+        first, second = cases
+        if first.case_id == second.case_id:
+            raise ValueError("Duplicate dataset case identity")
+        if first.source_revision == second.source_revision:
+            raise ValueError("Historical regression pair requires two source revisions")
+        if not any(case.issues for case in cases):
+            raise ValueError("Historical regression pair has no catalogued issue")
+        return cases
 
 
 class Configuration(InputModel):
@@ -231,8 +243,6 @@ def location(reference: str, sources: dict[str, str]):
 def evaluate(dataset: dict, captures: list[dict], adjudications: list[dict], project_root: Path) -> dict:
     selected = Dataset.model_validate(dataset)
     case_ids = [case.case_id for case in selected.cases]
-    if len(set(case_ids)) != len(case_ids):
-        raise ValueError("Duplicate dataset case identity")
     parsed_captures = TypeAdapter(list[Capture]).validate_python(captures, strict=True)
     parsed_judgements = TypeAdapter(list[Adjudication]).validate_python(adjudications, strict=True)
     captured = {}
