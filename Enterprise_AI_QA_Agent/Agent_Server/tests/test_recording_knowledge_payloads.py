@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
-from pathlib import Path
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -13,13 +12,11 @@ import pytest
 from test_recording_graph_store import _FakeProvider, _store
 from test_case_planning import SequenceModel, environment, active_case, item, finish
 from src.schemas.project import ProjectCreateRequest
-
-DOCS = Path(__file__).resolve().parents[2] / "docs" / "upgrade_2026-10-03"
+from tests.recording_samples import recording_json
 
 
 def actual_events():
-    return json.loads((DOCS / "p0-recording-knowledge-reproduction-python" / "cdp-attach" /
-        "nested-frame" / "pg-events.json").read_text(encoding="utf-8"))
+    return recording_json("frame_events")
 
 
 def projection(events):

@@ -1,7 +1,5 @@
 """Replay actual saved scope inputs and verify identity/loss boundaries."""
 import copy
-import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -9,9 +7,7 @@ import pytest
 from src.application.recorder.drivers.document_scopes import RecordingDocumentScopes
 from src.application.recorder.recorder_session_service import RecorderSessionService
 from src.schemas.recording import RecorderEvent
-
-ROOT = Path(__file__).resolve().parents[2]
-SAMPLE = ROOT / "docs/upgrade_2026-10-03/p0-recording-scopes-product-first/cdp-attach/nested-frame"
+from tests.recording_samples import recording_json
 
 
 class NativeFrame:
@@ -20,7 +16,7 @@ class NativeFrame:
 
 
 def original():
-    event = json.loads((SAMPLE / "events.json").read_text(encoding="utf-8"))[0]
+    event = recording_json("scope_events")[0]
     event["seq"] = event["page"].pop("recording_scope")["local_seq"]
     return event
 
@@ -52,8 +48,7 @@ def test_old_document_without_departure_receipt_and_local_gap_remain_unconfirmed
 
 
 def test_actual_cached_document_reactivation_preserves_sequence_and_rejects_foreign_source():
-    sample = ROOT / "docs/upgrade_2026-10-03/p0-recording-lifecycle-cache-storage/cdp-attach/cache-back"
-    rows = json.loads((sample / "scoped-deliveries.json").read_text(encoding="utf-8"))
+    rows = recording_json("cache_deliveries")
     raw = next(row for row in rows if (row.get("target") or {}).get("locators", {}).get("id") == "root")
     scopes, page, frame = RecordingDocumentScopes(), object(), NativeFrame()
     original_id = scopes.register(page, frame, [])
@@ -75,8 +70,8 @@ def test_actual_cached_document_reactivation_preserves_sequence_and_rejects_fore
 
 @pytest.mark.parametrize("fault", ["omitted_document", "duplicate_document", "native_metadata", "local_sequence"])
 def test_actual_pg_receipt_rejects_scope_mismatch(fault):
-    receipt = json.loads((SAMPLE / "receipt.json").read_text(encoding="utf-8"))
-    events = [RecorderEvent.model_validate(row) for row in json.loads((SAMPLE / "pg-events.json").read_text(encoding="utf-8"))]
+    receipt = recording_json("scope_receipt")
+    events = [RecorderEvent.model_validate(row) for row in recording_json("scope_pg_events")]
     runtime = SimpleNamespace(parse_failures=0, dropped_on_db_error=0)
     RecorderSessionService._verify_capture_receipt(runtime, receipt, events, operation="stop")
     if fault == "omitted_document": receipt["scopes"].pop(0)

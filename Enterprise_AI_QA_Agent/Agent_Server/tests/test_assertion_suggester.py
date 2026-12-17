@@ -14,6 +14,7 @@ from uuid import uuid4
 from src.application.recorder.assertion_suggester import suggest_assertions
 from src.application.recorder.recording_case_draft_service import build_recording_draft_payload
 from src.schemas.recording import RecorderEvent, RecordingSession
+from tests.recording_samples import recording_json
 
 
 def _event(seq: int, etype: str, **overrides: Any) -> RecorderEvent:
@@ -140,10 +141,7 @@ def test_draft_payload_merges_baseline_and_suggestions() -> None:
 
 
 def test_actual_recorded_response_yields_review_hint_with_same_document_actions():
-    import json
-    from pathlib import Path
-    path = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p0-recording-response-python-fixed/cdp-attach/response-dom/pg-events.json"
-    events = [RecorderEvent.model_validate(item) for item in json.loads(path.read_text(encoding="utf-8"))]
+    events = [RecorderEvent.model_validate(item) for item in recording_json("response_events")]
     hints = [item for item in suggest_assertions(events) if item.kind == "ui_dom_changed"]
     assert len(hints) == 1 and hints[0].description.startswith("[low]")
     assert "仅为时间关联" in hints[0].description

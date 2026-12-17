@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from tests.recording_samples import recording_bytes
 from test_case_planning import environment
 from test_recorder_session_service import _service, _launch_until_ready, _payload
 from src.api.routes.recordings import router
@@ -130,7 +131,6 @@ async def test_pause_db_failure_cannot_return_paused(monkeypatch):
 @pytest.mark.skipif(os.getenv("RUN_LIVE_RECORDING_PG") != "1", reason="requires actual isolated PG/MySQL/RustFS")
 @pytest.mark.parametrize("terminal", ["completed", "failed", "discarded"])
 async def test_actual_pg_serializes_append_and_terminal_transition(tmp_path, terminal):
-    root = Path(__file__).resolve().parents[2]
     evidence = Path(os.getenv("RECORDING_BOUNDARY_PG_EVIDENCE", str(tmp_path / "evidence"))) / terminal
     evidence.mkdir(parents=True, exist_ok=False)
 
@@ -150,9 +150,9 @@ async def test_actual_pg_serializes_append_and_terminal_transition(tmp_path, ter
         await store.initialize()
         session = await store.create_session(RecordingSession(project_id=project.id, entry_url="https://example.com", status=RecordingStatus.active))
         # Reuse original captured bytes as inputs for storage concurrency, not browser operations.
-        original_path = root / "docs/upgrade_2026-10-03/p0-recording-drain-product-final/settled/pg-events-final.json"
-        source = json.loads(original_path.read_text(encoding="utf-8"))[0]
-        (evidence / "source.json").write_bytes(original_path.read_bytes())
+        original = recording_bytes("drain_events")
+        source = json.loads(original)[0]
+        (evidence / "source.json").write_bytes(original)
         samples = [RecorderEvent.model_validate({**source, "seq": i}) for i in range(8)]
         try:
             acks = await asyncio.gather(*(store.append_events(session.id, [event]) for event in samples))

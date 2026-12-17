@@ -1,7 +1,5 @@
 """Regression using actual newly recorded source from the failed product acceptance."""
 from copy import deepcopy
-import json
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -9,12 +7,11 @@ from pydantic import ValidationError
 from src.application.recorder.scene_service import RecordingSceneService
 from src.infrastructure.recording_scene_store import PostgresRecordingSceneStore
 from src.schemas.recording_scene import SceneContent
-
-SOURCE = Path(__file__).resolve().parents[2]/"docs/upgrade_2026-10-03/p5-recording-scene-product-first/version2.json"
+from tests.recording_samples import recording_json
 
 
 def actual():
-    value=json.loads(SOURCE.read_text(encoding="utf-8"))
+    value=recording_json("scene_version")
     return SceneContent.model_validate(value["version"]["content"]),value["version"]["source"]
 
 
@@ -46,7 +43,7 @@ def test_confirmed_invalid_references_are_visible(mutation):
 
 
 def test_snapshot_integrity_uses_full_business_and_source():
-    bundle=json.loads(SOURCE.read_text(encoding="utf-8"))
+    bundle=recording_json("scene_version")
     version=bundle["version"]
     head={"id":bundle["scene_id"],"project_id":bundle["project_id"],"current_version_id":bundle["current_version_id"]}
     row={"id":version["id"],"version":version["version"],"request_id":version["request_id"],"request_hash":version["request_hash"],"payload":version}

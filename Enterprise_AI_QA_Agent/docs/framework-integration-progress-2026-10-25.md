@@ -44052,3 +44052,13 @@ Agent_Server 沿隔离 PG19 入口，FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F §12、§14.3 | §1340 | recording_samples、recording_schema_lifecycle、recording_case_draft_browser、回放权限消费者 | 2 错误及 1 失败、2 过 1 超时→38 过 | 其他历史录制样本消费者、候选版本端到端与跨机 | 本节同提交，见 git log |
+
+## 1341. v4 E/F §12.1–12.2、§14.3、H05/H10/H11/H12，恢复录制证据与场景版本验收（2026-12-17）
+
+承接 §1340 `586bc1e71`。f1341red 选取 12 个模块的录制消费路径，27 过、42 败、1 setup error，43 个异常均为 FileNotFoundError。根因是测试把工作区已删除的历史报告目录当作运行输入。沿用 tests/recording_samples.py 的固定 Git 对象、路径和字节 SHA256，增加 16 份原件，覆盖文档作用域及缓存恢复、嵌套 frame、截断响应和断言、图谱、审批与工具证据、场景版本和终态并发。保留显式 SCENE_DRAFT_PROJECTION_FILE 入口。终态并发取同一份字节校验和存档。需要完整历史对象，未改动历史目录或运行时。
+
+Agent_Server 下沿用 §1340 的独立 PG19、MySQL、RustFS 开关，另开 RUN_LIVE_CASE_PLANNING_TESTS、RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_RECORDING_PG、RUN_LIVE_CDP_RECORDING、RUN_LIVE_RECORDING_DRAFT、RUN_LIVE_RECORDING_MEMGRAPH，RECORDING_DRAFT_EVIDENCE 指向本轮新目录。执行 `$py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_recording_document_scopes.py tests/test_recording_draft_evidence.py tests/test_recording_knowledge_payloads.py tests/test_recording_knowledge_graph_projection.py tests/test_recording_capture_policy.py tests/test_assertion_suggester.py tests/test_recording_agent_observer.py tests/test_tool_message_evidence.py tests/test_recording_scene_contract.py tests/test_recording_scene_draft_projection.py tests/test_recording_scene_schema_lifecycle.py tests/test_recording_boundary_protocol.py -v -rs --tb=short --basetemp=C:/f1341wide --junitxml=.codex-logs/f1341wide.xml`。92 过、0 skip/deselect，82.163 秒，SHA256 `4dc75db3e40fb94a9aef46a04db7052ae2c5e7c16a08e327cc289279a0ac1688`。真实 Chromium CDP 暂停、恢复、草稿并发 201/201/503 与重启读回、Memgraph 项目隔离、受限 PG 版本谱系及三种终态迟到写通过。日志含一次用例键唯一约束冲突和 Starlette 的 BlockingPortal 弃用警告。历史模型轨迹仅离线核对，流式为本地 HTTP。13 文件 py_compile、限定 diff --check 通过。独立实例已停，未操作共享 PG。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F §12–14 | §1341 | recording_samples 与 12 个消费者 | 43 个缺件异常收敛，扩大 92 过 | 回放实际动作边界、独立进程强杀、供应商和跨机验收 | 本节同提交，见 git log |

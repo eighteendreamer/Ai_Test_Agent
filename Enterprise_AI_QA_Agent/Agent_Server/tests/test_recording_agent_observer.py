@@ -4,20 +4,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from threading import Event, Thread
 from types import SimpleNamespace
-from pathlib import Path
 
 import httpx
 import pytest
 
+from tests.recording_samples import recording_json
 from test_recording_agent_production import observed_servers, verify_owned_approval
 
 
 def test_actual_saved_approval_matches_agent_registry_and_owned_run():
-    path = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p0-recording-agent-required-production"
-    captured = json.loads((path / "postgres-execution.json").read_bytes())
+    captured = recording_json("agent_execution")
     approvals = captured["tables"]["postgres_approval_table"]["records"]
-    run = json.loads((path / "run-after-worker.json").read_bytes())
-    origin = json.loads((path / "recording.json").read_bytes())["entry_url"]
+    run = recording_json("agent_run")
+    origin = recording_json("agent_recording")["entry_url"]
     assert approvals
     for approval in approvals:
         verify_owned_approval(approval, project_id=run["run"]["project_id"], run_id=run["run"]["id"],

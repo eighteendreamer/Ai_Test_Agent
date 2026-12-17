@@ -2,17 +2,15 @@
 import asyncio
 import copy
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 from src.application.knowledge.knowledge_graph_service import KnowledgeGraphService
 from test_knowledge_graph_service import _FakeProvider, _service, _FakeProjects
-
-DOCS = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03"
+from tests.recording_samples import recording_json
 
 
 def captured():
-    return json.loads((DOCS / "p5-recording-knowledge-verified/formal-id/pg-recording-detail.json").read_text(encoding="utf-8"))
+    return recording_json("knowledge_detail")
 
 
 def test_formal_identity_without_legacy_mapping_filters_only_its_id():

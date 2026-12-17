@@ -1,7 +1,6 @@
 """Replay the captured default-model failure and verify actual stored evidence."""
 from copy import deepcopy
 import json
-from pathlib import Path
 
 import pytest
 
@@ -10,12 +9,12 @@ from src.application.runtime.tool_messages import build_tool_message
 from src.graph.nodes.tool_executor import apply_tool_message_budget
 from src.schemas.tool_runtime import ToolExecutionRecord
 from test_agent_case_assessment import execution, assess, business_http
+from tests.recording_samples import recording_json
 from test_case_plan_run_creation import LIVE
 
 
 def failed_state():
-    source = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p0-recording-agent-owned-production/postgres-execution.json"
-    data = json.loads(source.read_text(encoding="utf-8"))
+    data = recording_json("tool_execution")
     return data["tables"]["postgres_snapshot_table"]["records"][-1]["graph_state"]
 
 

@@ -14,17 +14,15 @@ from src.application.recorder.recording_case_draft_service import (
     RecordingCaseDraftService, build_recording_draft_payload,
 )
 from src.schemas.recording import RecorderEvent, RecordingSession
+from tests.recording_samples import recording_json
 
-DOCS = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03"
 
-
-def captured_events(relative):
-    return [RecorderEvent.model_validate(event) for event in json.loads(
-        (DOCS / relative / "pg-events.json").read_text(encoding="utf-8"))]
+def captured_events(name):
+    return [RecorderEvent.model_validate(event) for event in recording_json(name)]
 
 
 def test_actual_nested_frame_events_survive_draft_conversion():
-    events = captured_events("p0-recording-knowledge-reproduction-python/cdp-attach/nested-frame")
+    events = captured_events("frame_events")
     session = RecordingSession(project_id="captured-project", entry_url=events[0].page["url"])
     payload = build_recording_draft_payload(session, events)
     for step in payload.steps:
@@ -35,7 +33,7 @@ def test_actual_nested_frame_events_survive_draft_conversion():
 
 
 def test_actual_truncated_response_retains_limits_without_becoming_an_action():
-    events = captured_events("p0-recording-response-final-python/cdp-attach/response-limit")
+    events = captured_events("truncated_events")
     response = next(event for event in events if event.type == "page_response")
     assert response.page_effect["response"]["truncated"] is True
     session = RecordingSession(project_id="captured-project", entry_url=events[0].page["url"])

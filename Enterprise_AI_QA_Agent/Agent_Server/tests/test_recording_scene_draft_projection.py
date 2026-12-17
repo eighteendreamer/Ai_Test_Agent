@@ -3,11 +3,13 @@ import json
 import os
 from pathlib import Path
 
-FILE=Path(os.getenv("SCENE_DRAFT_PROJECTION_FILE",str(Path(__file__).resolve().parents[2]/"docs/upgrade_2026-10-03/p5-recording-scene-product-complete/formal-draft.json")))
+from tests.recording_samples import recording_json
 
 
 def test_saved_alias_has_the_recorded_locator_basis():
-    draft=json.loads(FILE.read_text(encoding="utf-8"))["version"]
+    path = os.getenv("SCENE_DRAFT_PROJECTION_FILE")
+    data = json.loads(Path(path).read_bytes()) if path is not None else recording_json("scene_draft")
+    draft = data["version"]
     alias=draft["test_data"]["scene"]["aliases"][0]
     matching=next(s for s in draft["steps"] if s["data"]["seq"]==alias["source_seq"])
     assert alias.get("target")==matching["data"]["event"]["target"]

@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -17,6 +16,7 @@ from src.core.config import DatabaseConfig
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.recording_scene_store import PostgresRecordingSceneStore, scene_hash
 from src.schemas.recording_scene import SceneBundle, SceneVersionRequest
+from tests.recording_samples import recording_bytes, recording_json
 from tests.test_framework_runtime_database_privileges import (
     restricted_checkpoint_login, checkpoint_harness, harness, backup_databases, postgres_commands,
 )
@@ -34,9 +34,8 @@ async def scene_login(restricted_checkpoint_login):
     original, store = PostgresRecordingSceneStore(admin), PostgresRecordingSceneStore(runtime)
     runtime.database.postgres_preinitialized_components = ["recording_scenes"]
     await original.initialize()
-    source = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-recording-scene-product-first"
-    first = SceneBundle.model_validate_json(json.loads((source / "scene-create-http.json").read_text(encoding="utf-8"))["payload"])
-    second = SceneBundle.model_validate_json((source / "version2.json").read_text(encoding="utf-8"))
+    first = SceneBundle.model_validate_json(recording_json("scene_create")["payload"])
+    second = SceneBundle.model_validate_json(recording_bytes("scene_version"))
     assert first.version.version == 1 and second.version.version == 2 and second.version.parent_version_id == first.version.id
     assert first.scene_id == second.scene_id and first.project_id == second.project_id
     for bundle in (first, second):

@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from pydantic import ValidationError
 
+from tests.recording_samples import recording_json
 from test_case_planning import environment, LIVE
 from test_recorder_session_service import _service
 from test_recording_routes import _make_app, _make_session, FakeRecorderService
@@ -109,8 +110,7 @@ def test_missing_or_corrupt_session_script_has_visible_error(caplog):
 
 
 def test_actual_response_is_knowledge_and_not_a_replay_action():
-    path = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p0-recording-response-python-fixed/cdp-attach/response-dom/pg-events.json"
-    events = [RecorderEvent.model_validate(row) for row in json.loads(path.read_text(encoding="utf-8"))]
+    events = [RecorderEvent.model_validate(row) for row in recording_json("response_events")]
     plan = build_replay_plan(events)
     response = next(event for event in events if event.type == "page_response")
     step = next(step for step in plan if step.seq == response.seq)
