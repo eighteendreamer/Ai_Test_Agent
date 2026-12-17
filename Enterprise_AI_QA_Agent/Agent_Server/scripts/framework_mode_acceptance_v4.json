@@ -1,0 +1,154 @@
+{
+  "default": {
+    "runtime": "Deep Agents 0.7.13 / LangGraph 1.2.12",
+    "entry": "Session 消息 → Agent v2 Worker",
+    "resources": "隔离四存储、本机模型",
+    "frozen_input": "同一会话的排队与中断后续输入",
+    "trace": "两次 session-history 限当前会话",
+    "oracle": "两个不同 Turn 的任务各自对应原输入，当前输入仅一次",
+    "fault": "后续输入打断流式响应",
+    "cleanup": "夹具核验会话、绑定并释放测试对象和队列",
+    "remaining": "真实模型、授权边界和委派见 §1240、§1243 的单独证据，候选版本重验",
+    "target": "tests/test_default_collaboration_cli.py::test_default_collaboration_uses_current_history_and_preserves_turn_boundaries",
+    "history": {
+      "section": 1239,
+      "level": "E2",
+      "file": "f1239-full.xml",
+      "passed": 2,
+      "sha256": "2be6b242d13e30cc70e32b90980afb9f53b7abb42d5bcccca013ff0ac6e1c8b9"
+    }
+  },
+  "code_review": {
+    "runtime": "Deep Agents 0.7.13 / v2.3.0",
+    "entry": "Session 消息 → 只读图 → capture → 评分 CLI",
+    "resources": "隔离四存储、本机模型",
+    "frozen_input": "code_review_quality_v1 两份 Git 原件",
+    "trace": "read_file 后提交结构化认知结果，两次只读捕获",
+    "oracle": "原行不变且重复捕获相同，无裁决时 partial",
+    "fault": "移除夹具副本后再导出，原件不依赖当前文件",
+    "cleanup": "夹具释放自有桶、队列、临时库",
+    "remaining": "§1078 真实供应商、独立评审、质量与成本基线",
+    "target": "tests/test_code_review_quality_capture_cli.py::test_real_api_result_reaches_independent_capture_and_score_without_reexecution",
+    "history": {
+      "section": 1336,
+      "level": "E3",
+      "file": "f1336cross.xml",
+      "passed": 2,
+      "sha256": "4340e1f80f8c3dfa26e19d0f99379b278ddd33e4ce7c05043101c2bb4b13289c"
+    }
+  },
+  "api_testing": {
+    "runtime": "LangGraph 1.2.12 / Agent v2",
+    "entry": "正式 RunItem → Main → Agent v2 CLI",
+    "resources": "隔离四存储、本机 HTTP、恢复工具",
+    "frozen_input": "已评审版本和固定订单场景",
+    "trace": "受控图执行 POST、GET 并清理订单",
+    "oracle": "按边界检查效果次数、原运行结果和恢复后不可重领",
+    "fault": "准入前停止、结算回滚、跨库恢复",
+    "cleanup": "场景删除自有订单，夹具回收测试存储",
+    "remaining": "授权业务契约、鉴权并发矩阵及供应商",
+    "target": "tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli",
+    "history": {
+      "section": 1272,
+      "level": "E3",
+      "file": "f1272-formal-api.xml",
+      "passed": 7,
+      "sha256": "d697847c3cf6735da7ed3885ebe9fc29af575ca6396285bfbde4a6652326f18b"
+    }
+  },
+  "ui_automation": {
+    "runtime": "录制回放 Worker / §1276",
+    "entry": "ReplayService → Outbox → 回放 Worker",
+    "resources": "PG、Redis、受控执行器，真实 Chromium 另见同节",
+    "frozen_input": "专用录制、操作序列与独立队列",
+    "trace": "持久化回放检查点，恢复原操作",
+    "oracle": "恢复后终态重投幂等，未知效果不得重发",
+    "fault": "执行 attempt 失租",
+    "cleanup": "夹具核验自有流及死信，浏览器租约由原 owner 释放",
+    "remaining": "同一正式 Worker 连接真实浏览器的完整回放及模型验收",
+    "target": "tests/test_recording_replay_worker_product.py::test_real_postgres_outbox_redis_worker_replay_is_recoverable_and_terminal_idempotent",
+    "history": {
+      "section": 1276,
+      "level": "E2",
+      "file": "f1276-wide.xml",
+      "passed": 1,
+      "sha256": "8c337601006aa9a85efd8cd16f32a69a4cf206d422c88b39b145dfb4fa6b1cd0"
+    }
+  },
+  "security_testing": {
+    "runtime": "原领域 Runner / §1060",
+    "entry": "已授权本机 Campaign → ToolJob → 产品报告",
+    "resources": "历史本机 HTTP、已缓存执行环境、浏览器和独立存储",
+    "frozen_input": "缺响应头、头完整、不可达三场",
+    "trace": "仅核对既有响应头原件和报告",
+    "oracle": "两次 GET，报告部分完成，不可达保留失败",
+    "fault": "端口不可达、重启后复读",
+    "cleanup": "原夹具关闭本机目标并回收自有资源",
+    "remaining": "历史授权已用，不自动再执行。新窗口及供应商待验",
+    "target": "tests/test_security_report_product.py::test_real_security_report_artifact_and_built_app",
+    "history": {
+      "section": 1060,
+      "level": "E3",
+      "file": "security-report-product-step1060.xml",
+      "passed": 1,
+      "sha256": "67db483cb5bb870c6b828eb0323ea2204ca416cb63517dc407b99e83b7a6ffc6"
+    }
+  },
+  "performance_testing": {
+    "runtime": "Agent v2 / §1277",
+    "entry": "正式审批 → 负载 Worker → 产品报告",
+    "resources": "隔离四存储、本机流式模型、浏览器",
+    "frozen_input": "冻结最小样本数和窗口阈值",
+    "trace": "分阶段采样 TTFT、Token 及耗时",
+    "oracle": "足量通过，缺样本阻塞，历史指标与原裁决一致",
+    "fault": "窗口样本不足",
+    "cleanup": "夹具释放自有流和会话资源",
+    "remaining": "JMeter/k6 另见 §1295，真实供应商和目标容量待验",
+    "target": "tests/test_ai_stream_windows_production_cli.py::test_windows_use_original_main_cli_assessment_and_report_app",
+    "history": {
+      "section": 1277,
+      "level": "E3",
+      "file": "f1277-perf.xml",
+      "passed": 2,
+      "sha256": "63bd68a2e7172e8db65668991023679c10060f1fca3c70ee38424c50d630bc64"
+    }
+  },
+  "smoke_testing": {
+    "runtime": "LangGraph 1.2.12 / Agent v2",
+    "entry": "正式冒烟 RunItem → 原生审批 → Worker",
+    "resources": "隔离四存储、本机健康检查与模型",
+    "frozen_input": "冻结冒烟用例和原失败版本",
+    "trace": "500 产生原失败，从失败生成新回归运行",
+    "oracle": "保留两代 RunItem、证据和裁决，重投无新增效果",
+    "fault": "原请求返回 500",
+    "cleanup": "夹具释放用例目标和专用存储",
+    "remaining": "候选版本真实业务计划和供应商，强杀另见 §1043",
+    "target": "tests/test_smoke_controlled_worker_cli.py::test_smoke_failure_creates_and_executes_a_new_controlled_regression_run",
+    "history": {
+      "section": 1043,
+      "level": "E3",
+      "file": "smoke-formal-current-996ef9202-step1043.xml",
+      "passed": 1,
+      "sha256": "dfb2fbedd44db4b8db76b0f96f18f20212fdb8ac629022e40d909acf0ec0de43"
+    }
+  },
+  "compatibility_testing": {
+    "runtime": "LangGraph 1.2.12 / §1196",
+    "entry": "正式固定用例 → 原浏览器 Runner → 差异裁决",
+    "resources": "Chromium、Firefox、本机页面和受控四协议模型",
+    "frozen_input": "冻结两引擎矩阵、任务与断言",
+    "trace": "各单元执行浏览器任务，读取原报告与工件",
+    "oracle": "四场通过和四场预期失败，保留全部矩阵单元",
+    "fault": "仅 Firefox 单元出现断言故障",
+    "cleanup": "原夹具核对浏览器租约并释放本机资源",
+    "remaining": "真实目标矩阵、供应商及跨机环境调度",
+    "target": "tests/test_compatibility_browser_controlled_case.py::test_reviewed_cross_engine_matrix_keeps_all_cells_in_the_formal_result",
+    "history": {
+      "section": 1196,
+      "level": "E3",
+      "file": "e1196-matrix.xml",
+      "passed": 8,
+      "sha256": "d77c476f49e2cc450e0b3c6510f30af77ec12e7d6dcc4b31d5498bc10276c67d"
+    }
+  }
+}

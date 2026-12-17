@@ -44006,3 +44006,14 @@ Agent_Server 用 `$py -X utf8 -m pytest tests/test_code_review_quality_gate.py::
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §13.4、§17.2 | §1336 | code_review_quality_gate、test_code_review_quality_gate、四存储 CLI | 4 红→10 过，联合 93 过，双例重放保持待评审 | §1078、独立评审、逐模式 E3 与跨机 E4 | 本节同提交，见 git log |
+
+## 1337. v4 E/F §12.2、§13.1–13.2、§17.1–17.2，按模式复核历史证据（2026-12-17）
+
+承接 §1336 `8227dba19`。原 system_acceptance_inventory 只列目录、runtime.py 是否存在和 manifest 摘要，14 个模式没有区分六个占位，也没有历史原件范围。沿原 AST 和只读 CLI 从 MODE_MANIFEST 提取模式 key、harness_key、placeholder，不导入服务或读取应用设置。framework_mode_acceptance_v4.json 每个实际模式选一个可核实的必跑入口，登记运行时、正式入口、资源、冻结输入、轨迹、裁决、故障、清理、剩余出口以及原记录和精确 pytest target。原始执行命令和约束沿 history.section 回查。仅索引有限证据，不宣称覆盖全部 H01–H12。
+
+- `$py -X utf8 -m pytest tests/test_system_acceptance_inventory.py`，f1337red 3 败，缺 key、历史入口与 CLI 参数。f1337green 3 过但子进程读取线程有 UnicodeDecodeError，改为显式 -X utf8 并断言输出。f1337bindingred 追加目录摘要绑定后 1 败 2 过，缺 framework_catalogue_sha256。改为对同一次读取的目录原字节求摘要。扩大 `$py -X utf8 -m pytest tests/test_system_acceptance_inventory.py tests/test_quality_gate_reporting.py tests/test_integration_route_status.py -W error::pytest.PytestUnhandledThreadExceptionWarning -q -rs --tb=short --basetemp=C:/f1337wide --junitxml=.codex-logs/f1337wide.xml`，20 过、0 skip、0 deselect、无警告，21.287 秒，SHA256 `773c67428165ebc280a4cb2230ae9da7fe83c30f751db1514fe7f8a930ead447`。核对无文件、同名冲突、摘要错误、错误模块/函数/数量和 skip。两文件 py_compile、限定 diff --check 通过。仅按本项目 .gitignore 原规则增列该测试。
+- Agent_Server 用 `$py -X utf8 -m scripts.system_acceptance_inventory --output C:/f1337bound/inventory.json --evidence-root .codex-logs --evidence-root <§1043与§1060的本机证据目录>`，退出 0，stderr 空，报告 SHA256 `dff5dae5ee32ca8ad39749b2761489787600b1b69d108717e90f3550253b9db1`。8 份 JUnit 原字节 SHA256 均匹配，限定到对应函数，默认 §1239 2、审查 §1336 2、API §1272 7、UI §1276 1、安全 §1060 1、性能 §1277 2、冒烟 §1043 1、兼容性 §1196 8。当前全部 not_run，另 6 个 placeholder，release_ready=false。UI 的 Worker 样本使用受控执行器，安全授权已经用完。本轮没有重跑这些业务目标。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F §13.1、§17 | §1337 | system_acceptance_inventory、八模式目录、同名测试 | 20 过，8 份历史原件与指定测试匹配 | 逐模式候选版本实测、H01–H12 全量及环境条件、跨机与存量 | 本节同提交，见 git log |

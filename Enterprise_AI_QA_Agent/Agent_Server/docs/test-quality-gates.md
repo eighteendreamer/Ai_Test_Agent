@@ -2264,3 +2264,5 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 §1335 v4 D §13.4。historical_regression_pair 目录须有两例不同身份、两份不同 Git revision，至少一项已知问题。无效目录评分退出 1，不产生通过分数。合法目录仅捕获一例仍 partial。原 CLI 五个错误通过样本已拒绝，扩大 84 过。
 
 §1336 v4 D §13.4。同次历史对照的 capture_kind、model_key、runtime_version、environment_sha256 不一致时报告 inconsistent_pair_fields，保留逐例数据，整体最高 partial。比较时混合基线同样不能授予通过。逐例 Prompt 和临时端点指纹可不同。四个误过已修复，联合 93 过。两份本机捕获均待独立裁决。
+
+§1337 v4 E/F §13.1。Agent_Server 内运行 `python -X utf8 -m scripts.system_acceptance_inventory --output <新文件> [--evidence-root <历史 JUnit 目录> ...]`。仅核对目录指名文件，matched 仅对应历史摘要与指定函数范围，无目录为 not_checked。八模式均为本次 not_run，另六项 placeholder。实际 pytest 选择为 `python -X utf8 -m pytest <acceptance.target> -v -rs --tb=short`，隔离环境、开关、原命令与授权边界见 history.section。清单不启动任何测试或服务。
