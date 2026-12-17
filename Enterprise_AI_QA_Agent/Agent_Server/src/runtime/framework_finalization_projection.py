@@ -107,7 +107,7 @@ def require_partial_finalization(cur, settings, metadata, stage, asset):
 
 
 def prepare_finalization_projection(cur, settings, write, candidate):
-    """Before Session/message UPSERT, with the Session/owner/stage locks held."""
+    """Return protected IDs and the original locked for this transaction only."""
     stage, task = lock_projection_source(cur, settings, write)
     manifest = stage.source_manifest or {}
     _require(COMMIT_KEY not in manifest, "Committed finalization must use ACK recovery")
@@ -126,7 +126,7 @@ def prepare_finalization_projection(cur, settings, write, candidate):
         cur.execute(f"SELECT metadata FROM {settings.database.postgres_session_table} WHERE id=%s", (asset.binding.session_id,))
         merge_original_verifications((cur.fetchone()["metadata"] or {}).get("verification_results", []), asset)
     if input_id is None:
-        return {item.id for item in originals}
+        return {item.id for item in originals}, (stage, task)
     # The admitted input is not a derived message and must not be repurposed.
     cur.execute(f"SELECT role,content,metadata FROM {settings.database.postgres_message_table} "
         "WHERE id=%s AND session_id=%s FOR UPDATE", (input_id, asset.binding.session_id))
@@ -141,7 +141,7 @@ def prepare_finalization_projection(cur, settings, write, candidate):
         and candidates[0].content == asset.user_message.strip()
         and candidates[0].metadata.get("turn_id") == asset.binding.turn_id,
         "Admitted message is missing or changed in finalization")
-    return {item.id for item in originals} | {input_id}
+    return {item.id for item in originals} | {input_id}, (stage, task)
 
 
 def require_finalization_projection(cur, settings, session, asset, user_message_id):

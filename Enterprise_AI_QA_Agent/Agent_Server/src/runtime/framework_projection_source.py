@@ -84,7 +84,21 @@ def read_paused_projection_source(cur, settings, binding, stage, task_id, *, own
     return PausedProjectionSource(stage, owner, asset)
 
 
-def lock_projection_source(cur, settings, write):
+def lock_projection_source(cur, settings, write, *, prepared=None):
+    # Only formal cases have an independently locked RunItem checkpoint.
+    # Session finalization retains its original proof on this cursor. Recheck
+    # both physical rows after the Session write, including any trigger effects.
+    if prepared is not None and isinstance(prepared[0], ControlledCaseProjectionSource):
+        from src.runtime.framework_runtime_results import _require
+
+        stage, task = prepared
+        current = assert_runtime_owner(cur, settings, write.owner)
+        cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s FOR UPDATE",
+            (write.owner.task_id,))
+        _require(stage.owner == write.owner and current is not None and current.attempt == stage.locked.attempt
+            and current.item == stage.locked.item and cur.fetchone() == task,
+            "Formal projection source changed after the Session precheck")
+        return prepared
     return lock_result_source(cur, settings, write.owner, controlled_case_native=write.controlled_case_native,
         controlled_case_reader=write.controlled_case_reader)
 

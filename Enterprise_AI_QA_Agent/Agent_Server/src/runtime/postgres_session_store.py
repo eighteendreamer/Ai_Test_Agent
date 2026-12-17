@@ -1405,6 +1405,7 @@ class PostgresSessionStore:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
                 immutable_message_ids = frozenset()
+                projection_source = None
                 if framework_projection is not None:
                     from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, assert_runtime_owner
 
@@ -1413,22 +1414,19 @@ class PostgresSessionStore:
                     if framework_projection.runtime_result_asset_sha256 is not None:
                         from src.runtime.framework_finalization_projection import prepare_finalization_projection
 
-                        immutable_message_ids = prepare_finalization_projection(
+                        immutable_message_ids, projection_source = prepare_finalization_projection(
                             cur, self._settings, framework_projection, candidate)
                 self._save_session_in_transaction(
                     cur, candidate, continuation_approval_id,
                     continuation_lease_token, turn_lease_token,
                     immutable_message_ids=immutable_message_ids,
                 )
-                if framework_projection is not None and framework_projection.runtime_result_asset_sha256 is not None:
-                    projected = self._append_projected_events_in_transaction(
+                if projection_source is not None:
+                    inserted, projection_source = self._append_projected_events_in_transaction(
                         cur, session.id, events, framework_projection,
                         continuation_approval_id, continuation_lease_token, turn_lease_token,
-                        return_source=True)
-                    inserted.extend(projected[0])
-                    projection_source = projected[1]
+                        projection_source=projection_source)
                 else:
-                    projection_source = None
                     for event in events:
                         if event.session_id != session.id:
                             raise ValueError("Final event session_id does not match the session being saved.")
@@ -1961,11 +1959,12 @@ class PostgresSessionStore:
     def _append_projected_events_sync(self, session_id, events, write,
             continuation_approval_id, continuation_lease_token, turn_lease_token):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
-            return self._append_projected_events_in_transaction(cur, session_id, events, write,
+            inserted, _ = self._append_projected_events_in_transaction(cur, session_id, events, write,
                 continuation_approval_id, continuation_lease_token, turn_lease_token)
+            return inserted
 
     def _append_projected_events_in_transaction(self, cur, session_id, events, write,
-            continuation_approval_id, continuation_lease_token, turn_lease_token, *, return_source=False):
+            continuation_approval_id, continuation_lease_token, turn_lease_token, *, projection_source=None):
         """One existing collection writer for runtime and finalization events.
 
         Source reads and receipts stay on the caller's cursor. Finalization
@@ -1982,7 +1981,7 @@ class PostgresSessionStore:
         inserted = []
         self._assert_continuation_lease_sync(cur, session_id, continuation_approval_id, continuation_lease_token)
         self._assert_turn_lease_sync(cur, session_id, turn_lease_token)
-        stage, task = lock_projection_source(cur, self._settings, write)
+        stage, task = lock_projection_source(cur, self._settings, write, prepared=projection_source)
         receipt = _event_commits(stage, write.owner.binding, write.runtime_result_asset_sha256)
         for event in events:
             _prepare_event_projection(cur, self._settings, write, event, stage, task, receipt=receipt)
@@ -2001,7 +2000,7 @@ class PostgresSessionStore:
         self._assert_continuation_lease_sync(cur, session_id, continuation_approval_id, continuation_lease_token)
         self._assert_turn_lease_sync(cur, session_id, turn_lease_token)
         assert_runtime_owner(cur, self._settings, write.owner)
-        return (inserted, (stage, task)) if return_source else inserted
+        return inserted, (stage, task)
 
     def append_event_in_transaction(
         self, cur, session_id: str, event: ExecutionEvent,

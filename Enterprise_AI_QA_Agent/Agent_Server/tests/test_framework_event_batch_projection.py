@@ -97,7 +97,13 @@ async def test_finalization_event_collection_writes_one_receipt_inside_original_
     caplog.set_level(logging.INFO, logger="src.runtime.postgres_session_store")
     original_save = p.s.h.store._save_session_with_events_sync
     original_receipt = commits.save_event_projection_commits
-    current, collections, receipts = [], [], []
+    current, collections, receipts, reads = [], [], [], []
+    resolve = ControlledCaseResultReader.original_input_in_transaction
+
+    def read_original(self, cur, *args, **kwargs):
+        if current:
+            reads.append(cur)
+        return resolve(self, cur, *args, **kwargs)
 
     def save(session, events, *args, **kwargs):
         collections.append(list(events))
@@ -112,11 +118,13 @@ async def test_finalization_event_collection_writes_one_receipt_inside_original_
             receipts.append((cur, receipt))
         return original_receipt(cur, settings, projection, stage, receipt)
 
+    monkeypatch.setattr(ControlledCaseResultReader, "original_input_in_transaction", read_original)
     monkeypatch.setattr(p.s.h.store, "_save_session_with_events_sync", save)
     monkeypatch.setattr(commits, "save_event_projection_commits", record)
     await finalize(p)
     assert len(collections) == 1 and len(collections[0]) > 1
     assert len(receipts) == 1, "Finalization must use the same atomic collection receipt as runtime events"
+    assert reads == [receipts[0][0]], "Finalization must use one locked source on the receipt cursor"
     logged, = [row for row in caplog.records if row.getMessage() == "framework_finalization_event_batch_committed"]
     assert logged.receipt_write_count == 1 and logged.event_count == len(collections[0])
     expected = {event.id for event in collections[0]}
@@ -127,6 +135,30 @@ async def test_finalization_event_collection_writes_one_receipt_inside_original_
     assert checkpoint(p).checkpoint_payload["runtime_result_asset"] == p.result.result_asset.model_dump(mode="json")
     assert len(p.requests) == 2 and len(p.effects) == 1
     assert (await p.s.d.runs.get_item(p.s.item.id)).result_id is None
+
+
+@pytest.mark.asyncio
+async def test_finalization_does_not_restore_an_attempt_changed_after_message_precheck(projected_case, monkeypatch):
+    p = projected_case
+    save = p.s.h.store._save_session_in_transaction
+
+    def change_parts(cur, *args, **kwargs):
+        result = save(cur, *args, **kwargs)
+        attempt = p.s.d.runs._get_attempt_by_id(cur, p.s.attempt.id)
+        parts = attempt.checkpoint_payload["projection_receipts"]
+        assert parts.pop("snapshot_projection_commit")
+        p.s.d.runs._write_attempt(cur, attempt)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(p.s.h.store, "_save_session_in_transaction", change_parts)
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="projection source changed"):
+            await finalize(p)
+    parts = checkpoint(p).checkpoint_payload["projection_receipts"]
+    assert parts["snapshot_projection_commit"] and "application_projection_commit" not in parts
+    await finalize(p)
+    assert checkpoint(p).checkpoint_payload["projection_receipts"]["application_projection_commit"]
+    assert len(p.requests) == 2 and len(p.effects) == 1
 
 
 @pytest.mark.asyncio
