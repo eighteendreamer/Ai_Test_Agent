@@ -44211,3 +44211,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E/F §12–14、§17 | §1348、§1351–1353 | 06f7ca47c 运行时、v4-local 指定 23 项和源码复核 | 本机七模式 23 过，安全未跑 | 历史 9 条保留及上述外部 E3/E4、发布条件 | 本节同提交，见 git log |
+
+## 1354. v4 §13.4、P0/A1/A2/C，当前候选公共矩阵及前端构建（2026-12-17）
+
+承接 §1353 `b62137501`，运行时 `06f7ca47c`。在 Agent_Server 沿 §1351 现有 bigdata-major 的自有独立 PG19 55440、宿主 55439、Redis DB4，RUN_LIVE_RUSTFS_TESTS、QA_RUN_LIVE_RUSTFS_TESTS、QA_FRAMEWORK_WORKER_DIAGNOSTICS 设为 1。将方案的两组合并，追加图输入和最终投影，保留完整失败收集。使用 E:/MiniConda3/envs/Agent/python.exe。
+
+- `& $py -X utf8 .codex-logs/f1293_isolated_pg_db4.py tests/test_framework_native_terminal.py tests/test_framework_terminal_gap.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_native_interrupts.py tests/test_framework_checkpoint_fencing.py tests/test_framework_model_policy.py tests/test_framework_approval_recovery.py tests/test_framework_application_projection.py tests/test_framework_partial_projection_recovery.py tests/test_framework_graph_input_asset.py tests/test_framework_finalization_projection.py -v -rs --tb=short --basetemp=C:/f1354matrix --junitxml=.codex-logs/f1354matrix.xml`。544 过，0 failed/error/skip/deselect，2263.300 秒，JUnit SHA256 `7caeba9073af52bf09e0ed726d556314f70a01837d65b5a112746ffd32cac72c`。第一组原生终态 32、终态空窗 52、适配器 115、中断 14、checkpoint fence 14。第二组模型策略 63、审批恢复 31、应用投影 52、部分恢复 34。另有图输入 105、最终投影 32。§53、§1316 原 denied-after_applied 的 reconcile_after_commit 和 reconcile_before_commit 均在本批通过，严格 messages、原等待和租约未变。含官方 SDK 对本机模型、真实 PG/Redis、独立进程。test_framework_terminal_gap 中 LocalModelObjects 是跨进程本地替身，不能当作 RustFS 证明。
+- 350 次中继上行断连、2 次 WinError 10054。PG 锁和语句超时各 1 次，与 test_framework_checkpoint_fencing 的 100ms 等锁和 pg_sleep(0.3) 负例对应，两项均验证回滚复用。无 FATAL/PANIC。自有 PG 已停，55440 无响应，DB4 原三条永久空流不变，DB3 复核空无其他客户端。
+- agent_web 下 Node v22.22.1、npm 10.9.4，顺序执行 `npm.cmd run typecheck`、`npm.cmd test -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=../Agent_Server/.codex-logs/f1354web.xml`、`npm.cmd run build -- --outDir C:/f1354web`，退出均 0。85 文件 708 过，无失败、错误或跳过，107.27 秒，JUnit SHA256 `2698d68060c728bdeef9f0be4b663bebaa6cee59f657871d50392ab5b2aadbb7`。新目录构建 144 文件，Vite 提示外部目录不自动清空，未强制清空。index.html SHA256 `441f5fda5e23e8eef845dd6772b735b9581bfd2c1223897cc8d026ad159ea49d`。源码和产品指纹重算仍同 §1353。未重跑真实供应商、真实业务目标、全量其它后端或生产部署。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0/A1/A2/C §8–11、§13.4 | §52–54、§1316–1318、§1353–1354 | 06f7ca47c、11 个后端模块、agent_web | 后端 544 过，前端 708 过、类型检查与构建通过 | A3 Memory、B/C 其它矩阵、§1353 的外部验收和历史保留仍单列 | 本节同提交，见 git log |
