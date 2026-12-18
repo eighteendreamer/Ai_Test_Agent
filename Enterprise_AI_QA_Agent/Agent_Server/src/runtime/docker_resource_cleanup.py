@@ -47,6 +47,16 @@ def _matches(container: dict, allocation: dict) -> bool:
     )
 
 
+def docker_inventory_payload(allocation: dict, container_id: str) -> dict:
+    """Derive the inventory delivery from its durable intent and observed target."""
+    return {
+        **allocation["lease_record"], "schema_version": 1, "task_type": "cleanup_task",
+        "task_id": f"task_cleanup_orphan_{allocation['allocation_id']}_{container_id}",
+        "external_resource_id": container_id, "cleanup_reason": "orphan_inventory",
+        "created_at": allocation["created_at"].isoformat(),
+    }
+
+
 class DockerResourceCleanup:
     def __init__(self, settings, *, allocations=None, namespace="qa", docker=None) -> None:
         self._docker = docker or DockerManagementService(settings)
@@ -152,12 +162,7 @@ class DockerResourceCleanup:
             if allocation is None or not _matches(container, allocation):
                 LOGGER.warning("docker_inventory_unverified_resource", extra={"container_id": container["id"]})
                 continue
-            payload = {
-                **allocation["lease_record"], "schema_version": 1, "task_type": "cleanup_task",
-                "task_id": f"task_cleanup_orphan_{allocation['allocation_id']}_{container['id']}",
-                "external_resource_id": container["id"], "cleanup_reason": "orphan_inventory",
-                "created_at": allocation["created_at"].isoformat(),
-            }
+            payload = docker_inventory_payload(allocation, container["id"])
             # The Lua publish checks the current owner atomically and deduplicates
             # repeated scans. Redis failure leaves the durable intent for next time.
             if await manager.enqueue_orphan_cleanup(payload):

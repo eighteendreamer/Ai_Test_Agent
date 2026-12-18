@@ -1,5 +1,6 @@
 """The CLI fixture must observe server disconnect after disposing its pool."""
 from dataclasses import asdict, replace
+from datetime import datetime, timezone
 import json
 import os
 from threading import Timer
@@ -10,7 +11,9 @@ from redis.asyncio import Redis
 
 from src.core.config import get_settings
 from src.infrastructure.sqlalchemy_runtime import postgres_engine
+from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
 from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
+from src.runtime.resource_lease_manager import ResourceLease
 from tests.test_execution_worker_cli import isolated_runtime
 from tests.test_case_plan_run_creation import _wait_for_postgres_backend_exit
 from tests.test_resource_cleanup_worker import expired_lease
@@ -117,6 +120,76 @@ async def test_cli_docker_cleanup_requires_original_completion_and_drained_strea
             records = json.loads((tmp_path / "postgres-finally.json").read_bytes())
             assert [row["status"] for row in records.get("postgres_resource_cleanup_table", [])] == (
                 [] if state in {"missing", "no_table"} else [status])
+        finally:
+            await redis.delete(*keys)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", [
+    "paired", "inventory-first", "unpaired", "failed", "foreign", "wrong-id",
+    "wrong-lease", "wrong-target", "unbound", "wrong-binding", "pending", "wrong-source", "foreign-original",
+])
+async def test_cli_inventory_delivery_requires_bound_original_and_drained_pair(tmp_path, state):
+    # §1371–72: inventory and the normal release shared one operation and one SQL receipt.
+    async with Redis.from_url(os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"], decode_responses=True) as redis:
+        async with isolated_runtime(tmp_path) as (settings, _, _, _, _):
+            config = settings.orchestration
+            namespace, stream = config.resource_lease_namespace, config.cleanup_task_stream
+            group = config.redis_task_consumer_group + ":cleanup"
+            keys = (stream, config.browser_cleanup_task_stream, namespace + ":quota:limits",
+                namespace + ":fencing:docker")
+            await redis.xgroup_create(stream, group, id="0", mkstream=True)
+            await redis.xgroup_create(keys[1], config.redis_task_consumer_group + ":browser-cleanup",
+                id="0", mkstream=True)
+            await redis.hset(keys[2], "global:all", "1")
+            await redis.set(keys[3], "7")
+            lease = replace(expired_lease("docker", "slot", "a" * 64),
+                lease_token=uuid4().hex, allocation_id=uuid4().hex)
+            source = ResourceLease(**{k: v for k, v in asdict(lease).items()
+                if k in ResourceLease.__dataclass_fields__}, lease_expire_at=datetime.now(timezone.utc))
+            allocations = PostgresResourceAllocationStore(settings)
+            await allocations.initialize()
+            await allocations.prepare(lease.allocation_id, source, namespace=namespace, container_name="slot")
+            if state != "unbound":
+                await allocations.bind(lease.allocation_id, "b" * 64 if state == "wrong-binding"
+                    else lease.external_resource_id)
+            row = (await allocations.get_many([lease.allocation_id], namespace=namespace))[lease.allocation_id]
+            task_id = "task_cleanup_" + lease.lease_token
+            normal = dict(asdict(lease), task_type="cleanup_task", task_id=task_id, cleanup_stream=stream)
+            if state == "foreign-original":
+                normal["cleanup_stream"] = "foreign"
+            alias = dict(row["lease_record"], schema_version=1, task_type="cleanup_task",
+                task_id=f"task_cleanup_orphan_{lease.allocation_id}_{lease.external_resource_id}",
+                external_resource_id=lease.external_resource_id, cleanup_reason="orphan_inventory",
+                created_at=row["created_at"].isoformat())
+            alias.update({
+                "foreign": {"cleanup_stream": "foreign"}, "wrong-id": {"task_id": task_id},
+                "wrong-lease": {"lease_token": uuid4().hex}, "wrong-target": {"external_resource_id": "c" * 64},
+                "wrong-source": {"created_at": "2000-01-01T00:00:00+00:00"},
+            }.get(state, {}))
+            deliveries = [alias] if state == "unpaired" else [normal, alias]
+            if state == "inventory-first":
+                deliveries.reverse()
+            for payload in deliveries:
+                message_id = await redis.xadd(stream, {"payload": json.dumps(payload)})
+                assert await redis.xreadgroup(group, "worker", {stream: ">"})
+                if state != "pending" or payload is normal:
+                    assert await redis.xack(stream, group, message_id) == 1
+            store = PostgresResourceCleanupStore(settings)
+            await store.initialize()
+            await store.begin(task_id, lease, worker_id="worker", namespace=namespace)
+            status = "failed" if state == "failed" else "completed"
+            await store.finish(task_id, worker_id="worker", status=status, lease=lease,
+                error_type="DockerCommandError" if state == "failed" else None)
+            original = [await redis.dump(key) for key in keys]
+        try:
+            records = json.loads((tmp_path / "postgres-finally.json").read_bytes())
+            receipt, = records["postgres_resource_cleanup_table"]
+            assert (receipt["task_id"], receipt["status"]) == (task_id, status)
+            if state in {"paired", "inventory-first"}:
+                assert await redis.exists(*keys) == 0
+            else:
+                assert [await redis.dump(key) for key in keys] == original
         finally:
             await redis.delete(*keys)
 

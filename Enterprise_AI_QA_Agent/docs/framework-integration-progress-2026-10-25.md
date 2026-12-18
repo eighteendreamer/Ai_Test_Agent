@@ -44497,3 +44497,20 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/B §4、§10、§13 | §1377 | test_live_memory_vector_retrieval、test-quality-gates | 3 次独立红测，最终 57 过 1 skip | 真实 embedding 402、§1078、DB1 性能遗留、九条旧回执、E3/F | 本节同提交，见 git log |
+
+
+## 1378. v4 A3/E/F §10.1、§15、§17.2.4，盘点清理别名与正式回执配对（2026-12-18）
+
+承接 §1371–1372、1377。前述性能现场的 DB1 实际保留两轮 namespace，共 8 个键。只读复核得到 3 条 orphan_inventory 盘点交付，均能按 allocation_id、完整容器 ID、租约字段和 bound_at 对应原 PostgreSQL 分配及一个 completed 正常清理回执。盘点消息由生产 DockerResourceCleanup.reconcile 生成，本身没有 cleanup_stream，与 §1371 “DB1 已清理”文字不符。没有输出 lease_token 或其它敏感字段，也没有删除 DB1 历史键。
+
+先在真实独立 PG19、bigdata-major Redis 空 DB8 复现，新增 13 状态矩阵。旧夹具将合法盘点别名判为 foreign delivery，新增红测得到两场“期望 0、实际 4 个残留键”。最小修复仅提取生产盘点 payload 生成函数，并在测试收尾中增加严格配对证明。只有同时满足原普通交付、同一不可变 lease/allocation/container 身份、PG allocation 已绑定、盘点 payload 可由该原始记录精确重建、清理组已 ACK 且 lag 为零时才允许回收。failed/skipped、外域 stream、错误 task_id、租约或目标漂移、无绑定、未 ACK 和未配对样本均保留原键与原始 PostgreSQL 后像。没有放宽生产 Worker、回写失败回执或清理 DB1 历史数据。
+
+验证命令（固定 Python 为 E:/MiniConda3/envs/Agent/python.exe）：
+- .codex-logs/f1378p0.log：P0 Delta/native 与 denied-after-applied 精确样本 42 passed、0 failed、0 skip/deselect，临时 PG 已停止。
+- .codex-logs/f1378red.log：新增盘点配对红测 2 failed，保留失败证据。
+- .codex-logs/f1378wide.log：真实 PG19、Redis DB8 及现有测试扩大 140 passed、0 failed、0 skip/deselect，46.69s。包含 13 状态盘点矩阵和原资源清理/性能证据回归。py_compile 与限定 diff --check 通过。
+- 现场 DB1 仍为历史残留，未执行 FLUSHDB、删除或共享 PostgreSQL 重启。§1371 “DB1 本轮键由夹具清理”更正为“现场仍保留 8 个历史键，待独立人工/治理处理”。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E/F §10.1、§15、§17.2.4 | §1378 | docker_resource_cleanup、execution CLI fixture、inventory pairing matrix | 红测 2 失败；修复后 140 过；P0 42 过 | DB1 历史 8 键、typed-response Docker 时序失败、完整性能矩阵、D §1078、E3/F 发布门 | d869e9dbf |

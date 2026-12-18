@@ -121,6 +121,29 @@ class Processes:
             err.close()
 
 
+async def _verified_inventory_pairs(settings, namespace, inventory, originals):
+    """Only accept exact re-derivations of bound, normally delivered test leases."""
+    from src.runtime.docker_resource_cleanup import docker_inventory_payload
+    from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
+
+    if any(lease not in originals or not re.fullmatch("[a-f0-9]{32}", lease.allocation_id or "")
+            or not re.fullmatch("[a-f0-9]{64}", lease.external_resource_id or "")
+            for lease, _ in inventory):
+        return False
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        cur.execute("SELECT to_regclass(%s) AS existing", (settings.database.postgres_resource_allocation_table,))
+        if not cur.fetchone()["existing"]:
+            return False
+    allocations = await PostgresResourceAllocationStore(settings).get_many(
+        [lease.allocation_id for lease, _ in inventory], namespace=namespace)
+    for lease, payload in inventory:
+        row = allocations.get(lease.allocation_id)
+        if (not row or not row["bound_at"] or row["container_id"] != lease.external_resource_id
+                or payload != docker_inventory_payload(row, row["container_id"])):
+            return False
+    return True
+
+
 async def settle_owned_lease_cleanup(settings, suffix, redis_url):
     """Settle logical leases and retire only proven, ACKed Docker test state."""
     from src.infrastructure.redis_task_queue import QueuedTask
@@ -172,20 +195,27 @@ async def settle_owned_lease_cleanup(settings, suffix, redis_url):
                 return retain("active_leases")
             deliveries = [QueuedTask(message_id=message_id, payload=json.loads(fields["payload"]))
                 for message_id, fields in await pipe.xrange(stream)]
-            agents, containers = [], []
+            agents, containers, inventory = [], {}, []
             for delivery in deliveries:
                 payload = delivery.payload
-                if payload.get("task_type") != "cleanup_task" or payload.get("cleanup_stream") != stream:
+                if payload.get("task_type") != "cleanup_task":
                     return retain("foreign_delivery")
                 if is_owned_logical_agent(payload):
                     agents.append(delivery)
                 elif payload.get("resource_type") == "docker" and payload.get("external_resource_id"):
                     lease = ExpiredResourceLease.from_payload(payload)
-                    if payload.get("task_id") != "task_cleanup_" + lease.lease_token:
+                    if payload.get("cleanup_reason") == "orphan_inventory":
+                        inventory.append((lease, payload))
+                    elif payload.get("cleanup_stream") != stream:
+                        return retain("foreign_delivery")
+                    elif payload.get("task_id") != "task_cleanup_" + lease.lease_token:
                         return retain("docker_task_identity")
-                    containers.append((payload["task_id"], lease))
+                    else:
+                        containers[lease] = payload["task_id"]
                 else:
                     return retain("unverified_resource")
+            if inventory and not await _verified_inventory_pairs(settings, namespace, inventory, containers):
+                return retain("unverified_inventory_pair")
             store = PostgresResourceCleanupStore(settings)
             if containers:
                 if not await drained(pipe, stream, group + ":cleanup"):
@@ -196,7 +226,7 @@ async def settle_owned_lease_cleanup(settings, suffix, redis_url):
                         (settings.database.postgres_resource_cleanup_table,))
                     if not cur.fetchone()["existing"]:
                         return retain("missing_cleanup_table")
-                for task_id, lease in containers:
+                for lease, task_id in containers.items():
                     proof = await store.reconcile(task_id, lease, namespace=namespace)
                     if proof.receipt_task_id != task_id or proof.terminal_status != "completed":
                         return retain("docker_receipt_unproven")
