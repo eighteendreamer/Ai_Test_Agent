@@ -44597,3 +44597,12 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/C §4–§11、§13 | §1385 | framework_runtime_result_asset、framework_transcript_reader_admission | 真实 PG/Redis 60 过、0 skip | D §1078、E3/F 发布门、性能稳定性、历史残留治理 | 58a450e24 |
+
+
+## 1386. v4 D/E §13、§17.2，安全真实报告门环境核对（2026-12-18）
+
+承接 §1385。检查 `tests/test_security_evidence_live.py` 与 `tests/test_security_report_product.py` 的真实入口，测试固定要求 Docker 安全执行环境 `sha256:9520f0e11a5c74e80c758260e5ac2ad46bcae90fc0dda45670cb50b9f421c3d4`。本机 Docker inspect 返回 `No such image`。本轮未拉取新镜像、未替换 digest、未把宿主工具冒充 Kali，也未发起外部目标请求。故安全真实报告门保持待环境验收，之前已授权的 loopback 响应头范围不能证明固定安全执行环境可用。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E §13、§17.2 | §1386 | security_evidence_live、security_report_product | 固定镜像缺失，测试未运行 | 固定 Kali 镜像、D §1078、E3/F 发布门 | 79e632522 |
