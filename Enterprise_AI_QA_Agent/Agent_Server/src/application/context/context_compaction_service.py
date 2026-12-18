@@ -51,6 +51,16 @@ class ContextCompactionService:
         self._max_tail_messages = max_tail_messages
 
     def should_compact(self, session: SessionRecord) -> bool:
+        # Once a framework-native transcript has been published, its runtime
+        # owns cross-Turn coverage. Writing the legacy ``context_summary`` at
+        # this point would create two summary owners and the framework context
+        # reader would reject the mixed source on the next Turn.
+        if (session.metadata or {}).get("framework_transcript_asset") is not None:
+            logger.info(
+                "context_compaction_deferred_to_framework_transcript",
+                extra={"session_id": session.id},
+            )
+            return False
         summary_state = dict(session.metadata.get("context_summary") or {})
         covers_until = self._summary_coverage_index(session, summary_state)
         compactable = len(session.messages) - covers_until - self._max_tail_messages

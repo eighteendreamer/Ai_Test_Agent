@@ -133,6 +133,24 @@ async def test_maybe_compact_writes_summary_metadata():
 
 
 @pytest.mark.asyncio
+async def test_legacy_compactor_does_not_compete_with_published_framework_transcript():
+    """A native framework transcript owns cross-Turn summary coverage."""
+    stub = StubModelRuntimeService()
+    service = ContextCompactionService(stub, watermark=0.7, max_tail_messages=24)
+    session = _make_session(
+        60,
+        metadata={
+            "context_usage": {"prompt_tokens": 100000, "context_window": 128000},
+            "framework_transcript_asset": {"schema_version": 2, "runtime_kind": "deepagents"},
+        },
+    )
+
+    assert await service.maybe_compact(session) is None
+    assert "context_summary" not in session.metadata
+    assert stub.invocations == []
+
+
+@pytest.mark.asyncio
 async def test_maybe_compact_freezes_summary_coverage_by_message_identity():
     stub = StubModelRuntimeService()
     service = ContextCompactionService(stub, watermark=0.7, max_tail_messages=24)

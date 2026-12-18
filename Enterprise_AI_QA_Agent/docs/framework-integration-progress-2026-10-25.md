@@ -44276,3 +44276,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §10–11、A2-3 §8.2 | §1356–1358 | `session_service.py`、手动恢复与执行权测试 | 旧准入失租红测，最终 8＋3＋36 现场通过 | B/D/E/F 全范围矩阵、供应商质量门、生产存量与灰度回滚仍未完成 | 本节同提交，见 git log |
+
+## 1359. v4 B §4–5、§10.1，原生 transcript 发布后禁止 legacy compactor 争用摘要所有权（2026-12-18）
+
+承接 §1358 `fb38128d3`。B 阶段现有统一上下文服务在 `FrameworkContextService.prepare` 明确拒绝未迁移的 `context_summary`，但旧 `ContextCompactionService` 仍会在会话已有 `framework_transcript_asset` 时继续调用摘要模型并写入 legacy 摘要。这会让下一次 framework Turn 同时看到两个摘要所有者，属于 v4 §5.1 的来源混用缺陷。参考本项目已有的 `framework_context_rejected` 保护和单一 transcript 发布链，采用上游已发布原生资产作为摘要所有权边界。旧 compactor 只做确定性准入判断，发现原生资产后记录 `context_compaction_deferred_to_framework_transcript` 并退出，不发送模型、不写 legacy 元数据、不新增恢复分支。
+
+- f1359red 新增 `test_legacy_compactor_does_not_compete_with_published_framework_transcript`，旧实现实际写入摘要并返回 compaction 信息，1 红，证明冲突来自摘要所有权判断而非模型失败。
+- f1359green 运行 `E:/MiniConda3/envs/Agent/python.exe -m pytest tests/test_context_compaction.py -q -rs --tb=short`，23 过，0 skip/deselect，10.24 秒。跨层运行 `tests/test_framework_context_transcript.py tests/test_prompt_assembly_service.py tests/test_framework_turn_context.py tests/test_context_compaction.py`，104 过，0 skip/deselect，15.21 秒。`py_compile` 与限定 `git diff --check` 通过。
+- 本步只改变旧 compactor 的写入准入，不改变已发布 transcript 格式、framework reader、摘要模型协议或 legacy 会话行为。A3 清理历史 9 条无回执、P0 严格 messages、D/E/F 外部门仍按历史章节保留，不能由本步结果替代。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B §4–5、§10.1 | §1359 | `context_compaction_service.py`、`test_context_compaction.py` | 1 红→23 过，跨层 104 过 | Native summary 实际 E3、A3 九条历史无回执、D 供应商／独立评审、E 逐模式真实目标、F 跨机／生产灰度 | 本节同提交，见 git log |
