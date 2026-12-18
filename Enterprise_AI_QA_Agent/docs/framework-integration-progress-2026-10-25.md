@@ -44514,3 +44514,12 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E/F §10.1、§15、§17.2.4 | §1378 | docker_resource_cleanup、execution CLI fixture、inventory pairing matrix | 红测 2 失败；修复后 140 过；P0 42 过 | DB1 历史 8 键、typed-response Docker 时序失败、完整性能矩阵、D §1078、E3/F 发布门 | d869e9dbf |
+
+
+## 1379. v4 P0 §2、§8.2、§10–11、H07/H12，审批恢复全文件当前现场复验（2026-12-18）
+
+承接 §1378。使用当前源码、独立临时 PostgreSQL 19、bigdata-major Redis DB0，复验审批恢复、Delta 回放和原生终态三个完整测试文件。命令为 `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_framework_approval_recovery.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py -q -rs --tb=short --basetemp=C:/f1379p0 --junitxml=.codex-logs/f1379p0.xml`，结果 72 passed、0 failed、0 skip/deselect，424.82 秒；临时 PG 已 fast shutdown。保留 relay 的连接重置诊断输出，不把它转成测试失败。该全文件结果确认 §54 的 task_path/idx 顺序修复继续适用于当前源码，原生 messages 严格比较、Delta 父链分页、强杀后的兄弟收尾和不可重领均通过。它不关闭 A3 历史 8 个 DB1 键、性能现场 Docker 时序失败、D §1078、E3/F 发布门。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §2、§8.2、§10–11、H07/H12 | §1379 | approval_recovery、delta_replay_order、native_terminal | 当前全文件 72 过、0 skip | A3/E/F、D §1078、E3/F 发布门 | 08dbfe6a1 |
