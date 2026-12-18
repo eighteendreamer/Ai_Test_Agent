@@ -44344,3 +44344,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B §4–5、§10.1 | §1364 | framework context/transcript、prompt、compaction、runtime 测试 | 离线 117 过；真实存储参数 44 过 | B 的真实模型 E3，A3 历史 9 条，D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
+
+## 1365. v4 A3/F §10.1、§14.3、§17.2.5，资源清理回执现场矩阵复验（2026-12-18）
+
+承接 §1351、§1364。沿同一现有 Redis DB0 与独立 PG19 临时实例，运行资源清理、查询日志、结果提交和浏览器清理回执身份矩阵。测试只创建和清理自身带 UUID 的资源、租约和回执，未修改共享 PostgreSQL 19/main，未执行 Redis FLUSHDB。
+
+- `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_resource_cleanup_worker.py tests/test_resource_cleanup_query_journal.py tests/test_resource_cleanup_result_commit.py tests/test_browser_cleanup_query.py tests/test_browser_cleanup_receipt_identity.py -q -rs --tb=short --basetemp=C:/f1365cleanup --junitxml=.codex-logs/f1365cleanup.xml`，222 过、0 失败、0 skip/deselect，112.87 秒。
+- 覆盖正常清理回执、适配器返回但回执未知、查询历史绑定、异域/漂移拒绝、并发结算、浏览器关闭范围和终态不可重领。中继断连提示未形成 pytest failure，临时 PG 已正常 fast shutdown。
+- 本步复验 A3/F 本地 E2 清理契约，历史 9 条缺回执仍保持只读 `unknown`，未补写、未重试、未释放配额。D 供应商、E 真实目标和 F 跨机/生产灰度仍未完成，`release_ready=false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/F §10.1、§14.3、§17.2.5 | §1365 | cleanup worker/query/result、browser cleanup 测试 | 222 过，0 skip/deselect | 历史 9 条缺回执，D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
