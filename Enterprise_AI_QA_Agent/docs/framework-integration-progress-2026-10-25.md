@@ -44300,3 +44300,11 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/A3 §10–11、§13.3 | §1355、§1358、§1360 | 现有 `session_service.py`、暂停子代理与证据测试 | 三个历史现场失败均在当前代码通过，2＋1 过 | A3 历史 9 条缺回执、D/E/F 外部与发布门仍未完成 | 本节同提交，见 git log |
+
+## 1361. v4 D/E/F §13.1–§17.2，当前系统接受清单与质量门状态复核（2026-12-18）
+
+承接 §1360 `a2c032a1e`。在 Agent 环境运行 `E:/MiniConda3/envs/Agent/python.exe -m pytest tests/test_system_acceptance_inventory.py tests/test_quality_gate_reporting.py -q -rs --tb=short`，16 过，0 skip/deselect，34.98 秒。该结果只证明清单读取、质量门状态分类和历史证据引用逻辑通过；清单仍明确 `release_ready=false`，跨机／生产存量／灰度回滚、供应商质量门、独立人工评分和逐模式真实目标仍是未完成出口，未因本次复核改变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E/F §13.1–§17.2 | §1361 | `system_acceptance_inventory`、`quality_gate_reporting` | 16 过，0 skip/deselect | release_ready=false；外部真实验收、跨机与生产发布门未关闭 | 本节同提交，见 git log |
