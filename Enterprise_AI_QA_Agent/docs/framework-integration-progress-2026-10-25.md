@@ -44428,3 +44428,14 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F §15、§17.2.4 | §1371 | `isolated_live_services.py`、`test_isolated_live_services.py`；性能 live 夹具 | 空逻辑库入口 2 过；性能现场 9 过/1 失败/20 skip | typed-response 超时失败、其余性能目标与 JMeter/跨机/生产发布门、D 供应商与 E3/F | 本节同提交，见 git log |
+
+## 1372. v4 E/F §15、§17.2.4，typed-response 性能现场重放与清理窗口失败保留（2026-12-18）
+
+承接 §1371。先用已保存的同一 `jmeter-filter.jmx`、已缓存 `alpine/jmeter:5.6.3` 和本机 loopback 目标独立重放，2 秒完成、36 个请求、退出码 0；证明 filter 类型抽取和 JMeter 适配器不存在确定性语义死锁。该重放不是完整 AgentServer 现场验收，仅用于区分引擎缺陷与宿主时序。
+
+- 单独运行 typed-response 全 live 用例，使用现有 bigdata-major Redis DB1 与独立 PG19，结果 1 failed，296.03 秒。失败发生在第 35 个清理回执：资源清理 Worker 的 `docker ps` 返回非零并先提交 `DockerCommandError` failed 回执；随后同一任务完成只读 `container_absent` 查询、absence 回执和配额释放。测试在中间 failed 状态即按契约失败，未把后续对账倒写成通过。
+- 该结果与 §1371 的 JMeter启动超时共同指向当前宿主 Docker/共享资源时序不稳定，而不是 typed-response 断言缺陷。没有吞异常、没有重试清理、没有修改租约算法或清空 Redis；现有失败 JUnit 为 `.codex-logs/f1371typed-rerun.xml`，现场证据目录为 `C:/f1371typed-rerun`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F §15、§17.2.4 | §1372 | typed-response live、Docker cleanup receipt | 独立 JMX 重放通过；完整 typed-response 仍 1 失败 | 清理窗口/宿主资源稳定性、完整性能矩阵与 JMeter 现场、E3/D/F 发布门 | 本节同提交，见 git log |
