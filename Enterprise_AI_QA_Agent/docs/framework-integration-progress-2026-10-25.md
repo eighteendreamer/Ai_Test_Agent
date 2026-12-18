@@ -44321,3 +44321,14 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3 §10.2、§17.2 | §1362 | `isolated_live_services.py`、`test_isolated_live_services.py` | 3 红→22 过；现有 DB0 向量矩阵 144 过 | A3 历史 9 条缺回执，D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
+
+## 1363. v4 A3 §10.2、§10.3、H06/H07，Case Embedding 副本与完成回执现场矩阵（2026-12-18）
+
+承接 §1362。沿同一 `f1362_existing_redis_pg.py` 现场入口，继续使用 bigdata-major 内 PostgreSQL 19 二进制建立独立临时目录，经 55439 中继连接；Redis 复用已确认加载 RediSearch 的现有 DB0/6379。Case Embedding 测试自身使用 `qa:test:case-replica:<uuid>` 等唯一命名空间，finally 只删除本场索引和键，不执行 FLUSHDB，也不连接共享 PostgreSQL main。
+
+- `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_case_embedding_completion.py tests/test_case_embedding_application.py -q -rs --tb=short --basetemp=C:/f1363case --junitxml=.codex-logs/f1363case.xml`，116 过、0 失败、0 skip/deselect，187.72 秒。覆盖副本发布、丢 ACK 只读对账、目标漂移、并发修复、完成回执原子性、取消与终态不可重领。
+- PostgreSQL 日志中的列缺失和受控完成回执异常来自测试故障注入，均对应通过的负例断言；另有中继断连提示。临时 PG 已正常 fast shutdown。该结果关闭 A3 Case Embedding 本地 E2 出口，不代表历史 9 条无回执已补齐，也不代表外部供应商、真实目标、跨机或生产发布门完成。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3 §10.2、§10.3、H06/H07 | §1363 | Case Embedding replica、receipt、completion 测试 | 116 过，0 skip/deselect | A3 历史 9 条缺回执，D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
