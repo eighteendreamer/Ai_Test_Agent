@@ -44606,3 +44606,13 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E §13、§17.2 | §1386 | security_evidence_live、security_report_product | 固定镜像缺失，测试未运行 | 固定 Kali 镜像、D §1078、E3/F 发布门 | 79e632522 |
+
+## 1387. v4 D/E §13、§17.2，固定安全镜像拉取容量阻塞与归属确认（2026-12-18）
+
+承接 §1386。为完成安全真实报告门，先按用户边界复用本机环境并核对固定镜像 `vxcontrol/kali-linux` 的 digest `sha256:9520f0e11a5c74e80c758260e5ac2ad46bcae90fc0dda45670cb50b9f421c3d4`。`docker image inspect` 返回 `No such image`，本机现有镜像列表未发现 Kali 或同 digest 替代物。依据“本地确实没有才拉取”的边界，尝试从 Docker Hub 拉取该固定 digest。注册表清单显示单层约 4.01 GB，另有约 771 MB、155 MB 等大层；考虑当前 Docker 磁盘占用和共享服务稳定性，在完成约 59 MB 进入 4.01 GB 大层时主动中止。中止后再次 `docker image inspect` 仍为 `No such image`，未创建安全容器、未连接外部目标、未修改项目配置、未重启或改动 `bigdata-major`。现有可用镜像仍只有既有业务/测试镜像，不能以其它镜像冒充固定安全执行环境。
+
+本轮实际出口：固定 digest 缺失事实可复现，安全真实测试未运行，不产生通过或失败结论。此前已授权的本机 loopback `http_headers_probe` 范围仍受固定镜像门约束，需在有足够 Docker 磁盘且明确保留该固定镜像的环境中继续。`release_ready` 保持 `false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E §13、§17.2 | §1387 | security_evidence_live、security_report_product | inspect 确认缺失；固定 digest 拉取因约 4.01 GB 大层主动中止；安全门 0 运行 | 固定 Kali 镜像可用环境、D §1078、E3/F 发布门 | 本节同提交，见 git log |
