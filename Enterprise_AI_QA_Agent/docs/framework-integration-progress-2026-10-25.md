@@ -44678,3 +44678,13 @@ Agent_Server 下 `$py -X utf8 -m pytest tests/test_performance_jmeter_adapter.py
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12、§13、H11 | §1392–1393 | request_validation、test_performance_jmeter_adapter、test-quality-gates | 12 红转绿，扩大 149 过，72 份历史判定不变 | JMeter 现场超时、完整矩阵、外部与发布门保留 | 本节同提交，见 git log |
+
+## 1394. v4 F §14、§17.2，四协议归档审批接管与原回执复核（2026-12-19）
+
+承接 §1393 605960bb5。补跑 §1389 受环境开关限制的 12 场和所在两文件全部契约。使用 bigdata-major 内独立 PG19 数据目录和 55440 端口、宿主 loopback 55439、空 Redis DB8、MySQL、RustFS。开启 RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS，QA_EXISTING_EMPTY_REDIS_DATABASE=8。Agent_Server 下 `$py -X utf8 .codex-logs/f1371_existing_empty_redis_pg.py tests/test_ai_stream_release_compatibility.py tests/test_ai_stream_worker_capabilities.py -v -rs --tb=short --basetemp=C:/f1394sdk --junitxml=.codex-logs/f1394sdk.xml`，22 过，0 失败、错误、skip/deselect，562.95 秒。停机后 55440 无响应，DB8 键数 0，仅核对客户端。
+
+核对四组 sdk-release-compatibility.json 和 12 份 sdk-capability 原件。Chat Completions、Responses、Anthropic、Gemini 绑定均为 605960bb5。旧制品、无执行能力读者分别以 framework_release_artifact_unavailable、framework_ai_stream_load_unavailable 暂缓。初次领取无额外写入，物理尝试 1、模型调用 0。审批暂缓未修改原件，完成后每场本机合成端点调用合计 5 次，ACK、重复 ACK 和结算摘要一致，关闭写能力仍可只读确认。使用官方 SDK 与本机 HTTP、真实存储和归档进程，不涉及付费供应商、跨机部署或生产灰度。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A1/C/F §14、§17.2 | §1389、1394 | ai_stream_release_compatibility、ai_stream_worker_capabilities | 22 过，含原 12 项 | §1390 另 23 场、E3 与跨机 E4、D §1078 | 本节同提交，见 git log |
