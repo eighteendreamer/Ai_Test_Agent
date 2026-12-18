@@ -44586,3 +44586,14 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E/F §10.1、§17.2.4 | §1384 | Redis 逻辑库归属只读核对 | DB0 121 键分类完成；DB8 0 键 | DB1/5/6 历史治理、性能稳定性、D §1078、E3/F 发布门 | c86864cdc |
+
+
+## 1385. v4 B/C §4–§11、§13，真实 PG/Redis 资产与 transcript 回归（2026-12-18）
+
+承接 §1384。离线公共链路回归为 179 passed、89 skipped，其中 89 项是明确要求真实 PG/Redis 的资产与 transcript 场景。本轮复用 bigdata-major 内 PostgreSQL 19 二进制创建独立临时数据目录，Redis 使用空 DB8，未改共享 PostgreSQL、未拉镜像。
+
+命令为 `$py -X utf8 .codex-logs/f1391_b_c_helper.py -q -rs --tb=short --junitxml=.codex-logs/f1391bc.xml`，覆盖 `tests/test_framework_runtime_result_asset.py` 与 `tests/test_framework_transcript_reader_admission.py`，结果 **60 passed、0 skipped，145.18s**。验证了结果资产持久化、恢复边界、transcript admission、PG/Redis 读写、消息阶段材料和未知状态保留。中继强杀产生的 ConnectionResetError 仅作为现场诊断，未吞为成功。临时 PG 已停止，DB8 由夹具回空。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/C §4–§11、§13 | §1385 | framework_runtime_result_asset、framework_transcript_reader_admission | 真实 PG/Redis 60 过、0 skip | D §1078、E3/F 发布门、性能稳定性、历史残留治理 | 58a450e24 |
