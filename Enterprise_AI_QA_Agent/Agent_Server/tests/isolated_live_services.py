@@ -21,13 +21,27 @@ REDIS_TARGET = ("127.0.0.1", 56379, 15)
 REDIS_DATABASE_ENV = "QA_ISOLATED_REDIS_DATABASE"
 REDIS_CONTAINER_ENV = "QA_ISOLATED_REDIS_CONTAINER"
 REDIS_HOST_PORT_ENV = "QA_ISOLATED_REDIS_HOST_PORT"
+USE_EXISTING_REDIS_ENV = "QA_USE_EXISTING_REDIS"
 ALLOWED_REDIS_DATABASES = frozenset({11, 12, 13, 14, 15})
 REDIS_VECTOR_CONTAINER_PREFIX = "aiqa-v4-redis-test-vector-"
+EXISTING_REDIS_TARGET = ("127.0.0.1", 6379, 0)
 PGVECTOR_VERSION = "0.8.6"
 
 
 def _isolated_redis_target(environment: MutableMapping[str, str]) -> tuple[str, int, int]:
     raw_database = str(environment.get(REDIS_DATABASE_ENV, REDIS_TARGET[2])).strip()
+    use_existing = str(environment.get(USE_EXISTING_REDIS_ENV, "")).strip() == "1"
+    if use_existing:
+        if raw_database != "0":
+            raise ValueError(
+                f"{USE_EXISTING_REDIS_ENV}=1 requires {REDIS_DATABASE_ENV}=0"
+            )
+        raw_port = str(environment.get(REDIS_HOST_PORT_ENV, "6379")).strip()
+        if raw_port != "6379":
+            raise ValueError(
+                f"{USE_EXISTING_REDIS_ENV}=1 requires {REDIS_HOST_PORT_ENV}=6379"
+            )
+        return EXISTING_REDIS_TARGET
     if raw_database == "0":
         container = str(environment.get(REDIS_CONTAINER_ENV, "")).strip()
         raw_port = str(environment.get(REDIS_HOST_PORT_ENV, "")).strip()
@@ -207,9 +221,10 @@ def _docker_inspect(container_name: str, format_string: str) -> str:
 
 def verify_isolated_containers(environment: MutableMapping[str, str] | None = None) -> None:
     environment = environment if environment is not None else os.environ
-    redis_container = _isolated_redis_container(environment)
     redis_target = _isolated_redis_target(environment)
-    for container_name in (POSTGRES_CONTAINER, redis_container):
+    use_existing = str(environment.get(USE_EXISTING_REDIS_ENV, "")).strip() == "1"
+    redis_container = None if use_existing else _isolated_redis_container(environment)
+    for container_name in (POSTGRES_CONTAINER, *(() if redis_container is None else (redis_container,))):
         if _docker_inspect(container_name, "{{.State.Status}}") != "running":
             raise RuntimeError(f"Required isolated test container is not running: {container_name}")
 
@@ -217,11 +232,12 @@ def verify_isolated_containers(environment: MutableMapping[str, str] | None = No
         _docker_inspect(POSTGRES_CONTAINER, "{{json .NetworkSettings.Ports}}")
     )
     postgres_mounts = json.loads(_docker_inspect(POSTGRES_CONTAINER, "{{json .Mounts}}"))
-    redis_ports = json.loads(_docker_inspect(redis_container, "{{json .NetworkSettings.Ports}}"))
     assert_service_port_binding(POSTGRES_CONTAINER, postgres_ports, 5432, POSTGRES_TARGET[1])
     assert_postgres_data_volume(postgres_mounts)
-    assert_service_port_binding(redis_container, redis_ports, 6379, redis_target[1])
-    if redis_target[2] == 0:
+    if redis_container is not None:
+        redis_ports = json.loads(_docker_inspect(redis_container, "{{json .NetworkSettings.Ports}}"))
+        assert_service_port_binding(redis_container, redis_ports, 6379, redis_target[1])
+    if redis_target[2] == 0 and redis_container is not None:
         redis_mounts = json.loads(_docker_inspect(redis_container, "{{json .Mounts}}"))
         assert_vector_redis_container_is_ephemeral(redis_mounts)
 

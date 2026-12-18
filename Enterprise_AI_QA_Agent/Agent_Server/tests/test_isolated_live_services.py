@@ -95,6 +95,44 @@ def test_isolated_environment_can_select_db0_only_for_an_explicit_vector_contain
     assert_isolated_settings(settings, redis_target=("127.0.0.1", 56381, 0))
 
 
+def test_isolated_environment_can_explicitly_select_the_existing_bigdata_redis_db0():
+    environment = {
+        "QA_USE_EXISTING_REDIS": "1",
+        "QA_ISOLATED_REDIS_DATABASE": "0",
+        "QA_ISOLATED_REDIS_HOST_PORT": "6379",
+    }
+
+    configure_isolated_environment(environment)
+
+    expected = "redis://127.0.0.1:6379/0"
+    assert environment["DATABASE__REDIS_URL"] == expected
+    assert environment["QA_ISOLATED_RUNTIME_REDIS_URL"] == expected
+    settings = SimpleNamespace(database=SimpleNamespace(
+        postgres_host="127.0.0.1",
+        postgres_port=55439,
+        postgres_user="postgres",
+        postgres_database="qa_agent_test",
+        redis_url=expected,
+    ))
+    assert_isolated_settings(settings, redis_target=("127.0.0.1", 6379, 0))
+
+
+def test_existing_bigdata_redis_requires_db0_and_the_default_port():
+    with pytest.raises(ValueError, match="requires QA_ISOLATED_REDIS_DATABASE=0"):
+        configure_isolated_environment({
+            "QA_USE_EXISTING_REDIS": "1",
+            "QA_ISOLATED_REDIS_DATABASE": "15",
+            "QA_ISOLATED_REDIS_HOST_PORT": "6379",
+        })
+
+    with pytest.raises(ValueError, match="requires QA_ISOLATED_REDIS_HOST_PORT=6379"):
+        configure_isolated_environment({
+            "QA_USE_EXISTING_REDIS": "1",
+            "QA_ISOLATED_REDIS_DATABASE": "0",
+            "QA_ISOLATED_REDIS_HOST_PORT": "56379",
+        })
+
+
 def test_isolated_environment_rejects_db0_without_dedicated_vector_container():
     environment = {
         "QA_ISOLATED_REDIS_CONTAINER": "aiqa-v4-redis-test",
@@ -261,3 +299,27 @@ def test_isolated_container_preflight_checks_the_selected_redis_loopback_binding
     })
 
     assert any(name == "aiqa-v4-redis-test-fresh" for name, _ in inspected)
+
+
+def test_existing_bigdata_redis_preflight_does_not_inspect_or_restart_a_redis_container(monkeypatch):
+    inspected = []
+    postgres_ports = {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55439"}]}
+    postgres_mounts = [{"Type": "volume", "Name": "aiqa-v4-pg19-test-data",
+        "Destination": "/var/lib/postgresql"}]
+
+    def inspect(container_name, format_string):
+        inspected.append((container_name, format_string))
+        if format_string == "{{.State.Status}}":
+            return "running"
+        if format_string == "{{json .NetworkSettings.Ports}}":
+            return json.dumps(postgres_ports)
+        return json.dumps(postgres_mounts)
+
+    monkeypatch.setattr(isolated_services, "_docker_inspect", inspect)
+    verify_isolated_containers({
+        "QA_USE_EXISTING_REDIS": "1",
+        "QA_ISOLATED_REDIS_DATABASE": "0",
+        "QA_ISOLATED_REDIS_HOST_PORT": "6379",
+    })
+
+    assert all(name == "aiqa-v4-pg19-test" for name, _ in inspected)

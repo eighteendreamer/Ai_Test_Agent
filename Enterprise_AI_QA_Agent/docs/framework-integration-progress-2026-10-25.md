@@ -44308,3 +44308,16 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E/F §13.1–§17.2 | §1361 | `system_acceptance_inventory`、`quality_gate_reporting` | 16 过，0 skip/deselect | release_ready=false；外部真实验收、跨机与生产发布门未关闭 | 本节同提交，见 git log |
+
+## 1362. v4 A3 §10.2、§17.2，复用 bigdata-major 现有 Redis DB0 完成向量副本现场矩阵（2026-12-18）
+
+承接 §1361 与此前将 Redis 固定到 DB4 的现场失败。`RedisVectorStore.create_index` 已查证要求逻辑库 0，bigdata-major 当前 Redis 8.12.0 已加载 RediSearch 2.10.20；宿主只读核对 DB0 为 41 个既有业务键、0 个 `qa:vector:*` 键、0 个索引。此前“必须新建带 RediSearch 容器”的判断与当前环境事实不符，本步不拉镜像、不新建容器、不修改共享 PostgreSQL。
+
+- 先用旧现场入口把 Redis URL 从 DB4 改为现有 `redis://127.0.0.1:6379/0`，复现真实目标。PG 仍由 bigdata-major 内 PostgreSQL 19 二进制建立独立临时数据目录，经宿主 55439 中继，测试后停止；Redis 只使用 UUID 命名空间，索引和自身键在 fixture finally 删除，未执行 FLUSHDB，未触碰上述 41 个业务键。
+- `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_memory_vector_replica.py tests/test_memory_vector_replica_reconciliation.py tests/test_memory_vector_retrieval.py tests/test_redis_hot_memory_store.py tests/test_session_hot_memory_integration.py -q -rs --tb=short --basetemp=C:/f1362existing --junitxml=.codex-logs/f1362existing.xml`，144 过、0 失败、0 skip/deselect，157.41 秒。现场日志仅有中继连接关闭提示和临时 PG 正常 fast shutdown，无 ERROR/FATAL/PANIC；独立 PG 已停止。
+- 为防止后续入口再次把共享 DB0 误当独立临时容器，`tests/isolated_live_services.py` 增加显式 `QA_USE_EXISTING_REDIS=1` 选择，且强制 DB0/6379。默认隔离规则不变，DB0 仍拒绝未声明的专用 vector 容器；现有 Redis 模式不执行 Docker inspect、重启或清理。`tests/test_isolated_live_services.py` 新增 3 个红测转绿，覆盖显式选择、参数约束和不检查 Redis 容器。
+- `$py -m pytest tests/test_isolated_live_services.py -q -rs --tb=short --basetemp=C:/f1362isolated`，22 过、0 skip/deselect。`py_compile` 与限定 diff --check 通过。本步只关闭 A3 向量副本本地现场出口，A3 历史 9 条缺回执、D 供应商／独立人工评审、E 真实目标与 F 跨机／生产灰度仍未完成，`release_ready=false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3 §10.2、§17.2 | §1362 | `isolated_live_services.py`、`test_isolated_live_services.py` | 3 红→22 过；现有 DB0 向量矩阵 144 过 | A3 历史 9 条缺回执，D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
