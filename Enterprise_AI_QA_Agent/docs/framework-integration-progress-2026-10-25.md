@@ -44416,3 +44416,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/C §12.1、§16、H07 | §1370 | browser resource lease tests、compatibility exact nodeid | 租约专门 4 过；失败 nodeid 连续两次复跑过 | 兼容矩阵稳定性、真实目标、D/E/F 外部与发布门 | 本节同提交，见 git log |
+
+## 1371. v4 E/F §15、§17.2.4，复用 bigdata-major 现有 Redis 空逻辑库的性能现场准入与失败保留（2026-12-18）
+
+承接 §1370。性能现场第一次补充 `QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/0` 时，真实夹具因 bigdata-major DB0 已有 41 个业务键而按契约失败，第二次仅补环境变量仍得到 4 个失败，未执行 `FLUSHDB`、未删除 DB0 键。只读核对现有 Redis 逻辑库后确认 DB1、3、8、9 为空，未拉镜像、未新建容器。
+
+- 先补红测，要求现有 Redis 的非零逻辑库必须同时声明 `QA_USE_EXISTING_REDIS_EMPTY_DB=1`，且仅允许已核实为空的 DB1/3/8/9；原有 `QA_USE_EXISTING_REDIS=1` 仍固定 DB0，向量副本规则不变。新增入口通过后，`tests/test_isolated_live_services.py` 相关 2 项过。
+- 使用现有 bigdata-major Redis DB1、独立临时 PostgreSQL 19 和已缓存本地引擎运行性能现场组，未修改共享 PostgreSQL 19/main。命令为 `$env:QA_EXISTING_EMPTY_REDIS_DATABASE='1'; $env:RUN_LIVE_PERF_CORRELATION='1'; $env:RUN_LIVE_PERF_EVIDENCE='1'; $env:RUN_LIVE_PERF_PROJECT_BASELINE='1'; $env:RUN_LIVE_PERF_PUBLIC_HTTP='1'; $env:RUN_LIVE_PERF_TYPED_RESPONSE='1'; E:/MiniConda3/envs/Agent/python.exe -X utf8 .codex-logs/f1371_existing_empty_redis_pg.py ...`，实际 9 过、1 失败、0 误报通过；失败为 `test_actual_typed_response_and_header_constraints`，现场日志出现多次 `docker_resource_execution_timeout`/`performance_check_unavailable`，保留 `.codex-logs/f1371perf-live2.xml`。其余性能场景通过，未把失败样本从质量门移除。
+- 全量性能文件补充运行时因测试自身条件 20 skip，包含默认 JMeter/依赖、主机发现和请求体等需额外独立目标的场景；这些 skip 不计性能验收通过。独立临时 PG 已停止，DB1 本轮键由夹具清理；DB0 41 个业务键未触碰。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F §15、§17.2.4 | §1371 | `isolated_live_services.py`、`test_isolated_live_services.py`；性能 live 夹具 | 空逻辑库入口 2 过；性能现场 9 过/1 失败/20 skip | typed-response 超时失败、其余性能目标与 JMeter/跨机/生产发布门、D 供应商与 E3/F | 本节同提交，见 git log |

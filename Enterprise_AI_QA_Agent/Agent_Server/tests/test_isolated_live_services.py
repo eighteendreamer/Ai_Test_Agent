@@ -125,6 +125,38 @@ def test_existing_bigdata_redis_requires_db0_and_the_default_port():
             "QA_ISOLATED_REDIS_HOST_PORT": "6379",
         })
 
+
+def test_existing_bigdata_redis_can_explicitly_select_an_empty_secondary_database():
+    environment = {
+        "QA_USE_EXISTING_REDIS": "1",
+        "QA_USE_EXISTING_REDIS_EMPTY_DB": "1",
+        "QA_ISOLATED_REDIS_DATABASE": "1",
+        "QA_ISOLATED_REDIS_HOST_PORT": "6379",
+    }
+
+    configure_isolated_environment(environment)
+
+    expected = "redis://127.0.0.1:6379/1"
+    assert environment["DATABASE__REDIS_URL"] == expected
+    assert environment["QA_ISOLATED_RUNTIME_REDIS_URL"] == expected
+    settings = SimpleNamespace(database=SimpleNamespace(
+        postgres_host="127.0.0.1",
+        postgres_port=55439,
+        postgres_user="postgres",
+        postgres_database="qa_agent_test",
+        redis_url=expected,
+    ))
+    assert_isolated_settings(settings, redis_target=("127.0.0.1", 6379, 1))
+
+
+def test_existing_bigdata_redis_rejects_secondary_database_without_empty_marker():
+    with pytest.raises(ValueError, match="QA_USE_EXISTING_REDIS_EMPTY_DB=1"):
+        configure_isolated_environment({
+            "QA_USE_EXISTING_REDIS": "1",
+            "QA_ISOLATED_REDIS_DATABASE": "1",
+            "QA_ISOLATED_REDIS_HOST_PORT": "6379",
+        })
+
     with pytest.raises(ValueError, match="requires QA_ISOLATED_REDIS_HOST_PORT=6379"):
         configure_isolated_environment({
             "QA_USE_EXISTING_REDIS": "1",

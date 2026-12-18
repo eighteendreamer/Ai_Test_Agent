@@ -22,7 +22,9 @@ REDIS_DATABASE_ENV = "QA_ISOLATED_REDIS_DATABASE"
 REDIS_CONTAINER_ENV = "QA_ISOLATED_REDIS_CONTAINER"
 REDIS_HOST_PORT_ENV = "QA_ISOLATED_REDIS_HOST_PORT"
 USE_EXISTING_REDIS_ENV = "QA_USE_EXISTING_REDIS"
+USE_EXISTING_REDIS_EMPTY_DB_ENV = "QA_USE_EXISTING_REDIS_EMPTY_DB"
 ALLOWED_REDIS_DATABASES = frozenset({11, 12, 13, 14, 15})
+ALLOWED_EXISTING_EMPTY_REDIS_DATABASES = frozenset({1, 3, 8, 9})
 REDIS_VECTOR_CONTAINER_PREFIX = "aiqa-v4-redis-test-vector-"
 EXISTING_REDIS_TARGET = ("127.0.0.1", 6379, 0)
 PGVECTOR_VERSION = "0.8.6"
@@ -32,15 +34,23 @@ def _isolated_redis_target(environment: MutableMapping[str, str]) -> tuple[str, 
     raw_database = str(environment.get(REDIS_DATABASE_ENV, REDIS_TARGET[2])).strip()
     use_existing = str(environment.get(USE_EXISTING_REDIS_ENV, "")).strip() == "1"
     if use_existing:
-        if raw_database != "0":
-            raise ValueError(
-                f"{USE_EXISTING_REDIS_ENV}=1 requires {REDIS_DATABASE_ENV}=0"
-            )
         raw_port = str(environment.get(REDIS_HOST_PORT_ENV, "6379")).strip()
         if raw_port != "6379":
             raise ValueError(
                 f"{USE_EXISTING_REDIS_ENV}=1 requires {REDIS_HOST_PORT_ENV}=6379"
             )
+        if raw_database != "0":
+            if str(environment.get(USE_EXISTING_REDIS_EMPTY_DB_ENV, "")).strip() != "1":
+                raise ValueError(
+                    f"{USE_EXISTING_REDIS_ENV}=1 requires {REDIS_DATABASE_ENV}=0, or "
+                    f"{USE_EXISTING_REDIS_EMPTY_DB_ENV}=1 for an explicitly selected empty database"
+                )
+            if raw_database not in {str(database) for database in ALLOWED_EXISTING_EMPTY_REDIS_DATABASES}:
+                allowed = ", ".join(
+                    str(database) for database in sorted(ALLOWED_EXISTING_EMPTY_REDIS_DATABASES)
+                )
+                raise ValueError(f"{REDIS_DATABASE_ENV} must be one of {allowed}")
+            return EXISTING_REDIS_TARGET[0], int(raw_port), int(raw_database)
         return EXISTING_REDIS_TARGET
     if raw_database == "0":
         container = str(environment.get(REDIS_CONTAINER_ENV, "")).strip()
