@@ -44616,3 +44616,13 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E §13、§17.2 | §1387 | security_evidence_live、security_report_product | inspect 确认缺失；固定 digest 拉取因约 4.01 GB 大层主动中止；安全门 0 运行 | 固定 Kali 镜像可用环境、D §1078、E3/F 发布门 | 本节同提交，见 git log |
+
+## 1388. v4 A2/D §6.2、§13.4、§17.3，个人凭据与本地裁决当前源码回归（2026-12-18）
+
+承接 §1368、§1387。当前源码未改动，复验 A2 人工裁决所需的服务端个人身份和 D 本地兼容性裁决边界。个人凭据测试确认 principal 只由服务端配置的 token 摘要、subject、credential_id 和 permissions 产生，客户端 `actor_id`、`X-Actor-Id`、共享 Bearer、重复/过期/禁用/错误/未知凭据均不能伪造或取得裁决权限；配置序列化不落 plaintext secret，冷启动 Worker 仍保留凭据，权限检查再次核对 deadline。兼容性矩阵测试确认只有与原查询和 dispatch 证据严格配对、环境已核验且覆盖完整的固定单元才进入 assessed/passed，失败、未运行、环境不可用、来源漂移和额外未裁决 dispatch 不会被提升。
+
+命令为 `E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_operator_credentials.py tests/test_compatibility_matrix_adjudication.py tests/test_quality_gate_reporting.py -q -rs --tb=short --junitxml=.codex-logs/f1388-a2-d.xml`，结果 **78 passed、0 skipped、0 failed**，65.73 秒；仅有 Starlette anyio 弃用警告。未发送模型请求，未连接或修改共享 PostgreSQL/Redis，未改变质量门结论。该证据关闭本地 A2/D 身份与裁决逻辑出口，仍不关闭 D §1078 供应商质量门、独立人工实际评分、E3 真实目标、安全固定镜像、性能稳定性或 F 发布验收；`release_ready` 继续为 `false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/D §6.2、§13.4、§17.3 | §1388 | `test_operator_credentials.py`、`test_compatibility_matrix_adjudication.py`、`test_quality_gate_reporting.py` | 当前源码 78 过、0 skip | D §1078/独立人工评分、E3/安全/性能、F 发布门 | 本节同提交，见 git log |
