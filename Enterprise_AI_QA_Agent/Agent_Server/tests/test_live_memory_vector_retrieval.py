@@ -7,6 +7,8 @@ from uuid import uuid4
 from unittest.mock import AsyncMock
 
 import pytest
+from psycopg.errors import UndefinedTable
+from sqlalchemy.exc import ProgrammingError
 
 from src.application.context.memory_runtime_service import MemoryRuntimeService
 from src.application.context.memory_vector_rebuild_service import MemoryVectorRebuildService
@@ -19,11 +21,44 @@ from src.schemas.memory import MemorySearchRequest, MemoryWriteRequest
 from tests.live_postgres_config import LivePostgresTestConfig
 
 
+live_stores = pytest.mark.skipif(
+    not LivePostgresTestConfig().run_live_postgres_tests or os.getenv("RUN_LIVE_REDIS_VECTOR_TESTS") != "1",
+    reason="requires isolated PostgreSQL and explicit Redis vector tests on DB0",
+)
+
+
+@live_stores
+@pytest.mark.asyncio
+async def test_inactive_replica_propagates_one_real_missing_table_error(caplog):
+    suffix = uuid4().hex[:12]
+    settings = get_settings().model_copy(deep=True)
+    settings.database.postgres_memory_table = f"missing_mem_{suffix}"
+    store = PostgresVectorMemoryStore(settings)
+    store.search = AsyncMock(wraps=store.search)
+
+    class InactiveRedis(RedisVectorStore):
+        def active_key(self, entity):
+            return f"qa:test:{suffix}:active:{entity}"
+
+    redis = InactiveRedis(settings.database.redis_url)
+    try:
+        await redis.connect()
+        assert await redis.get_active_version(entity="memory") is None
+        request = MemorySearchRequest(query="fixture", metadata_filters={
+            "__query_embedding": [1., 0.], "__embedding_version": "missing-v1"})
+        with pytest.raises(ProgrammingError) as raised:
+            await MemoryRuntimeService(store, vector_store=redis)._search_memory(request)
+        assert isinstance(raised.value.orig, UndefinedTable)
+        assert settings.database.postgres_memory_table in str(raised.value)
+        store.search.assert_awaited_once_with(request)
+        assert not any(getattr(record, "reason", None) == "redis_unavailable" for record in caplog.records)
+    finally:
+        await redis.close()
+
+
 @pytest.mark.skipif(os.getenv("RUN_LIVE_MEMORY_EMBEDDING_PROVIDER") != "1",
                     reason="requires separately authorized RUN_LIVE_MEMORY_EMBEDDING_PROVIDER=1")
-@pytest.mark.skipif(not LivePostgresTestConfig().run_live_postgres_tests
-                    or os.getenv("RUN_LIVE_REDIS_VECTOR_TESTS") != "1",
-                    reason="requires isolated PostgreSQL and explicit Redis vector tests on DB0")
+@live_stores
 @pytest.mark.asyncio
 async def test_live_authoritative_retrieval_and_redis_outage():
     suffix = uuid4().hex[:12]

@@ -109,3 +109,19 @@ async def test_inactive_embedding_version_falls_back_without_querying_partial_in
     assert result[0].id == "fallback"
     vector.search.assert_not_awaited()
     store.search.assert_awaited_once_with(request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("active", [None, "v0"])
+async def test_inactive_replica_never_retries_or_relabels_database_failure(active, caplog):
+    service, store, vector, request = harness()
+    vector.get_active_version.return_value = active
+    failure = ConnectionError("private database error")
+    store.search.side_effect = [failure, [point("second-read")]]
+    with pytest.raises(ConnectionError) as raised:
+        await service._search_memory(request)
+    assert raised.value is failure
+    store.search.assert_awaited_once_with(request)
+    vector.search.assert_not_awaited()
+    assert not any(getattr(record, "reason", None) == "redis_unavailable" for record in caplog.records)
+    assert "private database error" not in caplog.text

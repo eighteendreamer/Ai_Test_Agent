@@ -44475,3 +44475,13 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/F §10.2、§17.3 | §1375 | test_live_memory_vector_retrieval、run_test_quality_gate、test_quality_gate_reporting、配置示例与测试契约 | 402 失败保留，2 红转绿，扩大 17 过 1 skip | 本机端到端检索待验，真实 embedding 未授权，§1078、旧回执及 E3/F 保留 | 本节同提交，见 git log |
+
+## 1376. v4 A3/B §4、§10.2、§15，Memory 检索只执行一次权威回退（2026-12-18）
+
+承接 §1375 1e7cadd2e。沿检索消费方查到 _search_memory 在 Redis try 块里对未激活版本执行 PG 查询，PG 出错被错记成 redis_unavailable 并再次读取。两条单元反例模拟首次失败、再次成功，原实现均 DID NOT RAISE。真实独立 PG19 和现有 Redis DB0 使用随机不存在的表与 active 指针，首次 f1376red 3 败 9 过，实库测试初版误期望裸 UndefinedTable。对照 postgres_runtime 与 test_project_schema_lifecycle，改为同时验证 SQLAlchemy ProgrammingError 和原 psycopg UndefinedTable，f1376pgred 1 败，Awaited 2 times，PG 日志 18:48:44.301 和 .308 同表报错。无额外模型调用。
+
+沿原 search_candidates 的数据库边界，提取只读 _redis_candidate_ids，区分无可用副本与空结果。PG 权威读取在 Redis 异常域之外，调用方直接收到第一次异常，原筛选和命中规则不变。Agent_Server 运行 `$py -X utf8 -m pytest tests/test_memory_vector_retrieval.py -q -rs --tb=short` 11 过。RUN_LIVE_REDIS_VECTOR_TESTS=1、RUN_LIVE_MEMORY_EMBEDDING_PROVIDER=0，`$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_live_memory_vector_retrieval.py::test_inactive_replica_propagates_one_real_missing_table_error tests/test_memory_vector_retrieval.py tests/test_memory_vector_replica.py tests/test_memory_embedding_runtime.py tests/test_memory_vector_rebuild.py tests/test_redis_vector_store.py tests/test_redis_vector_store_runtime.py tests/test_quality_gate_reporting.py::test_memory_retrieval_requires_separate_provider_authorization -q -rs --tb=short --junitxml=.codex-logs/f1376wide.xml` 63 过，0 skip/deselect，12.02s。PG 仅一次预期缺表错误，独立实例已停。py_compile、限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/B §4、§10.2 | §1376 | memory_runtime_service、test_memory_vector_retrieval、test_live_memory_vector_retrieval | 两单元及一真实故障红转绿，扩大 63 过 | 检索全链与新候选复验，§1375 外部门均保留 | 本节同提交，见 git log |

@@ -905,13 +905,10 @@ class MemoryRuntimeService:
         return MemoryVectorReplicaRepairResult(replica_operation_id=receipt.replica_operation_id,
             memory_id=record.id, source_updated_at=record.updated_at, redis_write_attempted=write_attempted)
 
-    async def _search_memory(self, request: MemorySearchRequest) -> list[MemoryPoint]:
-        """Redis supplies IDs only; PostgreSQL rechecks scope and computes scores."""
-        vector = request.metadata_filters.get("__query_embedding")
-        version = request.metadata_filters.get("__embedding_version")
-        if self._vector_store is None or not vector or not version:
-            return await self._memory_store.search(request)
-
+    async def _redis_candidate_ids(
+        self, request: MemorySearchRequest, vector: list[float], version: str,
+    ) -> list[str] | None:
+        """None means no usable replica. An empty list is a successful Redis query."""
         filters = {
             name: str(request.metadata_filters[name])
             for name in ("project_id", "environment", "case_version_id")
@@ -933,13 +930,13 @@ class MemoryRuntimeService:
                         "reason": "embedding_version_not_active",
                     },
                 )
-                return await self._memory_store.search(request)
+                return None
             candidates = await self._vector_store.search(
                 entity="memory", embedding_version=version, vector=vector,
                 top_k=max(request.top_k * 8, 40), filters=filters,
             )
             prefix = self._vector_store.prefix("memory", version)
-            point_ids = list(dict.fromkeys(
+            return list(dict.fromkeys(
                 item["id"][len(prefix):] for item in candidates
                 if isinstance(item.get("id"), str)
                 and item["id"].startswith(prefix) and len(item["id"]) > len(prefix)
@@ -951,6 +948,17 @@ class MemoryRuntimeService:
                 extra={"session_id": request.session_id, "embedding_version": version,
                        "reason": "redis_unavailable", "error_type": type(exc).__name__},
             )
+            return None
+
+    async def _search_memory(self, request: MemorySearchRequest) -> list[MemoryPoint]:
+        """Redis supplies IDs only; PostgreSQL rechecks scope and computes scores."""
+        vector = request.metadata_filters.get("__query_embedding")
+        version = request.metadata_filters.get("__embedding_version")
+        if self._vector_store is None or not vector or not version:
+            return await self._memory_store.search(request)
+
+        point_ids = await self._redis_candidate_ids(request, vector, version)
+        if point_ids is None:
             return await self._memory_store.search(request)
 
         # Stale or forged Redis metadata is never sufficient to hydrate a hit.
