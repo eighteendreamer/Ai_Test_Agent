@@ -44636,3 +44636,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14、§17.2、§17.3 | §1389 | 发布归档、启动、绑定、路由回滚、兼容性测试 | 119 过、12 明确 skip | E4 真实部署与恢复、D/E3、安全/性能门 | 本节同提交，见 git log |
+
+## 1390. v4 F §14.1、§14.3、§17.2，固定 wheelhouse 双隔离安装与制品导入（2026-12-18）
+
+承接 §1389。之前独立安装用例因未启用环境门而 skip，本轮使用已核验的 115 个原锁 wheel 缓存 `C:\Users\32734\.codex\test-evidence\enterprise-ai-qa-agent-20261201\f517-cache-wheels`，设置 `RUN_OFFLINE_RELEASE_INSTALL=1` 和 `QA_RELEASE_WHEELHOUSE`，未访问包索引。测试为 `E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_framework_independent_install.py -q -rs --tb=short --junitxml=.codex-logs/f1391-independent-install.xml`，结果 **1 passed、0 skipped、0 failed**，445.17 秒。
+
+该场景实际创建两套全新临时 Python 前缀，均使用 `pip install --no-index --only-binary=:all: --require-hashes -r requirements.lock`，随后执行 `pip check`；从两个固定提交归档并恢复制品，核验来源、安装环境、Worker 能力、主应用与 CLI 导入，并用官方 Deep Agents 图执行本地固定模型消息。临时环境在测试结束后清理，未启动 API/Worker 生产路由，未修改共享 PostgreSQL/Redis，也未下载新依赖。
+
+本轮关闭 F 的固定依赖与双隔离导入出口。仍未关闭真实四存储部署／审批恢复、E4 双制品运行与灰度回滚、性能稳定性、D §1078、E3 真实目标和安全固定镜像；`release_ready` 继续为 `false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14.1、§14.3、§17.2 | §1390 | `test_framework_independent_install.py`、原锁 wheelhouse、发布归档/Deep Agents 导入 | 两套隔离安装 1 过、0 skip | E4 真实四存储、D/E3、安全/性能、F 灰度回滚 | 本节同提交，见 git log |
