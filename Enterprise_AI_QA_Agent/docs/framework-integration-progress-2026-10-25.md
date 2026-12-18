@@ -44523,3 +44523,18 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0 §2、§8.2、§10–11、H07/H12 | §1379 | approval_recovery、delta_replay_order、native_terminal | 当前全文件 72 过、0 skip | A3/E/F、D §1078、E3/F 发布门 | 08dbfe6a1 |
+
+
+## 1380. v4 E/F §15、§17.2.4，typed-response 现场稳定性重放（2026-12-18）
+
+承接 §1372、§1378。复用 bigdata-major、现有缓存的 alpine/jmeter:5.6.3 与 grafana/k6:2.2.0，使用独立临时 PG19 和 Redis DB8，未拉镜像、未改共享 PostgreSQL。精确 nodeid 为 `tests/test_performance_typed_response_live.py::test_actual_typed_response_and_header_constraints`。
+
+- 第一次独立重放 `.codex-logs/f1380typed.xml`：**1 passed、0 skip，379.16s**。临时 PG 已停止，DB8 清理为空。Docker create/start/cleanup 回执均完整，保留中继强杀阶段的 ConnectionResetError 诊断。
+- 第二次独立重放 `.codex-logs/f1381typed.xml`：**1 failed、0 skip，400.83s**。失败发生在 typed-response 结果断言，现场日志记录 `docker_resource_execution_timeout` 和 `performance_check_unavailable`。JMeter/k6 进程退出码本身为 0，但一个 k6 string-null 期望通过的场景退出码为 -1；Docker 命令观测未出现非零退出。DB8 最终为空，临时 PG 已停止。
+- 该结果与 §1372 的 Docker `ps` 退出失败共同证明宿主 Docker/资源时序仍不稳定。一次通过、一次失败不足以关闭性能发布门，未放宽断言、未吞清理失败、未重试失败回执，也未修改租约或 Runner 代码。
+
+只读核对历史 DB5/DB6：DB5 有 8 条执行完成清理交付，DB6 有 5 条执行完成交付，均带外部资源身份；DB6 消费组 lag 为 1，DB5 无消费组。它们是历史性能现场残留，继续保留，未执行删除或 FLUSHDB。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F §15、§17.2.4 | §1380 | typed-response live、现有 JMeter/k6 与清理回执 | 1 过、1 失败，均为真实现场，失败证据保留 | 宿主 Docker 稳定性、完整性能矩阵、DB1/5/6 历史残留、D §1078、E3/F 发布门 | 9d80c2f61 |
