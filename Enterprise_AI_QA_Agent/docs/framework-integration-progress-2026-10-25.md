@@ -44288,3 +44288,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B §4–5、§10.1 | §1359 | `context_compaction_service.py`、`test_context_compaction.py` | 1 红→23 过，跨层 104 过 | Native summary 实际 E3、A3 九条历史无回执、D 供应商／独立评审、E 逐模式真实目标、F 跨机／生产灰度 | 本节同提交，见 git log |
+
+## 1360. v4 C/A3 §10–11、§13.3、H07/H11，复验短租约子代理停车与证据上传截止窗口（2026-12-18）
+
+承接 §1359 `f42ddea71`，复验 §1355 保留的三个现场失败样本。沿用项目现有 `bigdata-major` 容器内 PG19 二进制，独立临时数据目录与 55440/55439 端口、Redis DB4、现有 RustFS；未启动新镜像、未连接或重启共享 PostgreSQL 19/main。保留原 `messages`、owner fence、工具轨迹和未知效果断言。
+
+- `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; E:/MiniConda3/envs/Agent/python.exe -X utf8 .codex-logs/f1293_isolated_pg_db4.py "tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-killed-worker]" "tests/test_framework_paused_subagent_live.py::test_main_reader_authenticates_persisted_paused_child_domain[user-stage63-all-acks]" -q -rs --tb=short --basetemp=C:/f1360p0live --junitxml=.codex-logs/f1360p0live.xml`，2 过，235.23 秒，0 skip/deselect。`user-killed-worker` 与 `user-stage63-all-acks` 均在当前准入期心跳下完成停车、接管和恢复。日志有若干中继 `ConnectionResetError` 与独立 PG 锁等待，未见 ERROR/FATAL/PANIC；独立 PG 已停止，DB4 三条永久空流保持。
+- `$env:QA_RUN_LIVE_RUSTFS_TESTS='1'; E:/MiniConda3/envs/Agent/python.exe -X utf8 .codex-logs/f1293_isolated_pg_db4.py "tests/test_framework_model_evidence_cancellation.py::test_evidence_cancellation_retains_confirmed_references_without_continuing[failed-deadline-wire-response.bin-graph]" -q -rs --tb=short --basetemp=C:/f1360e --junitxml=.codex-logs/f1360e.xml`，1 过，17.91 秒，0 skip/deselect。失败上传在截止窗口仍保留确认的引用，未继续模型／工具或错误结算。
+- 这三项不再作为当前源码失败，但 §1355 的历史失败记录保留。该复验只关闭这三个样本的本机出口，不代表 A3 九条历史缺回执、D 供应商／独立评审、E 逐模式真实目标或 F 跨机／生产灰度通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/A3 §10–11、§13.3 | §1355、§1358、§1360 | 现有 `session_service.py`、暂停子代理与证据测试 | 三个历史现场失败均在当前代码通过，2＋1 过 | A3 历史 9 条缺回执、D/E/F 外部与发布门仍未完成 | 本节同提交，见 git log |
