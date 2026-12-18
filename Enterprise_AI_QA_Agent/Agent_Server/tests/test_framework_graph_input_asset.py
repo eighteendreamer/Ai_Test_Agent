@@ -1237,7 +1237,15 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
         raise AssertionError("projected pause resume must not invoke the graph again")
 
     monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", should_not_resume)
-    replay = await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
+    assert await h.tasks.renew_framework_execution(
+        running, h.settings.orchestration.turn_execution_lease_seconds)
+    replay_monitor = asyncio.create_task(asyncio.Event().wait())
+    try:
+        replay = await h.sessions.execute_claimed_resume(running, ownership_monitor=replay_monitor)
+    finally:
+        replay_monitor.cancel()
+        with suppress(asyncio.CancelledError):
+            await replay_monitor
     assert replay.output.id == response.output.id
     with pytest.raises(FrameworkMessageStageRecoveryRequired, match="completed result"):
         await h.tasks.finish(running, status="completed", result_status="waiting_approval")
@@ -1683,7 +1691,8 @@ def test_graph_verification_preparation_requires_stage19_and_exact_original_form
             parse_graph_input_asset(raw)
 
 @pytest.mark.asyncio
-async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(admission, monkeypatch):
+@pytest.mark.parametrize("admission_window", ["normal", "delayed", "lost"])
+async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(admission, monkeypatch, admission_window):
     import asyncio
     from contextlib import suppress
 
@@ -1756,10 +1765,47 @@ async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(a
     task_input = FrameworkManualResumeTaskInput.model_validate(running.input)
     observed = {}
 
+    heartbeats = []
+    renewals = []
+    keep_alive = h.sessions._keep_turn_execution_alive
+    begin = FrameworkMessageStages.begin_pause_resume
+    renew = h.tasks.renew_framework_execution
+
+    async def track_heartbeat(**kwargs):
+        heartbeats.append(asyncio.current_task())
+        return await keep_alive(**kwargs)
+
+    async def track_renewal(task, lease_seconds):
+        result = await renew(task, lease_seconds)
+        renewals.append((task.id, result))
+        return result
+
+    async def admit(stages, owner, continuation):
+        # §1358: the 2s lease elapsed before manual admission reached the
+        # original stage fence. Delay outside the lock, keeping the real PG clock.
+        if admission_window == "lost":
+            assert await h.store.renew_turn_execution(h.session_id, running.lease_token, 0)
+            await asyncio.wait_for(asyncio.Event().wait(), timeout=5)
+        if admission_window == "delayed":
+            await asyncio.sleep(2.1)
+            assert renewals and renewals[0] == (running.id, True)
+        return await begin(stages, owner, continuation)
+
+    if admission_window != "normal":
+        assert await renew(running, 2)
+        monkeypatch.setattr(h.sessions, "_turn_execution_lease_seconds", 2)
+        monkeypatch.setattr(h.sessions, "_turn_execution_heartbeat_seconds", .1)
+    monkeypatch.setattr(h.sessions, "_keep_turn_execution_alive", track_heartbeat)
+    monkeypatch.setattr(h.tasks, "renew_framework_execution", track_renewal)
+    monkeypatch.setattr(FrameworkMessageStages, "begin_pause_resume", admit)
+
     class RuntimeBoundaryReached(Exception):
         pass
 
     async def resume_turn(session_arg, snapshot_arg, **kwargs):
+        assert len(heartbeats) == 1 and not heartbeats[0].done()
+        if admission_window != "normal":
+            assert renewals and all(item == (running.id, True) for item in renewals)
         observed["owner"] = current_framework_owner()
         observed["session_id"] = session_arg.id
         observed["snapshot_id"] = snapshot_arg.id
@@ -1772,6 +1818,17 @@ async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(a
     monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", resume_turn)
     ownership_monitor = asyncio.create_task(asyncio.Event().wait())
     try:
+        if admission_window == "lost":
+            from src.runtime.store import ContinuationLeaseLostError
+
+            before = stages.get(origin.id, h.session_id, include_continuations=True)
+            with pytest.raises(ContinuationLeaseLostError, match="heartbeat cannot confirm ownership"):
+                await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
+            assert renewals[-1] == (running.id, False)
+            assert len(heartbeats) == 1 and heartbeats[0].done()
+            assert not observed
+            assert stages.get(origin.id, h.session_id, include_continuations=True) == before
+            return
         with pytest.raises(RuntimeBoundaryReached):
             await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
     finally:
@@ -1779,6 +1836,7 @@ async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(a
         with suppress(asyncio.CancelledError):
             await ownership_monitor
 
+    assert len(heartbeats) == 1 and heartbeats[0].done()
     assert observed == {
         "owner": running.runtime_owner,
         "session_id": h.session_id,

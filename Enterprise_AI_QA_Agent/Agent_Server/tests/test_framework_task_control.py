@@ -858,6 +858,36 @@ async def test_framework_heartbeat_failure_logs_safe_owner_identity_and_steady_w
 
 
 @pytest.mark.asyncio
+async def test_initial_resume_renewal_denied_has_no_interrupted_projection_to_wait_for():
+    from src.application.sessions.session_service import SessionService
+
+    service = object.__new__(SessionService)
+    service._turn_execution_lease_seconds = 2
+    service._turn_execution_heartbeat_seconds = .1
+    stop = asyncio.Event()
+    task = SimpleNamespace(runtime_owner=None)
+    settled = []
+
+    async def reject_renewal(current, seconds):
+        assert current is task and seconds == 2
+        return False
+
+    async def durable_interrupt(*_args):
+        settled.append("attempted")
+        return True
+
+    service._agent_task_store = SimpleNamespace(renew_framework_execution=reject_renewal)
+    service._is_durable_framework_user_interrupt = durable_interrupt
+    heartbeat = asyncio.create_task(service._keep_turn_execution_alive(
+        session_id="resume-before-admission", lease_token="test", stop_event=stop,
+        framework_task=task))
+    with pytest.raises(ContinuationLeaseLostError, match="heartbeat cannot confirm ownership"):
+        await asyncio.wait_for(service._await_owned_execution(
+            "resume-before-admission", heartbeat, asyncio.Event().wait, framework_task=task), timeout=1)
+    assert heartbeat.done() and not settled
+
+
+@pytest.mark.asyncio
 async def test_session_ownership_lost_log_includes_captured_framework_owner(caplog):
     from src.application.sessions.session_service import SessionService
     from src.runtime.store import ContinuationLeaseLostError

@@ -44260,3 +44260,19 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0/C/F §8.2、H07/H12 | §53–54、§1191、§1356–1357 | path_ordered_postgres_saver、test_framework_delta_replay_order | v2 39→2 次，v4 跨页 2 次，扩大 98 过 | 显式继续前续租窗口、候选复验与外部门 | 本节同提交，见 git log |
+
+
+
+## 1358. v4 C §10–11、A2-3 §8.2，手动恢复准入期持续续租与失租拒绝（2026-12-18）
+
+承接 §1357 `bc2280824`。真实失败样本是 §1357 的 `user-killed-worker` 显式继续，阶段 `begin_pause_resume` 在短租约到期后才检查执行权，随后恢复任务无法完成。固定版 SessionService 原调用链为 Worker 领取／开始 → `execute_claimed_resume` → `begin_pause_resume` → 快照与 GraphInput 读取 → `_run_owned_resume_locked`。原实现只在 `_run_owned_resume_locked` 图执行阶段启动 Session 心跳，准入和已有提交复用窗口没有同一心跳。依据同类 `execute_claimed_message` 的监视模式以及本项目 owner fence，采用外层一次心跳覆盖手动恢复全链路，保留当前 `assert_turn_execution`，不新增恢复分支、租约时长或超时。
+
+- f1358red 采用真实独立 PG19、Redis DB4、RustFS，旧实现的 `test_claimed_framework_pause_resume_executes_from_frozen_graph_input[True]` 在准入延迟后得到 `ContinuationLeaseLostError`，2 参数 1 败／23.29s，JUnit SHA256 `67f54984ac5021387094b1fa240156181559f45470a5dea6ff35aea99763f0`。同轮把“首次续租完成后才开始读取”的门槛加入后，现场停车样本再次在已有持锁等待中失败，f1358ready 1 败／409.95s，SHA256 `331092e08c89afc481becce7bd642ce33e52ae89eb04280a793bf1b8a31dff15`。该门槛随后移除，保留失败证据，不把它作为最终实现。
+- 最终实现为 `execute_claimed_resume` 在 Session 锁内先确认当前 turn lease，立即启动一个心跳任务，再由 `_await_owned_execution` 统一监督准入、提交复用和 Runtime。正常操作可以在当前有效租约下开始，心跳等待数据库行锁时不阻塞业务路径，阶段 UPDATE 仍复用 §1356 的提交前 owner fence。失租时 `_await_owned_execution` 等待清理并拒绝进入图，保留原阶段与应用投影。
+- f1358live 选择三种准入窗口、两个原暂停停车接管样本和手动恢复相关场景，8 过／259.522s，SHA256 `f92ebea5c0fc17937605365733df4aec038bc6755690b28ae7bfd7dabe2156ac`。其中 normal、delayed、lost 三场均过，`user-killed-worker` 与 `user-stage63-all-acks` 均过。手动恢复投影复用因测试复用已取消的外部 monitor 暴露旧测试前提，补为新的有效 monitor 并在重放前显式续租，f1358manual 三过／21.46s。
+- f1358ownership 运行 `tests/test_session_execution_ownership.py`，36 过／20.92s，无 skip/deselect，临时 PG 已停。f1358unit3 20 过、18 skip，skip 是未设置 `RUN_LIVE_POSTGRES_TESTS` 的同套事件集成参数，不能替代上述现场结果。新增首次续租拒绝负例 f1358stopred 1 过／21.04s，断言未产生中断投影。f1358cross 旧版扩大回归仍保留 3 失败的历史记录，最终相关现场子集已收敛。
+- 未启动新镜像，复用 `bigdata-major` 内 PG19 二进制和现有 Redis/RustFS。独立 PG 已自动停止，DB3 仍空且无其他客户端，DB4 原三条永久空流未改。生产路由、共享 PG19/main、供应商调用均未触碰。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §10–11、A2-3 §8.2 | §1356–1358 | `session_service.py`、手动恢复与执行权测试 | 旧准入失租红测，最终 8＋3＋36 现场通过 | B/D/E/F 全范围矩阵、供应商质量门、生产存量与灰度回滚仍未完成 | 本节同提交，见 git log |
