@@ -22,7 +22,7 @@ def test_cleanup_entrypoint_is_importable():
 def test_cleanup_entrypoint_registers_forced_docker_cleanup(monkeypatch):
     calls = []
 
-    async def list_containers(self):
+    async def list_containers(self, *, cleanup_filter):
         return [{"id": "a" * 64, "name": "qa-run-item-attempt"}]
 
     async def remove_container(self, container_id, *, force=False):
@@ -84,7 +84,7 @@ async def test_allocation_cleanup_rejects_unverified_container(wrong_field):
         async def get_many(self, *args, **kwargs):
             return {} if wrong_field == "missing_intent" else {lease.allocation_id: allocation}
     class Docker:
-        async def list_containers(self): return [container]
+        async def list_containers(self, *, cleanup_filter): return [container]
         async def remove_container(self, *args, **kwargs):
             raise AssertionError("Unverified resource must never be removed")
     cleanup = DockerResourceCleanup(Settings(), allocations=Allocations(), namespace="qa:test", docker=Docker())
@@ -110,7 +110,7 @@ async def test_docker_cleanup_accepts_original_allocation_across_binding_windows
             return {lease.allocation_id: allocation}
 
     class Docker:
-        async def list_containers(self):
+        async def list_containers(self, *, cleanup_filter):
             return [{"id": container_id, "name": "original", "labels": labels}]
 
         async def remove_container(self, target, *, force):
@@ -135,7 +135,7 @@ async def test_inventory_cursor_does_not_starve_orphan_after_live_entries():
     class Allocations:
         async def get_many(self, ids, **kwargs): return {key: records[key] for key in ids}
     class Docker:
-        async def list_containers(self): return containers
+        async def list_containers(self, *, cleanup_filter): return containers
     class Manager:
         namespace = "qa:test"
         def __init__(self): self.seen = []

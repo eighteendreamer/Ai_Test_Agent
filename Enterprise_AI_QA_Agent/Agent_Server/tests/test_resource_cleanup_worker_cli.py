@@ -17,6 +17,31 @@ from src.core.config import get_settings
 from src.cli.run_resource_cleanup_worker import _run_workers
 
 
+def assert_cleanup_settings(settings):
+    from tests.isolated_live_services import _isolated_redis_target, assert_isolated_settings
+
+    # Use the same explicit target as the isolated runner in parent and child.
+    # DB0 belongs to the vector fixtures and cannot host cleanup deliveries.
+    target = _isolated_redis_target(os.environ)
+    if target[2] == 0:
+        raise ValueError("Cleanup tests require a dedicated nonzero Redis database")
+    assert_isolated_settings(settings, redis_target=target)
+
+
+@pytest.mark.parametrize("selected,actual,marked", [("0", "0", "1"), ("9", "8", "1"), ("9", "9", "0")])
+def test_cleanup_cli_rejects_shared_unmarked_or_mismatched_redis(monkeypatch, selected, actual, marked):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("QA_USE_EXISTING_REDIS", "1")
+    monkeypatch.setenv("QA_USE_EXISTING_REDIS_EMPTY_DB", marked)
+    monkeypatch.setenv("QA_ISOLATED_REDIS_DATABASE", selected)
+    monkeypatch.setenv("QA_ISOLATED_REDIS_HOST_PORT", "6379")
+    database = SimpleNamespace(postgres_host="127.0.0.1", postgres_port=55439,
+        postgres_database="qa_agent_test", postgres_user="postgres", redis_url=f"redis://127.0.0.1:6379/{actual}")
+    with pytest.raises(ValueError, match="Redis|QA_USE_EXISTING_REDIS_EMPTY_DB"):
+        assert_cleanup_settings(SimpleNamespace(database=database))
+
+
 class _StopAwareWorker:
     def __init__(self) -> None:
         self.started = asyncio.Event()
@@ -116,10 +141,8 @@ def test_sigterm_stops_cleanup_workers_in_an_independent_process():
 )
 @pytest.mark.parametrize("with_inflight_cleanup", [False, True], ids=["idle", "inflight-receipt"])
 def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm(with_inflight_cleanup):
-    from tests.isolated_live_services import assert_isolated_settings
-
     settings = get_settings()
-    assert_isolated_settings(settings)
+    assert_cleanup_settings(settings)
     namespace = f"qa:test:cleanup-cli:{uuid4().hex}"
     stream = f"{namespace}:cleanup"
     resource_id = f"cleanup-cli-{uuid4().hex}"
@@ -185,13 +208,13 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm(with_inflig
 
         from src.application.docker_management_service import DockerManagementService
         from src.core.config import get_settings
-        from tests.isolated_live_services import assert_isolated_settings
+        from tests.test_resource_cleanup_worker_cli import assert_cleanup_settings
         from src.runtime.redis_task_worker import RedisTaskWorker
         from src.runtime.resource_cleanup_worker import ResourceCleanupWorker
         import src.runtime.browser_resource_cleanup as browser_cleanup
 
         settings = get_settings()
-        assert_isolated_settings(settings)
+        assert_cleanup_settings(settings)
         namespace = os.environ["ORCHESTRATION__RESOURCE_LEASE_NAMESPACE"]
         assert settings.orchestration.resource_lease_namespace == namespace
         assert settings.orchestration.cleanup_task_stream == f"{namespace}:cleanup"
@@ -216,7 +239,7 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm(with_inflig
             cleanup = BlockingCleanup()
             cli.build_cleanup_callbacks = lambda *_args, **_kwargs: {"docker": cleanup}
         else:
-            async def no_docker_containers(self):
+            async def no_docker_containers(self, *, cleanup_filter):
                 return []
 
             DockerManagementService.list_containers = no_docker_containers
@@ -343,10 +366,8 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm(with_inflig
 )
 @pytest.mark.parametrize("real_docker", [False, True], ids=["isolated-callback", "real-docker"])
 def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process(real_docker):
-    from tests.isolated_live_services import assert_isolated_settings
-
     settings = get_settings()
-    assert_isolated_settings(settings)
+    assert_cleanup_settings(settings)
     docker_image = "busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616"
     if real_docker:
         if os.environ.get("RUN_LIVE_DOCKER_TESTS") != "1":
@@ -448,7 +469,7 @@ def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process(r
                     "qa.run_item_id": lease.run_item_id,
                     "qa.attempt_id": lease.attempt_id,
                 }
-                docker_args = ["docker", "run", "--detach", "--name", container_name]
+                docker_args = ["docker", "run", "--detach", "--pull=never", "--network", "none", "--name", container_name]
                 for key, value in labels.items():
                     docker_args.extend(["--label", f"{key}={value}"])
                 container_creation_requested = True
@@ -481,10 +502,10 @@ def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process(r
 
             from src.cli import run_resource_cleanup_worker as cli
             from src.core.config import get_settings
-            from tests.isolated_live_services import assert_isolated_settings
+            from tests.test_resource_cleanup_worker_cli import assert_cleanup_settings
 
             settings = get_settings()
-            assert_isolated_settings(settings)
+            assert_cleanup_settings(settings)
             assert settings.orchestration.resource_lease_namespace == os.environ[
                 "ORCHESTRATION__RESOURCE_LEASE_NAMESPACE"
             ]

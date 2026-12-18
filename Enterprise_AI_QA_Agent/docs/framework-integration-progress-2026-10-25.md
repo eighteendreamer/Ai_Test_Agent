@@ -44700,3 +44700,17 @@ typed-response 的 40 次 create/start/rm/ps 均退出 0，282 次响应都写�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/A3 H06/H11 | §1380、1392、1395 | performance_live_fixture、九个现场入口及反例 | 2 红转绿，综合 32 过 5 败 | 下一步隔离库存查询并重验五场，保留 DB8 和历史超时 | 本节同提交，见 git log |
+
+## 1396. v4 A3/E §10.1、§11–13、H06/H11，清理只查询目标容器身份（2026-12-19）
+
+承接 §1395 25e7a77f3。失败日志中的容器 ID 与 bigdata-major 完整 ID 相同，Docker 正统计其 RustFS 临时文件。用本机真实 Docker CLI 指向只监听 loopback 的临时 HTTP 记录器对照，原 `ps -a --no-trunc --format "{{json .}}"` 发出 /v1.51/containers/json?all=1&size=1。只投影 ID、Names、Labels 时无 size，过滤参数按原值传入。真实 Docker 只读核对返回完整 ID、名称和字符串标签。这解释本次 snapshotter.Usage 的失败，不能追认所有旧超时同因。
+
+参照 DockerManagementService.container_exists 的不可变标识和 DockerResourceManager 的分配标签，既有 list_containers 在清理时按 ID 或分配标签、盘点时按命名空间过滤，只读上述三列。复用原完整性解析与 _matches，原删除授权和只读对账保持，管理页仍可读取详情。同步全部调用方、测试替身和 docs/test-quality-gates.md。没有增加重试。父子 CLI fixture 统一使用 isolated_live_services 已有的显式 Redis 选择并拒绝 DB0，保留独立 PG 固定端点。真实临时 BusyBox 使用已缓存摘要、禁拉取和禁网络。
+
+- `$py -X utf8 -m pytest tests/test_docker_route_error_status.py::test_cleanup_inventory_avoids_unrelated_snapshot_usage -q -rs --tb=short` f1396cleanupred 三场均因脱敏的原 snapshotter.Usage 错误失败。扩大至 test_docker_route_error_status、test_resource_cleanup_entrypoint、test_docker_inventory_observation 三文件，f1396cleanupgreen 66 过。
+- 空 DB9、独立 PG19、沿 §1395 启用 JMeter 依赖与公共 HTTP。`$py -X utf8 .codex-logs/f1371_existing_empty_redis_pg.py tests/test_performance_jmeter_dependencies_live.py tests/test_performance_public_http_live.py tests/test_resource_cleanup_worker.py tests/test_resource_cleanup_query_journal.py -v -rs --tb=short --basetemp=C:/f1396cleanup --junitxml=.codex-logs/f1396cleanup.xml`，131 过，327.47 秒。原五败逐一复验通过。依赖场 10 次 ps 成功、7 份 completed 回执、报告依次 fail/pass。保留中继重置日志。
+- 同一 helper 只将自建库名改为 qa_agent_test，开启 RUN_LIVE_DOCKER_TESTS。首次 CLI 2 过 4 败，父进程硬编码要求 56379/15，未使用已明确选择的 6379/9。修正后 `$py -X utf8 .codex-logs/f1396_cli_pg.py tests/test_resource_cleanup_worker_cli.py tests/test_isolated_live_services.py -v -rs --tb=short --basetemp=C:/f1396cliGreen --junitxml=.codex-logs/f1396cliGreen.xml`，33 过，14.46 秒。含真实独立进程仅删除本次 UUID 容器、原交付 ACK、无网络、隔离端点拒绝反例。以上绿测均无失败、skip/deselect。DB9 归零，55440 已停。py_compile 与限定 diff --check 通过，未运行独立类型检查和 lint。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E H06、H11 | §1395–1396 | DockerManagementService、DockerResourceCleanup、CLI 及消费方 | 3 红后 66 过，现场 131 过，CLI 4 红后 33 过 | DB8 原失败和历史残留保留，旧 JMeter 超时、供应商及跨机门待验 | 本节同提交，见 git log |

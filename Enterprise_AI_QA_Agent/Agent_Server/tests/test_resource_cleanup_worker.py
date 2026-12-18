@@ -638,7 +638,7 @@ async def test_running_docker_receipt_waits_without_redis_finalization_until_abs
             if query == "failed":
                 raise DockerCommandError("controlled query failure")
             return True
-        async def list_containers(self):
+        async def list_containers(self, *, cleanup_filter):
             raise AssertionError("Do not dispatch cleanup while its effect is unknown")
     manager = Manager()
     manager.namespace = "qa:test"

@@ -2209,6 +2209,8 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 §1301 v4 A3/H06/H11。docker ps -a --no-trunc 的容器清单须完整解析。test_docker_route_error_status.py 验证截断、混入坏行、非对象、短或缺失 ID、名称或标签类型异常不得形成空清单或部分成功。清理失败不结算，GET /api/v1/docker/overview 走现有脱敏 502，保留合法空清单、空标签、CRLF 与 JSON 字符串内的 Unicode 分隔符。日志只记录操作、失败类别、错误类型和退出码。
 
+§1396 清理和孤儿盘点沿用同一解析器。已有容器 ID 时按完整 ID 查询，创建响应丢失时按 qa.allocation_id 查询，孤儿盘点按 qa.lease_namespace 查询。只读取 ID、Names、Labels，避免 Docker 的全量 JSON 格式请求所有容器的可写层大小。服务端过滤仅缩小查询范围。删除前仍需核对原租约、分配记录、名称、标签和绑定，再使用完整 ID。查询失败不重试、不推定目标不存在。管理页保留包含大小的完整清单。以 test_cleanup_inventory_avoids_unrelated_snapshot_usage、原损坏清单反例及 JMeter 依赖现场共同验收。
+
 §1302 v4 A3/F §10.1、§14.3、§17.2.5。test_framework_database_backup_inventory 在同一只读快照用原分配与完整 SQL 后像核对 Docker 清理结果，再移除租约及提交证明。test_framework_database_manifest 验证已绑定不等于已清理。仅唯一、同一目标且核对完成的回执可将该分配排除出保留列表。无绑定、无回执、目标不全、跳过、冲突和漂移均保留。旧清单的脱敏字段不能补证原 SQL，审计输出不授权删除、结算或重投。
 
 §1303 v4 F §14.2–14.3、H12。私有清单 v7 为只读观察，v8 必须与原生 PG 归档同一导出快照，审计 v4 合并已绑定和无绑定任务计数，另报无绑定数、ToolJob 覆盖与保留 ID。任务未知状态及暂停、恢复中、等待审批、未决 Job 和关联审批都要保留。缺表不能等同零条。test_framework_database_manifest 覆盖旧版往返、缺字段、身份重复、跨 Session 审批和快照冲突。审计 complete 只表示观察范围齐全，不证明已排空。旧 v1–6 不补新字段，本节无新格式默认写入。

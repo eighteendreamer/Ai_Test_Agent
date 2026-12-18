@@ -69,7 +69,7 @@ async def test_unconfirmed_target_query_preserves_durable_intent_and_result(outc
                 raise DockerCommandError("private-query-diagnostic")
             return True if outcome == "present" else None
 
-        async def list_containers(self):
+        async def list_containers(self, *, cleanup_filter):
             raise AssertionError("A query must not dispatch cleanup")
 
     try:
@@ -360,7 +360,7 @@ async def test_first_docker_cleanup_cannot_settle_a_different_allocation_context
     calls = []
 
     class EmptyInventory:
-        async def list_containers(self):
+        async def list_containers(self, *, cleanup_filter):
             calls.append("list")
             return []
 
@@ -399,7 +399,7 @@ async def test_failed_delete_queries_original_without_reclaim_or_reexecution(fai
     h=failed_cleanup
     deletes,queries=[],[]
     class Docker:
-        async def list_containers(self):
+        async def list_containers(self, *, cleanup_filter):
             return [{"id":"a"*64,"name":"controlled-container","labels":
                 f"enterprise-ai-qa-agent=managed,qa.allocation_id={h.lease.allocation_id},qa.lease_namespace={h.namespace},"
                 f"qa.resource_id={h.lease.resource_id},qa.fencing_token={h.lease.fencing_token}"}]
@@ -671,7 +671,7 @@ class ReadOnlyCleanupTarget:
         if self.trace is not None:
             self.trace.put("target_queried")
         return False
-    async def list_containers(self):
+    async def list_containers(self, *, cleanup_filter):
         raise AssertionError("reconciliation reentered destructive cleanup")
 
 

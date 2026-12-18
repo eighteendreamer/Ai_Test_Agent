@@ -128,7 +128,11 @@ class DockerResourceCleanup:
                 "resource_id": lease.resource_id, "allocation_id": lease.allocation_id,
                 "container_id": lease.external_resource_id})
             raise ValueError("Docker cleanup lease does not match durable intent")
-        containers = await self._docker.list_containers()
+        # Query by ID first so a label mismatch remains visible. Without a
+        # returned ID, the durable allocation label is the lookup identity.
+        target = (f"id={lease.external_resource_id}" if lease.external_resource_id
+                  else f"label=qa.allocation_id={lease.allocation_id}")
+        containers = await self._docker.list_containers(cleanup_filter=target)
         for container in containers:
             if lease.external_resource_id:
                 if container.get("id") != lease.external_resource_id:
@@ -147,7 +151,8 @@ class DockerResourceCleanup:
     async def reconcile(self, manager) -> int:
         if manager.namespace != self._namespace:
             raise ValueError("Docker inventory namespace mismatch")
-        candidates = sorted((c for c in await self._docker.list_containers()
+        containers = await self._docker.list_containers(cleanup_filter=f"label=qa.lease_namespace={self._namespace}")
+        candidates = sorted((c for c in containers
             if _labels(c).get("qa.lease_namespace") == self._namespace
             and _labels(c).get("qa.allocation_id")), key=lambda c: c["id"])
         batch = ([c for c in candidates if c["id"] > self._cursor] or candidates)[:self._batch_size]

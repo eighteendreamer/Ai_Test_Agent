@@ -139,6 +139,49 @@ async def test_docker_inventory_failure_has_safe_diagnostics(monkeypatch, caplog
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["bound", "unbound", "reconcile"])
+async def test_cleanup_inventory_avoids_unrelated_snapshot_usage(monkeypatch, scope):
+    from dataclasses import replace
+    from src.runtime.docker_resource_cleanup import DockerResourceCleanup
+    from tests.test_resource_cleanup_worker import Manager, expired_lease
+
+    # §1395: the full JSON formatter requested size=1 and Docker failed while
+    # walking an unrelated RustFS temporary directory. Never retry a failed ps.
+    failure = "snapshotter.Usage failed for " + "c" * 64 + ": lstat /data/.rustfs.sys/tmp/owned: no such file or directory"
+    commands = []
+    monkeypatch.setattr(docker_management_service.shutil, "which", lambda _: "docker-test")
+
+    def run(args, **kwargs):
+        commands.append(args)
+        assert args[1] == "ps"
+        if "{{json .}}" in args:
+            return subprocess.CompletedProcess(args, 1, "", failure)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(docker_management_service.subprocess, "run", run)
+    lease = replace(expired_lease("docker", "slot"), allocation_id="b" * 32)
+    identity = "a" * 64
+    manager = Manager()
+
+    class Allocations:
+        async def get_many(self, ids, *, namespace):
+            assert ids == [lease.allocation_id] and namespace == manager.namespace
+            return {lease.allocation_id: {"allocation_id": lease.allocation_id, "lease_namespace": namespace,
+                "lease_record": lease.__dict__, "container_id": identity if scope == "bound" else None}}
+
+    cleanup = DockerResourceCleanup(Settings(), allocations=Allocations(), namespace=manager.namespace)
+    if scope == "reconcile":
+        assert await cleanup.reconcile(manager) == 0
+        expected = "label=qa.lease_namespace=" + manager.namespace
+    else:
+        await cleanup(replace(lease, external_resource_id=identity if scope == "bound" else None))
+        expected = "id=" + identity if scope == "bound" else "label=qa.allocation_id=" + lease.allocation_id
+    command, = commands
+    assert command[:-1] == ["docker-test", "ps", "-a", "--no-trunc", "--filter", expected, "--format"]
+    assert command[-1] == '{"ID":{{json .ID}},"Names":{{json .Names}},"Labels":{{json .Labels}}}'
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("damage", ["truncated", "mixed", "array", "missing", "short", "no_labels", "no_name"])
 async def test_invalid_docker_inventory_cannot_authorize_cleanup_or_partial_overview(monkeypatch, caplog, damage):
     from src.runtime.docker_resource_cleanup import DockerResourceCleanup

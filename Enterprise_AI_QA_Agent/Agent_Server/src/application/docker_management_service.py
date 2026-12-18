@@ -169,11 +169,17 @@ class DockerManagementService:
             )
         return images
 
-    async def list_containers(self) -> list[dict[str, Any]]:
-        proc = await self._run(
-            ["ps", "-a", "--no-trunc", "--format", "{{json .}}"],
-            timeout=30,
-        )
+    async def list_containers(self, *, cleanup_filter: str | None = None) -> list[dict[str, Any]]:
+        args = ["ps", "-a", "--no-trunc"]
+        template = "{{json .}}"
+        if cleanup_filter is not None:
+            # The full JSON formatter requests size=1. An unrelated writable
+            # layer can disappear during snapshotter.Usage and fail cleanup.
+            args.extend(["--filter", cleanup_filter])
+            template = '{"ID":{{json .ID}},"Names":{{json .Names}},"Labels":{{json .Labels}}}'
+            LOGGER.debug("docker_cleanup_inventory_requested", extra={
+                "filter_kind": cleanup_filter.partition("=")[0]})
+        proc = await self._run([*args, "--format", template], timeout=30)
         containers = []
         # An incomplete ps result cannot certify absence. Split only on the
         # JSON Lines delimiter, not Unicode separators inside string values.
