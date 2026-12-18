@@ -44626,3 +44626,13 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/D §6.2、§13.4、§17.3 | §1388 | `test_operator_credentials.py`、`test_compatibility_matrix_adjudication.py`、`test_quality_gate_reporting.py` | 当前源码 78 过、0 skip | D §1078/独立人工评分、E3/安全/性能、F 发布门 | 本节同提交，见 git log |
+
+## 1389. v4 F §14、§17.2、§17.3，发布归档与回滚基础契约回归（2026-12-18）
+
+承接 §1388。当前源码执行发布基础契约集合：`test_framework_deployment_preflight.py`、`test_framework_release_archive.py`、`test_framework_release_startup.py`、`test_framework_route_rollback.py`、`test_release_rollback_preflight.py`、`test_ai_stream_release_compatibility.py`、`test_ai_stream_worker_capabilities.py`。结果为 **119 passed、12 skipped、0 failed**，526.68 秒。通过范围包括可读且带完整源码/依赖锁的不可变发布归档、归档摘要与来源绑定、启动前制品与安静备份清单检查、Worker 能力和绑定兼容性、仅影响新 Turn 的路由回滚语义，以及回滚安全扫描对拆分 f-string DDL 的识别。12 项 skip 均由测试明确报告需要真实隔离 PostgreSQL/MySQL/Redis/RustFS，未把替身结果提升为 E4 通过。
+
+本轮未启动生产路由，未修改共享 PostgreSQL/Redis，未升级依赖或改发布配置。该结果关闭 F 的离线发布基础契约出口，不关闭 E4 双制品实际部署、备份恢复、灰度／排空／回滚演练、性能稳定性、D §1078、E3 真实目标和安全固定镜像门；`release_ready` 继续为 `false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、§17.2、§17.3 | §1389 | 发布归档、启动、绑定、路由回滚、兼容性测试 | 119 过、12 明确 skip | E4 真实部署与恢复、D/E3、安全/性能门 | 本节同提交，见 git log |
