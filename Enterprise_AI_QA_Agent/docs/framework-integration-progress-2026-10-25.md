@@ -44380,3 +44380,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C §11、§13.3、H07/H09 | §1367 | branch cancellation/stream performance 测试 | 24 过，0 skip/deselect；扩大组 116 过 | 自然租约全矩阵、D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
+
+## 1368. v4 D §6.2、§13.4、§17.3，代码审查捕获与个人裁决本地真实存储复验（2026-12-18）
+
+承接 §1367。D 的供应商质量门仍按 §1078 保留，本节只复验不依赖供应商的真实 PostgreSQL/Redis 捕获链和个人凭据/独立裁决逻辑，不把受控模型答案当供应商质量证据。
+
+- 离线运行 `tests/test_operator_credentials.py tests/test_code_review_quality_capture.py tests/test_code_review_quality_gate.py tests/test_compatibility_matrix_adjudication.py` 得 131 过、4 skip；4 项 skip 是 `test_code_review_quality_capture.py` 的真实 PG/Redis 参数。
+- `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_code_review_quality_capture.py -q -rs --tb=short --basetemp=C:/f1368review --junitxml=.codex-logs/f1368review.xml`，4 过、0 失败、0 skip/deselect，39.51 秒。覆盖冻结源码捕获、请求/响应资产绑定、源文件删除后只读复读、对象/快照漂移拒绝和无写入保证；模型响应为受控本机 fixture，未调用外部供应商。
+- 本节关闭 D 的本地 E2 捕获与个人凭据出口，保留 §1078 真实供应商超量/流式重复报量、独立人工评分、E3 真实目标和 F 跨机/发布门。`release_ready=false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D §6.2、§13.4、§17.3 | §1368 | operator credentials、quality capture/gate、matrix adjudication | 离线 131 过；真实存储 4 过 | §1078 供应商与独立评审、E3/F 外部与发布门 | 本节同提交，见 git log |
