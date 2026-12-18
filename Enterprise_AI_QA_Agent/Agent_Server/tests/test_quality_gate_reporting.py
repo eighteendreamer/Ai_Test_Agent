@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -79,6 +80,30 @@ def test_targeted_profile_does_not_inherit_unlisted_live_opt_ins(tmp_path, monke
     assert all(os.environ[flag] == "1" for flag in flags)
 
 
+def test_memory_retrieval_requires_separate_provider_authorization(monkeypatch):
+    # Reproduce the 402 run's collection conditions without executing any test body.
+    path = PROJECT_ROOT / "tests/test_live_memory_vector_retrieval.py"
+    def skipped():
+        case = runpy.run_path(str(path))["test_live_authoritative_retrieval_and_redis_outage"]
+        return any(mark.name == "skipif" and mark.args[0] for mark in case.pytestmark)
+
+    monkeypatch.setenv("RUN_LIVE_POSTGRES_TESTS", "1")
+    monkeypatch.setenv("RUN_LIVE_REDIS_TESTS", "1")
+    monkeypatch.setenv("RUN_LIVE_REDIS_VECTOR_TESTS", "1")
+    flag = "RUN_LIVE_MEMORY_EMBEDDING_PROVIDER"
+    monkeypatch.delenv(flag, raising=False)
+    assert skipped()
+    monkeypatch.setenv(flag, "0")
+    assert skipped()
+    monkeypatch.setenv(flag, "1")
+    assert not skipped()
+    monkeypatch.setenv("RUN_LIVE_REDIS_VECTOR_TESTS", "0")
+    assert skipped()
+    monkeypatch.setenv("RUN_LIVE_REDIS_VECTOR_TESTS", "1")
+    monkeypatch.setenv("RUN_LIVE_POSTGRES_TESTS", "0")
+    assert skipped()
+
+
 def test_each_profile_enables_exactly_its_declared_live_flags(monkeypatch):
     from scripts.run_test_quality_gate import LIVE_FLAGS, PROFILES, configure_live_environment
 
@@ -88,6 +113,7 @@ def test_each_profile_enables_exactly_its_declared_live_flags(monkeypatch):
         inherited.update(RUN_LIVE_AGENT_CASE_CONTEXT_MODEL="1", QA_RUN_LIVE_RUSTFS_TESTS="1")
         monkeypatch.setattr(os, "environ", inherited)
         recorded = configure_live_environment(profile)
+        assert recorded["RUN_LIVE_MEMORY_EMBEDDING_PROVIDER"] == "0"
         assert inherited == recorded
         assert {key for key, value in recorded.items() if value == "1"} == set(spec["flags"])
 

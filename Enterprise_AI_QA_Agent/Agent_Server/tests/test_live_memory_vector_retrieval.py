@@ -1,7 +1,8 @@
 """Opt-in real model + PostgreSQL + Redis test using isolated test tables/keys.
 
-Run with RUN_LIVE_POSTGRES_TESTS=1. No user sessions or business indexes are changed.
+Real embedding calls require separate process-level authorization.
 """
+import os
 from uuid import uuid4
 from unittest.mock import AsyncMock
 
@@ -18,8 +19,11 @@ from src.schemas.memory import MemorySearchRequest, MemoryWriteRequest
 from tests.live_postgres_config import LivePostgresTestConfig
 
 
-@pytest.mark.skipif(not LivePostgresTestConfig().run_live_postgres_tests,
-                    reason="set RUN_LIVE_POSTGRES_TESTS=1 for real model/PostgreSQL/Redis")
+@pytest.mark.skipif(os.getenv("RUN_LIVE_MEMORY_EMBEDDING_PROVIDER") != "1",
+                    reason="requires separately authorized RUN_LIVE_MEMORY_EMBEDDING_PROVIDER=1")
+@pytest.mark.skipif(not LivePostgresTestConfig().run_live_postgres_tests
+                    or os.getenv("RUN_LIVE_REDIS_VECTOR_TESTS") != "1",
+                    reason="requires isolated PostgreSQL and explicit Redis vector tests on DB0")
 @pytest.mark.asyncio
 async def test_live_authoritative_retrieval_and_redis_outage():
     suffix = uuid4().hex[:12]

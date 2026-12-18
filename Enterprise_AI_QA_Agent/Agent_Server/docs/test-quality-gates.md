@@ -1356,7 +1356,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 
 `tests/test_memory_schema_lifecycle.py`以真实受限LOGIN写入4096维、3维和无embedding记录，创建pgvector原生部分HNSW表达式索引，比较表／索引OID、relfilenode、结构与全行，并核对原检索／导出、运行新增维度及无新embedding时保留旧向量的写入规则；缺表／三列／id键／deferred键／固定维度／错误类型均必须拒绝且不修复。沿PG／Redis门、DB2执行`python -u -m pytest tests/test_memory_schema_lifecycle.py tests/test_postgres_vector_memory_schema.py -q -rs --tb=short`；原维护单测改用真实DatabaseConfig替代缺少共享配置字段的数据库替身，原DDL归一化断言保持。
 
-跨层回归需覆盖原backfill unknown不重发、向量副本与对账／repair、page及turn Memory投影／强杀恢复、显式证据维护CLI与observation投影；含RedisSearch时使用DB0和原UUID key前缀，显式PG／MYSQL／REDIS门。供应商／embedding故障仍使用原受控响应，4096维专项输入是受控向量，不代表真实embedding供应商；`test_live_memory_vector_retrieval.py`会调用真实模型，须另有明确授权，不能随PG门扩大调用。本步不代表完整main／独立部署Worker、全部证据表权限或全系统验收通过。
+跨层回归需覆盖原backfill unknown不重发、向量副本与对账／repair、page及turn Memory投影／强杀恢复、显式证据维护CLI与observation投影；含RedisSearch时使用DB0和原UUID key前缀，显式PG／MYSQL／REDIS门。供应商／embedding故障仍使用原受控响应，4096维专项输入是受控向量，不代表真实embedding供应商。本步不代表完整main／独立部署Worker、全部证据表权限或全系统验收通过。
+
+`test_live_memory_vector_retrieval.py::test_live_authoritative_retrieval_and_redis_outage` 会调用真实 embedding 模型。先按 v4 §17.3 确认端点和费用，仅在获授权的 pytest 进程显式设置 `RUN_LIVE_MEMORY_EMBEDDING_PROVIDER=1`，并同时开启 `RUN_LIVE_POSTGRES_TESTS=1` 和 `RUN_LIVE_REDIS_VECTOR_TESTS=1`。单独配置数据库或在 .env 写入供应商开关均不能授权。现有质量门各组均将此开关置零，跳过项不计入供应商通过数。
 
 §550接入`security_bugs`组件，原PostgresSecurityBugStore唯一initialize声明十一列、bug_id唯一键和fingerprint immediate conflict键；维护继续原DDL，运行核验不能重建漏洞或合并历史。`tests/test_security_bug_schema_lifecycle.py`复用原响应／验证记录样本，经原SecurityBugService形成漏洞与人工fixed状态，真实受限LOGIN初始化后应保持原OID／结构／全行和完整JSON；重复和并发来源仍按原事务合并、保留first_seen／既有证据与retest、同一复现不增加次数，新campaign只增一次，未提供新复测证据不能人工closed。缺表／record／occurrence_count／verification_level／两种键及deferred fingerprint键必须只读拒绝不修复。
 

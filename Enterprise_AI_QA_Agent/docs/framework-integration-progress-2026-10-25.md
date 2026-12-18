@@ -44464,3 +44464,14 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3、C §11、§15 | §1374 | `test_live_vector_rebuild_task_pipeline.py`；现有 Redis DB0、容器内临时 PG19 | DB1 配置错误 8 失败保留；DB0 正确配置 8 过；另有 8 skip 证据 | A3 历史 unknown、D/E3/F 外部与发布门 | 本节提交，见 git log |
+
+## 1375. v4 A3、F §10.2、§17.3，隔离 Memory 检索的供应商授权（2026-12-18）
+
+承接 §1373 d9ccf0544、§1374 9eac90784。更正 §1373 的证据范围，75 过不包含未执行的审批暂停实库场景，也未选择 Delta 或 native terminal 模块。原 messages 顺序修复见 §54，§1366 至本节前 src 和原审批样本无差异。§1374 的向量源是两条内存样本，PG Outbox、任务表、Redis Search 和强杀为真实。
+
+- Agent_Server 下使用 Agent Python，QA_EXISTING_EMPTY_REDIS_DATABASE=0，执行 `$py -X utf8 .codex-logs/f1371_existing_empty_redis_pg.py tests/test_live_memory_vector_retrieval.py -q -rs --tb=short --junitxml=.codex-logs/f1375-memory-vector-live.xml`。误将 PG 开关当成本机检索入口，未单独取得 embedding 授权即向已配置端点发出固定测试文本。HTTP 402 / 30001 余额不足，1 failed，未到检索，费用未知，未重发。JUnit SHA256 d8ef4953ee9135041219c6b820760a832afdc6a2856f079413eef26f256fd919。沿同入口运行 test_memory_vector_replica.py 的 ack_loss 单项 1 过，全文件 8 过（含前项，3 单元、5 实库），固定向量，无供应商。独立 PG 已停，DB0 复核 41 键、零测试前缀和索引。DB1 此时已有 8 键，不能再按空库使用，未删除。
+- test-quality-gates.md 已要求独立授权，原 skipif 却只检查 PG。参考 test_live_model_tool_stream.py 的进程开关和 configure_live_environment 的白名单，在真实检索入口同时要求 PG、Redis 向量与独立供应商开关，各现有 profile 显式关闭后者。未改检索断言。仅重放收集条件的两项测试先失败（assert False、KeyError，f1375guardred.xml）。PG 和向量开启、供应商关闭下 `$py -X utf8 -m pytest tests/test_quality_gate_reporting.py tests/test_system_acceptance_inventory.py tests/test_live_memory_vector_retrieval.py -q -rs --tb=short --junitxml=.codex-logs/f1375guardwide.xml` 17 过、1 供应商 skip、0 deselect。py_compile 及限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/F §10.2、§17.3 | §1375 | test_live_memory_vector_retrieval、run_test_quality_gate、test_quality_gate_reporting、配置示例与测试契约 | 402 失败保留，2 红转绿，扩大 17 过 1 skip | 本机端到端检索待验，真实 embedding 未授权，§1078、旧回执及 E3/F 保留 | 本节同提交，见 git log |
