@@ -44564,3 +44564,16 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E/F §12–§17 | §1382 | v4-local quality gate、code review、API execution、recording replay | 短路径 16/23 过；代码审查 2 过；UI 1 过；API 3 过/4 环境失败 | pg_dump/restore 工具、性能稳定性、D §1078、E3/F 发布门 | 159c4f3bc |
+
+
+## 1383. v4 C/D/E/F §14–§17，API 数据库恢复工具接入现有 bigdata-major（2026-12-18）
+
+承接 §1382。API testing 七场中，前三场普通路径已在 `.codex-logs/f1385api.xml` 通过。剩余四场先因宿主没有 `pg_dump/pg_restore` 或 MySQL native client 而失败，未修改测试门。查证 `bigdata-major` 容器内已有 `pg_dump`、`pg_restore`、`mysqldump`、`mysql`，且 MySQL 服务正在运行，因此仅通过临时环境变量将备份命令路由到该现有容器，未创建或拉取新容器。
+
+- PostgreSQL `database_restore`、`completed_database_restore`、`redis_database_restore`：`.codex-logs/f1387api-restore.xml`，**3 passed**，总 1456.61s。独立 PG19 临时实例监听容器内 55440，测试结束已停止。
+- `mysql_redis_database_restore`：`.codex-logs/f1388mysql-restore.xml`，**1 passed**，477.69s。使用 bigdata-major 内 mysqldump/mysql，测试创建的 schema 由夹具回收。
+- 因此 API testing 七个正式边界均已有真实通过证据。中继 ConnectionResetError 和 PostgreSQL 锁等待保留在现场日志，未转成静默成功。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C/D/E/F §14–§17 | §1383 | controlled_case_execution_cli、PostgreSQL/MySQL backup fixture | API 七场分别通过 | 完整八模式稳定重复、性能稳定性、D §1078、E3/F 发布门 | f00f2c554 |
