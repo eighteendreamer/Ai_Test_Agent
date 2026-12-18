@@ -44714,3 +44714,13 @@ typed-response 的 40 次 create/start/rm/ps 均退出 0，282 次响应都写�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/E H06、H11 | §1395–1396 | DockerManagementService、DockerResourceCleanup、CLI 及消费方 | 3 红后 66 过，现场 131 过，CLI 4 红后 33 过 | DB8 原失败和历史残留保留，旧 JMeter 超时、供应商及跨机门待验 | 本节同提交，见 git log |
+
+## 1397. v4 E §12.2、§13.4，本地 k6 私网目标和六场指标回归（2026-12-19）
+
+承接 §1396 af9d86aed。开启 RUN_LIVE_DOCKER_PERF_MEASUREMENT，分别用 `$py -X utf8 -m pytest tests/test_performance_host_discovery_live.py::test_cached_k6_compiles_private_target_without_dns_and_keeps_original_metrics` 与 `$py -X utf8 .codex-logs/f1371_existing_empty_redis_pg.py tests/test_performance_docker_measurement.py` 复现，f1396red、f1397measureRed 各 1 败，均为 No such image: grafana/k6:latest。两个历史验收入口硬编码浮动标签，未复用 §473 对应的本机固定二进制。改为共用 performance_live_fixture.cached_k6_image 的离线版本和提交号校验，实际命令绑定已核验 ID，指标场沿 §1395 的命令观察器保存运行与清理，另存 image-version.json。未更改生产配置、镜像别名或 SLA。
+
+另开 RUN_LIVE_PERF_RAMP，以独立 PG19 和已核对的空 DB9 运行 `$py -X utf8 .codex-logs/f1371_existing_empty_redis_pg.py tests/test_performance_host_discovery_live.py tests/test_performance_docker_measurement.py tests/test_performance_host_discovery.py tests/test_performance_ramp_duration.py tests/test_performance_k6_adapter.py -v -rs --tb=short --basetemp=C:/f1397k6 --junitxml=.codex-logs/f1397k6.xml`，35 过、0 失败/skip/deselect，112.27 秒。核对 k6 v2.2.0 commit/00a9a1b7f5，本机镜像 9bd01d6941fc。default、smoke、open-ramp、closed-ramp 四项 pass，缺 P99 明确 inconclusive，阈值超限 fail。真实七个清理回执、配额空，DB9 归零，临时 PG 已停。py_compile 和限定 diff --check 通过。仅自建本机 HTTP 和私网目标，未调用真实供应商或测业务容量。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12–13 | §1397 | performance_live_fixture、host_discovery_live、docker_measurement、test-quality-gates | 2 红后 35 过 | 历史残留、外部容量、D §1078、F 制品与跨机验收 | 本节同提交，见 git log |

@@ -55,7 +55,7 @@ class ObservedPerformanceDocker(DockerResourceManager):
         self.path.write_text(json.dumps(self.commands, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
-def cached_k6_image(docker=_local_docker):
+def cached_k6_image(docker=_local_docker, *, version_evidence=None):
     """Verify the §473 k6 binary offline, then run the inspected immutable ID."""
     selected = "grafana/k6:2.2.0"
     result = docker("image", "inspect", selected, "--format", "{{.Id}}")
@@ -65,6 +65,9 @@ def cached_k6_image(docker=_local_docker):
     version = docker("run", "--rm", "--pull=never", "--network", "none", identity, "version")
     assert version.returncode == 0 and version.stdout.startswith("k6 v2.2.0 (commit/00a9a1b7f5,"), (
         "unexpected k6 version", identity, version.stdout, version.stderr)
+    if version_evidence is not None:
+        version_evidence.write_text(json.dumps({"image": identity, "version": version.stdout}, indent=2),
+                                    encoding="utf-8")
     return identity
 
 

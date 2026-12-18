@@ -2036,6 +2036,8 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 ## v4 E、§12–13：JMeter缓存版本与清理失败（§1044）
 
+§1397 的 k6 私网目标与六场指标验收共用 `cached_k6_image`，只检查本机 `grafana/k6:2.2.0`。按选中的完整镜像 ID 禁网执行 version，核验 v2.2.0 与 commit/00a9a1b7f5 后再用同一 ID 运行，禁止拉取或设置 latest 别名。指标入口保留 image-version.json 和实际执行命令。生产默认镜像与用户配置不变。
+
 §1395 的性能现场统一通过 `performance_live_fixture.ObservedPerformanceDocker` 记录响应类型、请求体、关联、项目基线、原件、公共 HTTP 及 JMeter 响应、报告和依赖链的 Docker 命令。每条命令保留宿主单调时钟起点、耗时和原超时上限。遇到 DockerCommandTimeout，先把 `timed_out=true`、空退出码及两个部分输出的 UTF-8 字节数写入 docker-commands.json，再原样抛出。原执行证据继续由 Runner 保存。只有成功 create 的容器 ID 能作为退场核对依据。typed-response 的 target-events.json 记录接收时间与响应写完时间，后者缺失表示未观察到写完。相同宿主上可与 start 命令对照，不能据此推断客户端已经读完。所有 create 禁拉取镜像，测试目标仅可发布到本机回环地址。
 
 §1393 补充 JMeter 请求证据契约。计划要求核验响应时，报告必须同时具备仪表盘汇总和本次执行的 result.jtl。明细缺失或为空时记录 `jmeter_jtl`，解析后的 CSV 样本行数与 Total.sampleCount 不符时记录 `jmeter_jtl_sample_count`。两者均进入 missing_checks，冒烟不得通过，探测和回归在没有已证实失败时给出 inconclusive。已证实的失败仍优先。按实际发出的请求核对样本数，不把依赖阻断的请求或 CSV 表头计入。原报告重试入库沿用已分析的裁决，不要求从已精简的状态重算。

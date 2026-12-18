@@ -8,6 +8,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from performance_live_fixture import cached_k6_image
 from test_execution_worker_cli import child_environment, free_port, isolated_runtime, wait_api
 from src.application.performance.engine_adapter import RunOptions
 from src.application.performance.k6_engine_adapter import K6EngineAdapter
@@ -78,7 +79,7 @@ def test_cached_k6_compiles_private_target_without_dns_and_keeps_original_metric
 
     commands = []
 
-    def docker(*args, timeout=30):
+    def observed(*args, timeout=30):
         try:
             result = subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", timeout=timeout)
         except subprocess.TimeoutExpired as exc:
@@ -91,11 +92,15 @@ def test_cached_k6_compiles_private_target_without_dns_and_keeps_original_metric
         commands.append({"args": args, "exit_code": result.returncode,
             "stdout": result.stdout, "stderr": result.stderr})
         (tmp_path / "docker.json").write_text(json.dumps(commands, indent=2), encoding="utf-8")
+        return result
+
+    def docker(*args, timeout=30):
+        result = observed(*args, timeout=timeout)
         assert result.returncode == 0, result.stderr
         return result.stdout.strip()
 
     # Freeze cached image IDs before launching; docker run must never pull.
-    k6 = docker("image", "inspect", "grafana/k6:latest", "--format", "{{.Id}}")
+    k6 = cached_k6_image(observed)
     target_image = docker("image", "inspect", "hashicorp/http-echo:1.0.0", "--format", "{{.Id}}")
     assert k6.startswith("sha256:") and target_image.startswith("sha256:")
     target = "qa-host-discovery-target-" + uuid4().hex[:12]

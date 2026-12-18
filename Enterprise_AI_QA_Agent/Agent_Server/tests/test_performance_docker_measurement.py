@@ -22,7 +22,7 @@ from src.modes.performance_testing_mode.plan_state import PerfPlan, PerfTarget, 
 from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
-from src.runtime.docker_resource_manager import DockerResourceManager
+from performance_live_fixture import ObservedPerformanceDocker, cached_k6_image
 from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
@@ -39,13 +39,6 @@ async def test_actual_k6_measurements_thresholds_missing_and_postgres(tmp_path):
     evidence = Path(os.getenv("QA_DOCKER_PERF_MEASUREMENT_DIR", str(tmp_path / "evidence")))
     evidence.mkdir(parents=True, exist_ok=True)
     commands = []
-
-    class ObservedDocker(DockerResourceManager):
-        async def _command(self, args, *, timeout):
-            result = await super()._command(args, timeout=timeout)
-            commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
-            write_json(evidence / "docker-commands.json", commands)
-            return result
 
     class ObservedRunner(PerfRunnerService):
         async def _run_in_docker(self, cmd, script, name, timeout):
@@ -68,12 +61,8 @@ async def test_actual_k6_measurements_thresholds_missing_and_postgres(tmp_path):
                 response = await client.post("/sessions", json=CreateSessionRequest(project_id=project["id"], mode_key="performance_testing").model_dump(mode="json"))
                 response.raise_for_status()
                 session = response.json()
-                docker = ObservedDocker(settings)
-                code, image, stderr = await docker._command(["image", "inspect", "grafana/k6:latest", "--format", "{{.Id}}"], timeout=20)
-                assert code == 0 and image.strip().startswith("sha256:"), stderr
-                code, version, stderr = await docker._command(["run", "--rm", image.strip(), "version"], timeout=20)
-                assert code == 0, stderr
-                write_json(evidence / "image-version.json", {"image": image.strip(), "version": version})
+                docker = ObservedPerformanceDocker(settings, evidence=evidence, commands=commands)
+                image = await asyncio.to_thread(cached_k6_image, version_evidence=evidence / "image-version.json")
                 target = MockTargetRunner(settings, docker_resources=docker)
                 results = []
                 try:
@@ -86,7 +75,7 @@ async def test_actual_k6_measurements_thresholds_missing_and_postgres(tmp_path):
                             targets=[PerfTarget(name="owned-target", url=f"http://{address.strip()}:5678/")],
                             workload=PerfWorkloadConfig(model="closed", mode="constant_vus", virtual_users=1,
                                 hold_seconds=2, think_time_ms=50), sla=SLAConfig(p99_ms=1000))
-                        adapter = K6EngineAdapter(image=image.strip())
+                        adapter = K6EngineAdapter(image=image)
                         runner = ObservedRunner(settings, docker_resources=docker, artifact_storage_service=objects)
                         runtime = PerformanceTestingModeRuntime(settings, artifact_storage_service=objects)
                         variants = [
