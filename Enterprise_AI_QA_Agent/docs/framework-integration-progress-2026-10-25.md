@@ -44547,3 +44547,20 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D/E/F §13、§17 | §1381 | system_acceptance_inventory、quality_gate_reporting、v4-local 环境守卫 | 17 过；v4-local 被隔离环境守卫拒绝，未运行 | 八模式现场、D §1078、E3/F 发布门 | 787fab039 |
+
+
+## 1382. v4 D/E/F §12–§17，隔离八模式门重跑与失败归类（2026-12-18）
+
+承接 §1381。先用 `bigdata-major` 容器内 PostgreSQL 19 二进制启动独立临时数据库，Redis 使用 DB8，补齐 `QA_REPLAY_WORKER_SHARED_REDIS_URL`，没有拉镜像或修改共享 PostgreSQL。第一次完整 v4-local 门使用较长输出路径，得到 8 passed、15 failed，其中 14 个 setup error 是 Windows 路径过长，不能作为产品失败。第二次改用 `C:/f1383v4` 短路径并保持 DB8 隔离，结果 23 项中 **16 passed、7 failed、0 skipped**：
+
+- default 2/2、performance 2/2、smoke 1/1、compatibility 8/8 通过。
+- code_review 在完整门中因前一轮运行残留 8 个 DB8 键而在入口失败。DB8 只读确认键属于该测试 namespace，未 FLUSH。清理后用全新 DB8、独立 PG19、MySQL/RustFS 开关单独重跑，`.codex-logs/f1384codereview2.xml` 为 **2 passed、0 skipped，257.94s**。
+- api_testing 普通 complete、settlement_rollback、stop_before_admission 通过。database_restore、completed_database_restore、redis_database_restore、mysql_redis_database_restore 四项在 `tests/test_framework_postgres_backup.py::postgres_commands` 入口失败，证据为没有已安装 `pg_dump/pg_restore` 且未授权容器工具，不能把独立 PG19 当作备份工具替代。单独结果 `.codex-logs/f1385api.xml` 为 3 passed、4 failed、1405.32s。
+- ui_automation 第一次单独运行因环境未传 `QA_REPLAY_WORKER_SHARED_REDIS_URL` 失败。补齐 DB8 URL 后，`.codex-logs/f1386ui2.xml` 为 **1 passed、0 skipped，73.66s**。失败为配置缺失，不是产品失败。
+- compatibility 8 格均通过，未发送供应商请求。DB8 最终回空。
+
+本节不把环境缺失当代码修复，不修改备份 fixture、恢复断言或质量门。剩余出口为 PostgreSQL 备份工具/独立工具环境、完整性能稳定性、D §1078、E3 真实目标和 F 跨机发布门。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E/F §12–§17 | §1382 | v4-local quality gate、code review、API execution、recording replay | 短路径 16/23 过；代码审查 2 过；UI 1 过；API 3 过/4 环境失败 | pg_dump/restore 工具、性能稳定性、D §1078、E3/F 发布门 | 159c4f3bc |
