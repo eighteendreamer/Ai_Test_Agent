@@ -44688,3 +44688,15 @@ Agent_Server 下 `$py -X utf8 -m pytest tests/test_performance_jmeter_adapter.py
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A1/C/F §14、§17.2 | §1389、1394 | ai_stream_release_compatibility、ai_stream_worker_capabilities | 22 过，含原 12 项 | §1390 另 23 场、E3 与跨机 E4、D §1078 | 本节同提交，见 git log |
+
+## 1395. v4 E/A3 §10–13、H06/H11，补齐引擎超时证据并还原库存失败（2026-12-19）
+
+承接 §1394 932257e41。§1380 原 f1381typed 有 36 个 create，却只有 35 个 start。九个现场入口均在 Docker 命令正常返回后才记账，超时记录会丢失。将其合并至 performance_live_fixture.ObservedPerformanceDocker，沿用原离线 create、回环端口和成功创建的完整 ID 核验。超时时先保存命令、单调时间、原超时上限和部分输出长度，再原样抛出。typed-response 补充接收和写完时间，按引擎和场景逐一断言原裁决、次数和 header。未改生产超时或重试。见 docs/test-quality-gates.md。
+
+Agent_Server 下 `$py -X utf8 -m pytest tests/test_performance_fixture_evidence.py::test_attached_timeout_retains_the_missing_command_before_cleanup -q -rs --tb=short` 先红 assert 1 == 2，随后 test_typed_target_tracks_the_first_iteration_without_recording_header_values 红 KeyError received_monotonic。f1395timinggreen 两例及离线命令、库存观察器共 9 过。开启 RUN_LIVE_PERF_TYPED_RESPONSE、RUN_LIVE_PERF_CORRELATION、RUN_LIVE_PERF_EVIDENCE、RUN_LIVE_PERF_PROJECT_BASELINE、RUN_LIVE_PERF_BODY、RUN_LIVE_JMETER_RESPONSE、RUN_LIVE_JMETER_DEPENDENCIES、RUN_LIVE_JMETER_REPORT、RUN_LIVE_PERF_PUBLIC_HTTP，沿 §1394 独立 PG19、DB8 和真实存储。`$py -X utf8 .codex-logs/f1371_existing_empty_redis_pg.py tests/test_performance_fixture_evidence.py tests/test_docker_inventory_observation.py tests/test_performance_typed_response_live.py tests/test_performance_correlation_live.py tests/test_performance_evidence_live.py tests/test_performance_project_baseline_live.py tests/test_performance_request_body_live.py tests/test_performance_jmeter_live.py tests/test_performance_jmeter_dependencies_live.py tests/test_performance_jmeter_report_live.py tests/test_performance_public_http_live.py -v -rs --tb=short --basetemp=C:/f1395obs --junitxml=.codex-logs/f1395obs.xml`，32 过、5 败、无 skip/deselect，1032.04 秒。py_compile、限定 diff --check 通过。
+
+typed-response 的 40 次 create/start/rm/ps 均退出 0，282 次响应都写完，清理回执 40 completed，报告 pass/fail/pass/fail。jmeter/string-null 的 9 次请求均到达，start 耗时 8 秒，上限 60 秒。未复现旧超时，不能推定其首因已修复。中继连接重置保留。JMeter 依赖场第六次清理发生 DockerCommandError。cleanup-docker-inventory.jsonl 的原失败为 docker ps 退出 1，snapshotter.Usage 在 bigdata-major 的 RustFS 临时目录 lstat 时文件已消失，目标引擎自身未超时。失败原件与后续查询均保留，独立 PG 已停。DB8 留下本场四键，未删，后续公共 HTTP 四场因要求空库在入口失败。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/A3 H06/H11 | §1380、1392、1395 | performance_live_fixture、九个现场入口及反例 | 2 红转绿，综合 32 过 5 败 | 下一步隔离库存查询并重验五场，保留 DB8 和历史超时 | 本节同提交，见 git log |

@@ -20,6 +20,7 @@ from test_execution_worker_cli import (
     isolated_runtime,
     wait_api,
 )
+from performance_live_fixture import ObservedPerformanceDocker
 from test_performance_docker_measurement import write_json
 
 from src.application.performance.perf_runner_service import PerfRunnerService
@@ -30,7 +31,6 @@ from src.application.runtime.tool_runtime_service import (
 )
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.registry.tools import ToolRegistry
-from src.runtime.docker_resource_manager import DockerResourceManager
 from src.runtime.postgres_tool_job_store import PostgresToolJobStore
 from src.schemas.session import CreateSessionRequest
 from src.schemas.tool_runtime import ModelToolCall
@@ -103,15 +103,6 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
-    class Docker(DockerResourceManager):
-        async def _command(self, args, *, timeout):
-            if args[0] == "create":
-                args = [args[0], "--pull=never", *args[1:]]
-            result = await super()._command(args, timeout=timeout)
-            commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
-            write_json(evidence / "docker-commands.json", commands)
-            return result
-
     class Runner(PerfRunnerService):
         async def _run_in_docker(self, cmd, script, name, timeout):
             result = await super()._run_in_docker(cmd, script, name, timeout)
@@ -147,7 +138,7 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
                 tools = ToolRuntimeService(settings=settings, tool_job_service=jobs, artifact_storage_service=objects)
                 mode = tools._performance_testing_mode_runtime
                 adapter = mode._create_engine_adapter(engine)
-                docker = Docker(settings)
+                docker = ObservedPerformanceDocker(settings, evidence=evidence, commands=commands)
                 code, image, stderr = await docker._command(["image", "inspect", adapter._image, "--format", "{{.Id}}"], timeout=20)
                 assert code == 0 and image.strip().startswith("sha256:"), stderr
                 mode._runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)

@@ -22,11 +22,10 @@ from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
 from src.infrastructure.postgres_runtime import postgres_connect
-from src.runtime.docker_resource_manager import DockerResourceManager
 from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
-from performance_live_fixture import cached_k6_image, offline_performance_command
+from performance_live_fixture import cached_k6_image, ObservedPerformanceDocker
 from test_performance_docker_measurement import write_json
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_CORRELATION") != "1",
@@ -97,14 +96,6 @@ async def test_actual_response_extraction_and_dependency_header(tmp_path):
     target = Target()
     port = target.start()
 
-    class Docker(DockerResourceManager):
-        async def _command(self, args, *, timeout):
-            args = offline_performance_command(args)
-            result = await super()._command(args, timeout=timeout)
-            commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
-            write_json(evidence / "docker-commands.json", commands)
-            return result
-
     class Runner(PerfRunnerService):
         variant = ""
         last = None
@@ -129,7 +120,7 @@ async def test_actual_response_extraction_and_dependency_header(tmp_path):
                 response = await client.post("/sessions", json=CreateSessionRequest(project_id=project["id"], mode_key="performance_testing").model_dump(mode="json"))
                 response.raise_for_status()
                 session = response.json()
-                docker = Docker(settings)
+                docker = ObservedPerformanceDocker(settings, evidence=evidence, commands=commands)
                 runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)
                 adapter = K6EngineAdapter(image=cached_k6_image())
                 base = f"http://127.0.0.1:{port}"

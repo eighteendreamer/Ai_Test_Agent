@@ -13,13 +13,12 @@ from redis.asyncio import Redis
 
 from src.application.performance.perf_runner_service import PerfRunnerService
 from src.core.request_context import bind_request_context
-from src.runtime.docker_resource_manager import DockerResourceManager
 from src.modes.performance_testing_mode.plan_state import Correlation, PerfPlan, PerfTarget, PerfWorkloadConfig, SmokeConfig
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
 from test_performance_correlation_live import Target
 from test_performance_docker_measurement import write_json
-from performance_live_fixture import cached_jmeter_adapter
+from performance_live_fixture import ObservedPerformanceDocker, cached_jmeter_adapter
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_JMETER_RESPONSE") != "1",
     reason="cached JMeter Docker image and isolated MySQL/PG/RustFS/Redis")]
@@ -31,15 +30,6 @@ async def test_actual_jmeter_smoke_status_and_response_chain(tmp_path):
     target = Target()
     port = target.start()
     commands, observations = [], []
-
-    class Docker(DockerResourceManager):
-        async def _command(self, args, *, timeout):
-            if args[0] == "create":
-                args = [args[0], "--pull=never", *args[1:]]
-            result = await super()._command(args, timeout=timeout)
-            commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
-            write_json(evidence / "docker-commands.json", commands)
-            return result
 
     class Runner(PerfRunnerService):
         variant = ""
@@ -65,7 +55,7 @@ async def test_actual_jmeter_smoke_status_and_response_chain(tmp_path):
                 response = await client.post("/sessions", json=CreateSessionRequest(project_id=project["id"], mode_key="performance_testing").model_dump(mode="json"))
                 response.raise_for_status()
                 session = response.json()
-                docker = Docker(settings)
+                docker = ObservedPerformanceDocker(settings, evidence=evidence, commands=commands)
                 runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)
                 adapter = cached_jmeter_adapter()
                 base = f"http://127.0.0.1:{port}"

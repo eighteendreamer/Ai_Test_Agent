@@ -36,6 +36,66 @@ def test_live_docker_create_cannot_pull_or_expose_mock_target(publish):
 
 
 @pytest.mark.asyncio
+async def test_attached_timeout_retains_the_missing_command_before_cleanup(tmp_path, monkeypatch):
+    from performance_live_fixture import ObservedPerformanceDocker
+    from src.runtime.docker_resource_manager import DockerCommandTimeout, DockerResourceManager
+
+    # §1380 had a successful create and rm but no start for the timed-out
+    # JMeter container. Preserve the original timeout for execute() to handle.
+    identity = "a" * 64
+    timeout_error = DockerCommandTimeout("partial output", "partial diagnostic")
+    calls = []
+
+    async def command(self, args, *, timeout):
+        calls.append((args, timeout))
+        if args[0] == "start":
+            raise timeout_error
+        return 0, identity, ""
+
+    monkeypatch.setattr(DockerResourceManager, "_command", command)
+    commands = []
+    docker = ObservedPerformanceDocker(None, evidence=tmp_path, commands=commands)
+    assert await docker._command(["create", "local-image"], timeout=20) == (0, identity, "")
+    with pytest.raises(DockerCommandTimeout) as error:
+        await docker._command(["start", "--attach", identity], timeout=60)
+    assert error.value is timeout_error
+    path = tmp_path / "docker-commands.json"
+    assert len(json.loads(path.read_bytes())) == 2
+    assert await docker._command(["rm", "--force", identity], timeout=20) == (0, identity, "")
+    assert json.loads(path.read_bytes()) == commands
+    assert [row["args"] for row in commands] == [args for args, _ in calls]
+    assert [row["exit_code"] for row in commands] == [0, None, 0]
+    assert [row["timed_out"] for row in commands] == [False, True, False]
+    assert [row["timeout_seconds"] for row in commands] == [20, 60, 20]
+    assert all(row["elapsed_seconds"] >= 0 for row in commands)
+    assert commands[1]["stdout_bytes"] == len(timeout_error.stdout.encode())
+    assert commands[1]["stderr_bytes"] == len(timeout_error.stderr.encode())
+    assert "partial" not in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_typed_target_tracks_the_first_iteration_without_recording_header_values():
+    import httpx
+    from test_performance_typed_response_live import TypedTarget
+
+    target = TypedTarget()
+    port = target.start()
+    try:
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
+            for path in ("/source", "/consumer", "/plain"):
+                headers = {"X-Value": "null"} if path == "/consumer" else {}
+                response = await client.get(path, headers=headers)
+                assert response.status_code == 200
+    finally:
+        await target.close()
+    assert [event["path"] for event in target.events] == ["/source", "/consumer", "/plain"]
+    assert target.events[1]["header_matches"]
+    for event in target.events:
+        assert 0 < event["received_monotonic"] <= event["written_monotonic"]
+        assert "null" not in event.values()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("residual", ["retained", "foreign"])
 async def test_public_http_final_check_preserves_unowned_and_unsettled_keys(tmp_path, residual):
     # §1282 retained one undelivered Docker cleanup. Preserve the captured

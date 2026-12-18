@@ -3,10 +3,12 @@ import asyncio
 import json
 import re
 import subprocess
+import time
 
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime.docker_resource_manager import DockerCommandTimeout, DockerResourceManager
 from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 
 
@@ -24,6 +26,33 @@ def offline_performance_command(args):
         assert re.fullmatch(r"[0-9]+:5678", command[index]), command[index]
         command[index] = "127.0.0.1:" + command[index]
     return command
+
+
+class ObservedPerformanceDocker(DockerResourceManager):
+    """Keep live engine commands with their original cleanup identities."""
+
+    def __init__(self, settings, *, evidence, commands):
+        super().__init__(settings)
+        self.path = evidence / "docker-commands.json"
+        self.commands = commands
+
+    async def _command(self, args, *, timeout):
+        args = offline_performance_command(args)
+        started = time.monotonic()
+        try:
+            result = await super()._command(args, timeout=timeout)
+        except DockerCommandTimeout as exc:
+            # Partial streams belong to the original execution evidence.
+            self._record(args, timeout, started, exit_code=None, timed_out=True,
+                         stdout_bytes=len(exc.stdout.encode()), stderr_bytes=len(exc.stderr.encode()))
+            raise
+        self._record(args, timeout, started, exit_code=result[0], timed_out=False, stdout=result[1], stderr=result[2])
+        return result
+
+    def _record(self, args, timeout, started, **outcome):
+        self.commands.append({"args": args, "timeout_seconds": timeout, "started_monotonic": started,
+                              "elapsed_seconds": time.monotonic() - started, **outcome})
+        self.path.write_text(json.dumps(self.commands, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
 def cached_k6_image(docker=_local_docker):

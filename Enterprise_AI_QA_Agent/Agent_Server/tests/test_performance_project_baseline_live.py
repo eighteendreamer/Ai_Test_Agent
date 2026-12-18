@@ -21,13 +21,12 @@ from src.core.request_context import bind_request_context
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.modes.performance_testing_mode.contracts import PHASE_PLAN_RESOLVED, STATE_METADATA_KEY
 from src.modes.performance_testing_mode.plan_state import PerfMetrics, PerfRun, PerfPlan, PerfTarget, PerfWorkloadConfig, PerformanceTestingState, SLAConfig
-from src.runtime.docker_resource_manager import DockerResourceManager
 from src.runtime.postgres_tool_job_store import PostgresToolJobStore
 from src.schemas.agent import ToolDescriptor
 from src.schemas.session import CreateSessionRequest
 from src.schemas.tool_runtime import ModelToolCall
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
-from performance_live_fixture import cached_k6_image, offline_performance_command
+from performance_live_fixture import cached_k6_image, ObservedPerformanceDocker
 from test_performance_docker_measurement import write_json
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_PROJECT_BASELINE") != "1",
@@ -122,14 +121,6 @@ async def test_actual_k6_project_mode_baselines_and_restart(tmp_path):
     commands, executions, records = [], [], []
     docker = None
 
-    class Docker(DockerResourceManager):
-        async def _command(self, args, *, timeout):
-            args = offline_performance_command(args)
-            result = await super()._command(args, timeout=timeout)
-            commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
-            write_json(evidence / "docker-commands.json", commands)
-            return result
-
     class Runner(PerfRunnerService):
         async def _run_in_docker(self, cmd, script, name, timeout):
             result = await super()._run_in_docker(cmd, script, name, timeout)
@@ -151,7 +142,7 @@ async def test_actual_k6_project_mode_baselines_and_restart(tmp_path):
                     response = await client.post("/sessions", json=CreateSessionRequest(project_id=project["id"], mode_key="performance_testing").model_dump(mode="json"))
                     response.raise_for_status()
                     sessions.append(response.json())
-                docker = Docker(settings)
+                docker = ObservedPerformanceDocker(settings, evidence=evidence, commands=commands)
                 target = MockTargetRunner(settings, docker_resources=docker)
                 try:
                     with bind_request_context(project_id=sessions[0]["project_id"], session_id=sessions[0]["id"]):

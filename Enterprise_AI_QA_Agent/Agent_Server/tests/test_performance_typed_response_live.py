@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 from threading import Thread
+import time
 from uuid import uuid4
 
 import httpx
@@ -24,11 +25,10 @@ from src.modes.performance_testing_mode.plan_state import Correlation, PerfPlan,
 from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
-from src.runtime.docker_resource_manager import DockerResourceManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
 from test_performance_docker_measurement import write_json
-from performance_live_fixture import cached_jmeter_adapter, cached_k6_image, offline_performance_command, wait_cleanup_receipts
+from performance_live_fixture import cached_jmeter_adapter, cached_k6_image, ObservedPerformanceDocker, wait_cleanup_receipts
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_TYPED_RESPONSE") != "1",
     reason="actual cached engines, owned HTTP and isolated MySQL/PG/RustFS/Redis")]
@@ -66,19 +66,23 @@ class TypedTarget:
                 pass
 
             def do_GET(self):
+                received = time.monotonic()
                 payload, _, _, wanted, _ = CASES[owner.variant]
                 header = self.headers.get("X-Value")
                 status = 403 if self.path == "/source" and owner.variant == "source-status" else 200
                 body = payload if self.path == "/source" else {"ok": True}
-                owner.events.append({"variant": owner.variant, "path": self.path, "status": status,
+                event = {"variant": owner.variant, "path": self.path, "status": status,
+                    "received_monotonic": received, "written_monotonic": None,
                     "header_present": header is not None, "header_matches": header == wanted,
-                    "header_sha256": hashlib.sha256(header.encode()).hexdigest() if header is not None else None})
+                    "header_sha256": hashlib.sha256(header.encode()).hexdigest() if header is not None else None}
+                owner.events.append(event)
                 encoded = (body if self.path == "/source" and isinstance(body, str) else json.dumps(body)).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(encoded)))
                 self.end_headers()
                 self.wfile.write(encoded)
+                event["written_monotonic"] = time.monotonic()
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
@@ -101,14 +105,6 @@ async def test_actual_typed_response_and_header_constraints(tmp_path):
     port = target.start()
     commands, observations, plans = [], [], {}
     docker = None
-
-    class Docker(DockerResourceManager):
-        async def _command(self, args, *, timeout):
-            args = offline_performance_command(args)
-            result = await super()._command(args, timeout=timeout)
-            commands.append({"args": args, "exit_code": result[0], "stdout": result[1], "stderr": result[2]})
-            write_json(evidence / "docker-commands.json", commands)
-            return result
 
     class Runner(PerfRunnerService):
         variant = ""
@@ -133,7 +129,7 @@ async def test_actual_typed_response_and_header_constraints(tmp_path):
                 response = await client.post("/sessions", json=CreateSessionRequest(project_id=project["id"], mode_key="performance_testing").model_dump(mode="json"))
                 response.raise_for_status()
                 session = response.json()
-                docker = Docker(settings)
+                docker = ObservedPerformanceDocker(settings, evidence=evidence, commands=commands)
                 runner = Runner(settings, docker_resources=docker, artifact_storage_service=objects)
                 adapters = [K6EngineAdapter(image=cached_k6_image()), cached_jmeter_adapter()]
 
@@ -204,9 +200,16 @@ async def test_actual_typed_response_and_header_constraints(tmp_path):
                             write_json(evidence / "observations.json", observations)
                             await cleanup(runner.variant)
                     await pg_facts()
-                    assert all(o["passed"] == o["expected"] and o["exit_code"] == 0
-                        and o["counts"] == ({"/source": 3, "/consumer": 3, "/plain": 3} if o["expected_consumer"] else {"/source": 3, "/plain": 3})
-                        and all(e["header_matches"] for e in o["events"] if e["path"] == "/consumer") for o in observations), observations
+                    assert len(observations) == len(adapters) * len(CASES)
+                    for row in observations:
+                        sample = (row["engine"], row["variant"], row["counts"])
+                        expected_counts = {"/source": 3, "/plain": 3}
+                        if row["expected_consumer"]:
+                            expected_counts["/consumer"] = 3
+                        assert row["exit_code"] == 0, sample
+                        assert row["passed"] == row["expected"], sample
+                        assert row["counts"] == expected_counts, sample
+                        assert all(e["header_matches"] for e in row["events"] if e["path"] == "/consumer"), sample
                     runtime = PerformanceTestingModeRuntime(settings=settings)
                     runtime._metrics_store = PerfMetricsStore(settings)
                     for adapter in adapters:
