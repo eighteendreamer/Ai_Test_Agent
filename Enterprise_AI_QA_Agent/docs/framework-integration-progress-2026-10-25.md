@@ -44332,3 +44332,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3 §10.2、§10.3、H06/H07 | §1363 | Case Embedding replica、receipt、completion 测试 | 116 过，0 skip/deselect | A3 历史 9 条缺回执，D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
+
+## 1364. v4 B §4–5、§10.1，原生上下文真实存储参数复验（2026-12-18）
+
+承接 §1359 与 §1363。离线上下文跨层矩阵曾有 117 过、44 个真实存储参数因环境开关跳过，本节补齐这些参数，不以 skip 代替 B 阶段真实持久化证据。复用 bigdata-major 内 PostgreSQL 19 二进制创建独立临时目录，经 55439 中继；Redis 使用既有 DB0/6379，未启动新镜像、未改共享 PostgreSQL main。
+
+- `$py -X utf8 -m pytest tests/test_framework_context_transcript.py tests/test_prompt_assembly_service.py tests/test_framework_turn_context.py tests/test_context_compaction.py tests/test_framework_context_runtime.py tests/test_framework_project_context.py -q -rs --tb=short --basetemp=C:/f1364context --junitxml=.codex-logs/f1364context.xml`，离线组 117 过、44 skip；skip 原因均为需真实 PostgreSQL/Redis。
+- `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_framework_context_runtime.py -q -rs --tb=short --basetemp=C:/f1364ctxlive --junitxml=.codex-logs/f1364ctxlive.xml`，44 过、0 失败、0 skip/deselect，470.94 秒。覆盖 transcript 发布与读回、legacy summary 互斥、跨 Turn 组装、摘要准入、上下文漂移和真实会话存储。临时 PG 已正常停止，日志仅有普通锁等待。
+- 本节关闭 B 的本地 E2 存储参数出口，但不等于完成 B 的供应商/真实模型 E3，也不关闭 A3 历史缺回执、D/E/F 外部、跨机与发布门。`release_ready=false` 保持不变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B §4–5、§10.1 | §1364 | framework context/transcript、prompt、compaction、runtime 测试 | 离线 117 过；真实存储参数 44 过 | B 的真实模型 E3，A3 历史 9 条，D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
