@@ -44563,7 +44563,7 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| D/E/F §12–§17 | §1382 | v4-local quality gate、code review、API execution、recording replay | 短路径 16/23 过；代码审查 2 过；UI 1 过；API 3 过/4 环境失败 | pg_dump/restore 工具、性能稳定性、D §1078、E3/F 发布门 | 159c4f3bc |
+| D/E/F §12–§17 | §1382 | v4-local quality gate、code review、API execution、recording replay | 短路径 16/23 过；代码审查 2 过；UI 1 过；API 3 过/4 环境失败 | pg_dump/restore 工具、性能稳定性、D §1078、E3/F 发布门 | ab31ddefa |
 
 
 ## 1383. v4 C/D/E/F §14–§17，API 数据库恢复工具接入现有 bigdata-major（2026-12-18）
@@ -44576,7 +44576,7 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C/D/E/F §14–§17 | §1383 | controlled_case_execution_cli、PostgreSQL/MySQL backup fixture | API 七场分别通过 | 完整八模式稳定重复、性能稳定性、D §1078、E3/F 发布门 | f00f2c554 |
+| C/D/E/F §14–§17 | §1383 | controlled_case_execution_cli、PostgreSQL/MySQL backup fixture | API 七场分别通过 | 完整八模式稳定重复、性能稳定性、D §1078、E3/F 发布门 | def903131 |
 
 
 ## 1384. v4 A3/E/F §10.1，现场 Redis DB0 只读归属核对（2026-12-18）
@@ -44585,4 +44585,4 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| A3/E/F §10.1、§17.2.4 | §1384 | Redis 逻辑库归属只读核对 | DB0 121 键分类完成；DB8 0 键 | DB1/5/6 历史治理、性能稳定性、D §1078、E3/F 发布门 | 77bf6a9c8 |
+| A3/E/F §10.1、§17.2.4 | §1384 | Redis 逻辑库归属只读核对 | DB0 121 键分类完成；DB8 0 键 | DB1/5/6 历史治理、性能稳定性、D §1078、E3/F 发布门 | c86864cdc |
