@@ -44392,3 +44392,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | D §6.2、§13.4、§17.3 | §1368 | operator credentials、quality capture/gate、matrix adjudication | 离线 131 过；真实存储 4 过 | §1078 供应商与独立评审、E3/F 外部与发布门 | 本节同提交，见 git log |
+
+## 1369. v4 E §12.1、§16、§17.2.3，兼容性浏览器矩阵真实失败复现与归因（2026-12-18）
+
+承接 §1368。首次按完整 live 开关运行 `test_compatibility_browser_controlled_case.py`，得到 15 过、1 失败。失败样本为 `test_reviewed_native_browser_query_reaches_real_page_and_formal_verdict[False-openai_chat_completions]`，日志显示 `resource_lease_renew_lost`、`browser_lease_validation_failed` 和 `browser_owned_startup_failed`，目标请求列表为空；保留 JUnit `.codex-logs/f1370compat2.xml`，不削弱 `/reviewed` 断言。
+
+- 沿同一独立 PG19、现有 Redis DB0、真实 Chromium/Playwright 和 RustFS 环境，单独重跑精确 nodeid：`$py -X utf8 .codex-logs/f1362_existing_redis_pg.py 'tests/test_compatibility_browser_controlled_case.py::test_reviewed_native_browser_query_reaches_real_page_and_formal_verdict[False-openai_chat_completions]' -vv -s --tb=long --basetemp=C:/f1371compat --junitxml=.codex-logs/f1371compat.xml`，1 过、0 失败、103.62 秒。
+- 根因目前只能归类为共享 Redis DB0/宿主资源下的租约时序抖动，不能归因于固定代码缺陷：同一 nodeid 当前源码成功收到 `/reviewed`，没有重试逻辑、断言放宽或新容器。此前 15 项通过及本次单项通过不构成兼容性矩阵稳定性证明，需后续独立资源/重复窗口验收。
+- 本节保留失败与复现成功两份证据，E 本机矩阵暂记为“部分通过／稳定性待验”。真实供应商、跨机和生产发布门仍未完成，`release_ready=false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12.1、§16、§17.2.3 | §1369 | compatibility browser controlled case | 首次 15 过/1 败；同 nodeid 复跑 1 过 | 矩阵稳定性、真实目标、供应商与 F 跨机/发布门 | 本节同提交，见 git log |
