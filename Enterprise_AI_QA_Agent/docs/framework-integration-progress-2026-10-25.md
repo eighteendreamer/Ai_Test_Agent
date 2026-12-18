@@ -44668,3 +44668,13 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12–13 | §1380、1392 | legacy_performance_contracts、test_performance_jmeter_dependencies | 9 个文件缺失失败转绿，扩大 39 过 | 12 个裁决反例尚未修复，现场超时另查，D/E3/F 仍保留 | 本节同提交，见 git log |
+
+## 1393. v4 E §12.2、§13.4、H11，缺失或不完整的 JMeter 明细不能授予通过（2026-12-18）
+
+承接 §1392 318517a9b。f1392red 的另 12 场以 p5-jmeter-response-final/normal 实际 3 条请求为底本，经原 _read_summary_artifact 分别注入无 result.jtl、空文件、少一行、多一行。修改前冒烟 4 场误报通过，探测 4 场误报 baseline，回归 4 场误报 pass。原因是 request_validation 把必需明细缺失归为 not_observed，且未核对总数。沿 JMeterEngineAdapter._parse_closed_ramp_stage_metrics 的物理样本规则，在唯一请求校验入口对照 CSV 数据行与仪表盘 Total.sampleCount，沿原 missing、failed 优先级交给冒烟与报告消费。未改执行器、超时、SLA 或报告重试路径。同步 docs/test-quality-gates.md。行数核对不能证明等量替换未发生。
+
+Agent_Server 下 `$py -X utf8 -m pytest tests/test_performance_jmeter_adapter.py::test_incomplete_jtl_cannot_qualify_a_successful_dashboard -q -rs --tb=short --junitxml=.codex-logs/f1393green.xml` 12 过。扩大 `$py -X utf8 -m pytest tests/test_performance_jmeter_adapter.py tests/test_performance_jmeter_dependencies.py tests/test_performance_typed_response.py tests/test_performance_correlation_contract.py tests/test_performance_runner.py tests/test_performance_report_builder.py tests/test_performance_report_persistence.py tests/test_performance_runtime_artifacts.py tests/test_performance_result_parser.py tests/test_performance_evidence_contract.py tests/test_performance_measurement_contract.py tests/test_performance_request_body.py tests/test_performance_project_scope.py tests/test_performance_k6_adapter.py -q -rs --tb=short --junitxml=.codex-logs/f1393wide.xml`，149 过，0 失败/skip/deselect。另用 _validate_smoke 读取 f1380typed、f1381typed 原 plan 和 execution 各 36 份，与 observations 全等，包含 jmeter/string-null 的真实超时失败。仅本地样本重放，未重新压测，未把判定缺口当成超时首因。py_compile、diff --check 通过，当前环境缺 ruff、mypy、pyright，未运行独立 lint 和类型检查。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12、§13、H11 | §1392–1393 | request_validation、test_performance_jmeter_adapter、test-quality-gates | 12 红转绿，扩大 149 过，72 份历史判定不变 | JMeter 现场超时、完整矩阵、外部与发布门保留 | 本节同提交，见 git log |

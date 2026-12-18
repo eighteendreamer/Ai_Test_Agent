@@ -94,12 +94,20 @@ def request_validation(data, plan):
     if plan.engine == "jmeter":
         jtl = data.get("__jtl") if isinstance(data, dict) else None
         if not isinstance(jtl, str) or not jtl.strip():
-            result["status"] = "not_observed"
+            result["status"] = "missing"
             result["extracted"] = {name: False for name in plan.smoke.expect_extract}
             result["missing_checks"].append("jmeter_jtl")
             logger.warning("performance_jmeter_observation_unavailable", extra={"reason": "missing_jtl"})
             return result
         rows = list(csv.DictReader(io.StringIO(jtl)))
+        # Count physical samples, not planned requests. A blocked dependency
+        # produces neither a JTL row nor a sample in the dashboard total.
+        total = data.get("Total")
+        count = metric_number(total, "sampleCount") if isinstance(total, dict) else None
+        if count != len(rows):
+            result["missing_checks"].append("jmeter_jtl_sample_count")
+            logger.warning("performance_jmeter_sample_count_mismatch", extra={
+                "dashboard_samples": count, "jtl_samples": len(rows)})
         bindings = correlation_bindings(plan)
         skipped, reasons = _jmeter_skipped_iterations(rows, plan, bindings, result)
         by_index = {i: [] for i in range(len(plan.targets))}

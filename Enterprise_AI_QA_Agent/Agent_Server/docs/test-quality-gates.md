@@ -2036,6 +2036,8 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 
 ## v4 E、§12–13：JMeter缓存版本与清理失败（§1044）
 
+§1393 补充 JMeter 请求证据契约。计划要求核验响应时，报告必须同时具备仪表盘汇总和本次执行的 result.jtl。明细缺失或为空时记录 `jmeter_jtl`，解析后的 CSV 样本行数与 Total.sampleCount 不符时记录 `jmeter_jtl_sample_count`。两者均进入 missing_checks，冒烟不得通过，探测和回归在没有已证实失败时给出 inconclusive。已证实的失败仍优先。按实际发出的请求核对样本数，不把依赖阻断的请求或 CSV 表头计入。原报告重试入库沿用已分析的裁决，不要求从已精简的状态重算。
+
 三个JMeter live入口复用`performance_live_fixture.cached_jmeter_adapter()`：先inspect生产默认`alpine/jmeter:5.6.3`的已缓存ID，再按该ID运行；create强制`--pull=never`。缺缓存必须失败，不自动下载。Windows建议使用短的绝对`--basetemp`，保留完整报告文件名；本轮长路径263字符曾失败，证据不删除。
 
 当前分别实测：响应/冒烟1绿；报告/重启/拒写恢复1绿；固定5.6.3逐级1→2→3 VU及smoke 1绿；adapter/dependencies/report/parser/evidence与失败清理消费者54绿。依赖live测试仍为1红：第7个正式cleanup receipt因`docker ps -a --no-trunc --format "{{json .}}"`退出1而failed。后续原reconciliation确认目标不存在并释放quota，不将原failed receipt改写为completed。45秒只读80次同命令无失败，仅证明后续窗口未复现，首因仍未证实。完整命令、JUnit及边界见实施记录§1044；不以其它绿色代替本项验收，不外推容量/SLA或供应商质量。

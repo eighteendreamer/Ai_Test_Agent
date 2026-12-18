@@ -387,3 +387,38 @@ def test_actual_jmeter_statuses_and_boolean_evidence_drive_report(variant, verdi
         assert validation["correlations"][0]["extraction"]["passes"] == 3
         assert validation["correlations"][0]["binding"]["passes"] == 3
         assert "qa_corr_0" not in json.loads(summary)["__jtl"].splitlines()[0]
+
+
+@pytest.mark.parametrize("damage", ["absent", "empty", "truncated", "duplicated"])
+@pytest.mark.parametrize("entry", ["smoke", "probe", "regression"])
+def test_incomplete_jtl_cannot_qualify_a_successful_dashboard(tmp_path, damage, entry):
+    from src.application.performance.perf_runner_service import ExecutionResult, PerfRunnerService
+    from test_performance_runner import _Settings
+
+    directory = Path(__file__).parent / "fixtures/legacy_performance_contracts/p5-jmeter-response-final"
+    plan = PerfPlan.model_validate_json((directory / "normal-plan.json").read_bytes())
+    stats = json.loads((directory / "normal-summary.json").read_bytes())
+    lines = stats.pop("__jtl").splitlines(keepends=True)
+    assert len(lines) == 4 and stats["Total"]["sampleCount"] == 3
+    (tmp_path / "report").mkdir()
+    (tmp_path / "report/statistics.json").write_text(json.dumps(stats), encoding="utf-8")
+    if damage != "absent":
+        rows = {"empty": [], "truncated": lines[:-1], "duplicated": lines + lines[-1:]}[damage]
+        (tmp_path / "result.jtl").write_text("".join(rows), encoding="utf-8")
+    summary = PerfRunnerService._read_summary_artifact(tmp_path, tmp_path / "summary.json")
+    if entry == "smoke":
+        smoke = PerfRunnerService(_Settings())._validate_smoke(ExecutionResult(0, "", "", summary_json=summary), plan)
+        assert not smoke.passed
+        validation = smoke.request_validation
+    else:
+        plan.run_intent = entry
+        plan.sla = SLAConfig(p99_ms=10000, error_rate=0.01)
+        raw = JMeterEngineAdapter().parse_results(summary, plan=plan)
+        report = PerfReportBuilder().build(PerfResultParser().parse(raw), plan,
+            PerfRun(status="completed", exit_code=0, raw_metrics=asdict(raw), evidence={"status": "saved"}))
+        assert report.sla_result.passed is True
+        assert report.verdict == "inconclusive"
+        validation = report.request_validation
+    assert validation["status"] == "missing"
+    assert validation["missing_checks"] == [
+        "jmeter_jtl" if damage in {"absent", "empty"} else "jmeter_jtl_sample_count"]
