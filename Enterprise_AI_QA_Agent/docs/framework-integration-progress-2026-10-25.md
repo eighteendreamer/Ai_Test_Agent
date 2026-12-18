@@ -44368,3 +44368,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0 §2、§8.2、§10–11、H07/H12 | §1366 | native terminal、Delta replay、approval recovery | 42 过，0 skip/deselect | 自然租约全矩阵、A3 历史 9 条、D/E/F 外部与发布门 | 本节同提交，见 git log |
+
+## 1367. v4 C §11、§13.3、H07/H09，取消/断连分支与流式指标现场复验（2026-12-18）
+
+承接 §1355、§1366。首次运行 C 分支入口时沿用了 `QA_RUN_LIVE_RUSTFS_TESTS`，导致 24 项 RustFS live 参数被测试自身 skip；该结果不计通过。立即改用测试实际读取的 `RUN_LIVE_RUSTFS_TESTS=1`，在同一独立 PG19/现有 Redis DB0 环境复跑，保留首次 skip 证据。
+
+- `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_framework_branch_cancellation_live.py tests/test_framework_branch_stream_performance.py -q -rs --tb=short --basetemp=C:/f1367clive --junitxml=.codex-logs/f1367clive.xml`，24 过、0 失败、0 skip/deselect，100.89 秒。
+- 前一扩大组其余 92 项已过，24 项以正确开关复跑后合计 116 过。覆盖取消、断连、并行子代理、工具失败事件、流式 Token/TTFT/活动指标、原始模型与工具事实保留，未补造失败或重投。
+- 本节关闭 C 的本机 RustFS 分支 E2 出口，不等于供应商 E3、自然租约全矩阵、跨机或生产灰度完成。`release_ready=false` 保持不变。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C §11、§13.3、H07/H09 | §1367 | branch cancellation/stream performance 测试 | 24 过，0 skip/deselect；扩大组 116 过 | 自然租约全矩阵、D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
