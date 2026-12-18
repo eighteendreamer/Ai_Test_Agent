@@ -44451,3 +44451,16 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0、C §11、§15、§17 | §1373 | `test_system_acceptance_inventory.py`、`test_framework_approval_pause_lifecycle.py`、`test_framework_graph_input_asset.py`；系统清单 CLI | 75 过、117 明确 skip；清单 `release_ready=false`，37 routers/352 routes/14 modes | 真实 PG/Redis 恢复矩阵、§1078 供应商、E3/安全/性能稳定性、F 跨机与生产发布 | 本节提交，见 git log |
+
+## 1374. v4 A3、C §11、§15，复用 bigdata-major Redis DB0 完成向量重建取消/强杀恢复矩阵（2026-12-18）
+
+承接 §1373。先按已确认为空的 DB1 运行 A3 向量重建 live 矩阵，8 项全部真实失败。失败根因由当前代码契约直接证明：`RedisVectorStore.create_index` 要求向量索引使用 logical DB0，DB1 会抛出配置错误；这不是 RediSearch 缺失，也不需要新增镜像。该失败 JUnit `f1374-vector-rebuild-live-enabled.xml` 保留，不修改代码绕过 DB0 约束。
+
+- 首次命令漏掉 `RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS=1`，8 项按显式 skip 条件未运行，证据 `f1374-vector-rebuild-live.xml` 保留，不计入通过。
+- 修正环境后，在现有 `bigdata-major` Redis DB0 使用每次随机唯一的 `qa:test:<suffix>` 索引、键和 stream，未执行 `FLUSHDB`，并由容器内 PostgreSQL 19 二进制创建独立临时数据目录和宿主中继端口。命令使用 `f1371_existing_empty_redis_pg.py`，结果 `8 passed`、21.33 秒，证据 `f1374-vector-rebuild-live-db0.xml`。覆盖 complete、task cancel、activation 后取消、Worker 进程强杀、复制/校验/激活/PG 完成后的接管恢复；每个测试 finally 删除自身索引、stream 和临时 PG 表，临时 PG 已停止。
+- 运行日志中的 `relay_upstream: ConnectionResetError` 出现在强杀场景的中继回收阶段，测试最终 8 项通过且临时 PG 正常停止；该诊断保留在现场输出，不吞掉为通过。
+- 本节关闭 A3 向量重建本机 Redis/PG 恢复矩阵出口，仍不关闭 A3 历史缺回执 unknown、D §1078 供应商质量门、E3 真实业务目标、安全现场、typed-response 清理窗口和 F 跨机/生产发布门。`release_ready=false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3、C §11、§15 | §1374 | `test_live_vector_rebuild_task_pipeline.py`；现有 Redis DB0、容器内临时 PG19 | DB1 配置错误 8 失败保留；DB0 正确配置 8 过；另有 8 skip 证据 | A3 历史 unknown、D/E3/F 外部与发布门 | 本节提交，见 git log |

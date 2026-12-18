@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="8" time="122.620" timestamp="2026-12-18T18:14:15.880130+08:00" hostname="EIghteen"><testcase classname="tests.test_live_vector_rebuild_task_pipeline" name="test_live_vector_rebuild_task_pipeline[complete]" time="0.446"><failure message="assert 0 == 1">tests\test_live_vector_rebuild_task_pipeline.py:525: in test_live_vector_rebuild_task_pipeline
+    assert await worker.run_once() == 1
+E   assert 0 == 1</failure></testcase><testcase classname="tests.test_live_vector_rebuild_task_pipeline" name="test_live_vector_rebuild_task_pipeline[task_cancel]" time="10.112"><failure message="TimeoutError">E:\MiniConda3\envs\Agent\Lib\asyncio\tasks.py:500: in wait_for
+    return fut.result()
+           ^^^^^^^^^^^^
+E:\MiniConda3\envs\Agent\Lib\asyncio\locks.py:213: in wait
+    await fut
+E   asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+tests\test_live_vector_rebuild_task_pipeline.py:365: in test_live_vector_rebuild_task_pipeline
+    await asyncio.wait_for(reached_cancel_point.wait(), timeout=10)
+E:\MiniConda3\envs\Agent\Lib\asyncio\tasks.py:502: in wait_for
+    raise exceptions.TimeoutError() from exc
+E   TimeoutError</failure></testcase><testcase classname="tests.test_live_vector_rebuild_task_pipeline" name="test_live_vector_rebuild_task_pipeline[task_cancel_after_activation]" time="10.095"><failure message="TimeoutError">E:\MiniConda3\envs\Agent\Lib\asyncio\tasks.py:500: in wait_for
+    return fut.result()
+           ^^^^^^^^^^^^
+E:\MiniConda3\envs\Agent\Lib\asyncio\locks.py:213: in wait
+    await fut
+E   asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+tests\test_live_vector_rebuild_task_pipeline.py:365: in test_live_vector_rebuild_task_pipeline
+    await asyncio.wait_for(reached_cancel_point.wait(), timeout=10)
+E:\MiniConda3\envs\Agent\Lib\asyncio\tasks.py:502: in wait_for
+    raise exceptions.TimeoutError() from exc
+E   TimeoutError</failure></testcase><testcase classname="tests.test_live_vector_rebuild_task_pipeline" name="test_live_vector_rebuild_task_pipeline[worker_process_kill]" time="20.126"><failure message="assert False">tests\test_live_vector_rebuild_task_pipeline.py:454: in test_live_vector_rebuild_task_pipeline
+    assert await asyncio.to_thread(ready_event.wait, 20)
+E   assert False</failure></testcase><testcase classname="tests.test_live_vector_rebuild_task_pipeline" name="test_live_vector_rebuild_task_pipeline[worker_process_kill_after_replication]" time="20.114"><failure message="assert False">tests\test_live_vector_rebuild_task_pipeline.py:454: in test_live_vector_rebuild_task_pipeline
+    assert await asyncio.to_thread(ready_event.wait, 20)
+E   assert False</failure></testcase><testcase classname="tests.test_live_vector_rebuild_task_pipeline" name="test_live_vector_rebuild_task_pipeline[worker_process_kill_after_validation]" time="20.107"><failure message="assert False">tests\test_live_vector_rebuild_task_pipeline.py:454: in test_live_vector_rebuild_task_pipeline
+    assert await asyncio.to_thread(ready_event.wait, 20)
+E   assert False</failure></testcase><testcase classname="tests.test_live_vector_rebuild_task_pipeline" name="test_live_vector_rebuild_task_pipeline[worker_process_kill_after_activation]" time="20.095"><failure message="assert False">tests\test_live_vector_rebuild_task_pipeline.py:454: in test_live_vector_rebuild_task_pipeline
+    assert await asyncio.to_thread(ready_event.wait, 20)
+E   assert False</failure></testcase><testcase classname="tests.test_live_vector_rebuild_task_pipeline" name="test_live_vector_rebuild_task_pipeline[worker_process_kill_after_pg_complete]" time="20.115"><failure message="assert False">tests\test_live_vector_rebuild_task_pipeline.py:454: in test_live_vector_rebuild_task_pipeline
+    assert await asyncio.to_thread(ready_event.wait, 20)
+E   assert False</failure></testcase></testsuite></testsuites>
