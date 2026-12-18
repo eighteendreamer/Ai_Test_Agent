@@ -44658,3 +44658,13 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14、§17.2 | §1390–1391 | e1169d89f、d95ba519a 制品和 test_framework_installed_lifecycle | 6 环境失败后 6 过 | 原 30 中另 23 场、§1389 另 12 场、真实接管和跨机发布门 | 本节同提交，见 git log |
+
+## 1392. v4 E §12.2、§13.4，固定 JMeter 依赖缺失原样本（2026-12-18）
+
+承接 §1391 8cb3d3956。核查 §1380 时发现具体引擎归属有误。C:/f1381typed/test_actual_typed_response_and0/evidence/observations.json 唯一不符的是 jmeter/string-null，k6/string-null 通过。jmeter-string-null-execution.json 为 timed_out=true、exit_code=-1，目标记录 source、consumer、plain 各 1 次，原 result.jtl、statistics.json 均为 0 字节。f1380typed 成功样本 Total.sampleCount=9。Docker 观察器只在命令正常返回后追加记录，不能据此排除超时或确定根因。
+
+`$py -X utf8 -m pytest tests/test_performance_jmeter_adapter.py::test_incomplete_jtl_cannot_qualify_a_successful_dashboard tests/test_performance_jmeter_dependencies.py -q -rs --tb=short --junitxml=.codex-logs/f1392red.xml`，21 败。12 场新缺件反例见下一步，另 9 场 FileNotFoundError。按 8227a9646 的 provenance.json，从其固定 ef38ea009 导出 missing-plan 和 missing-summary 两份本机原样本，只含示例请求和布尔观测，核对 JSON 全等并登记源 blob、源及 LF 摘要。未恢复历史目录，未修改断言。57 份 fixture 摘要一致。运行 `$py -X utf8 -m pytest tests/test_performance_jmeter_dependencies.py tests/test_performance_typed_response.py tests/test_performance_correlation_contract.py -q -rs --tb=short --junitxml=.codex-logs/f1392fixtures.xml`，39 过，无 skip/deselect，py_compile 和限定 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E §12–13 | §1380、1392 | legacy_performance_contracts、test_performance_jmeter_dependencies | 9 个文件缺失失败转绿，扩大 39 过 | 12 个裁决反例尚未修复，现场超时另查，D/E3/F 仍保留 | 本节同提交，见 git log |

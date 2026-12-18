@@ -12,7 +12,7 @@ from src.modes.performance_testing_mode.plan_state import PerfPlan, PerfRun, SLA
 from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
 
-EVIDENCE = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-jmeter-dependencies-fixed"
+EVIDENCE = Path(__file__).parent / "fixtures/legacy_performance_contracts/p5-jmeter-dependencies-fixed"
 
 
 def captured():
