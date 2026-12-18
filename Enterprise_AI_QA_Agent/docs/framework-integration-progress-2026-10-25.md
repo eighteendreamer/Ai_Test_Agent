@@ -44648,3 +44648,13 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | F §14.1、§14.3、§17.2 | §1390 | `test_framework_independent_install.py`、原锁 wheelhouse、发布归档/Deep Agents 导入 | 两套隔离安装 1 过、0 skip | E4 真实四存储、D/E3、安全/性能、F 灰度回滚 | 本节同提交，见 git log |
+
+## 1391. v4 F §14.1–2、§17.2，双制品独立在线生命周期（2026-12-18）
+
+承接 §1390 3c6e632bc。先前 f1390-f-install.xml 七文件 30 skip 中，§1390 另验了独立安装 1 场。本节沿 test_framework_independent_install.run_independent_installs 重新离线创建可留存前缀 C:/f1390-env3 和证据 C:/f1390-install3。首次准备目录的清理指令被自动审查阻止，未执行，改用新目录。stdin 参数误用 -c - 的一次 SyntaxError 已更正。f1392-installed-lifecycle.xml 首次直接运行 6 failed，缺 QA_ISOLATED_RUNTIME_REDIS_URL，全部止于建库前。未以仅设置 Redis 连接的方式回落到共享 PG。
+
+在 Agent_Server 设 RUN_INSTALLED_RELEASE_LIFECYCLE、RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_RUSTFS_TESTS 为 1，QA_EXISTING_EMPTY_REDIS_DATABASE=8，QA_RELEASE_INSTALL_EVIDENCE 指向上述证据，QA_RELEASE_PRODUCER_PYTHON、QA_RELEASE_CONSUMER_PYTHON 分别指向两前缀 Scripts/python.exe。运行 `$py -X utf8 .codex-logs/f1371_existing_empty_redis_pg.py tests/test_framework_installed_lifecycle.py -v -rs --tb=short --basetemp=C:/f1391life --junitxml=.codex-logs/f1391life.xml`。复用 bigdata-major 的二进制启动独立 PG19（容器 55440，宿主 55439），Redis DB8、自有 MySQL 配置表，配置 RustFS 且未写对象。6 passed、0 failed/error/skip/deselect，138.03 秒，JUnit SHA256 426accd7b833365c099e690b474a2f737fff3273dff09b538500e938632ad3d2。逐份核对两前缀各 117 个分发包，lifespan、cli_configuration、cli_release 退出均已关服务，新接入关闭，四场 CLI 均消费空队列。结束 DB8 零键、55440 无响应。未接触共享 19/main。另核 §1379 原 XML 72 过含 §53 拒绝强杀样本，至本节无 src 或原审批样本差异，未重跑该组。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F §14、§17.2 | §1390–1391 | e1169d89f、d95ba519a 制品和 test_framework_installed_lifecycle | 6 环境失败后 6 过 | 原 30 中另 23 场、§1389 另 12 场、真实接管和跨机发布门 | 本节同提交，见 git log |
