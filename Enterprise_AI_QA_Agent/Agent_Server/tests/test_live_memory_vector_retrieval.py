@@ -1,8 +1,9 @@
-"""Opt-in real model + PostgreSQL + Redis test using isolated test tables/keys.
+"""PostgreSQL + Redis retrieval with distinct loopback and provider evidence.
 
 Real embedding calls require separate process-level authorization.
 """
 import os
+from types import SimpleNamespace
 from uuid import uuid4
 from unittest.mock import AsyncMock
 
@@ -10,15 +11,19 @@ import pytest
 from psycopg.errors import UndefinedTable
 from sqlalchemy.exc import ProgrammingError
 
+from src.application.context.embedding_runtime_service import EmbeddingRuntimeService
 from src.application.context.memory_runtime_service import MemoryRuntimeService
 from src.application.context.memory_vector_rebuild_service import MemoryVectorRebuildService
 from src.containers import AppContainer
 from src.core.config import get_settings
+from src.infrastructure.postgres_identifiers import derived_postgres_table
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
 from src.infrastructure.redis_vector_store import RedisVectorStore
 from src.schemas.memory import MemorySearchRequest, MemoryWriteRequest
 from tests.live_postgres_config import LivePostgresTestConfig
+from tests.test_embedding_runtime_cache import _FakeRedis
+from tests.test_embedding_sdk_attempts import embedding_endpoint
 
 
 live_stores = pytest.mark.skipif(
@@ -61,6 +66,61 @@ async def test_inactive_replica_propagates_one_real_missing_table_error(caplog):
 @live_stores
 @pytest.mark.asyncio
 async def test_live_authoritative_retrieval_and_redis_outage():
+    embedding = AppContainer().embedding_runtime_service()
+    try:
+        await _verify_authoritative_retrieval(embedding)
+    finally:
+        await embedding.close()
+
+
+@live_stores
+@pytest.mark.asyncio
+async def test_index_created_before_ack_loss_is_removed(monkeypatch):
+    created = []
+    original = RedisVectorStore.create_index
+
+    async def lose_ack(store, **kwargs):
+        created.append(await original(store, **kwargs))
+        raise ConnectionError("fixture index acknowledgement lost")
+
+    monkeypatch.setattr(RedisVectorStore, "create_index", lose_ack)
+    with pytest.raises(ConnectionError, match="fixture index acknowledgement lost"):
+        await _loopback_retrieval()
+    index, = created
+    observer = RedisVectorStore(get_settings().database.redis_url)
+    try:
+        await observer.connect()
+        indexes = await observer._client.execute_command("FT._LIST")
+        if index.encode() in indexes:
+            # No document was written. Remove only the empty fixture index on red.
+            await observer._client.execute_command("FT.DROPINDEX", index)
+            pytest.fail("Owned index survived a lost FT.CREATE acknowledgement")
+    finally:
+        await observer.close()
+
+
+@live_stores
+@pytest.mark.asyncio
+async def test_loopback_sdk_authoritative_retrieval_and_redis_outage():
+    await _loopback_retrieval()
+
+
+async def _loopback_retrieval():
+    # Keep the embedding response cache private. The vector index itself is real.
+    with embedding_endpoint("openai", outcome=200) as endpoint:
+        embedding = EmbeddingRuntimeService(settings=get_settings(), redis_client=_FakeRedis(),
+            model_config_store=SimpleNamespace(get_for_application=lambda _: endpoint.config))
+        try:
+            await _verify_authoritative_retrieval(embedding)
+        finally:
+            await embedding.close()
+        # One uncached seed, then a single cached query shared by all public reads.
+        assert endpoint.requests == [{"path": "/v1/embeddings", "body": {
+            "model": "fixture-embedding", "input": ["login verification evidence"],
+            "encoding_format": "float"}}] * 2
+
+
+async def _verify_authoritative_retrieval(embedding):
     suffix = uuid4().hex[:12]
     table = f"test_mem_{suffix}"
     base = get_settings()
@@ -80,7 +140,6 @@ async def test_live_authoritative_retrieval_and_redis_outage():
 
     store = PostgresVectorMemoryStore(settings)
     redis = IsolatedRedis(base.database.redis_url)
-    embedding = AppContainer().embedding_runtime_service()
     index = None
     try:
         await store.initialize()
@@ -88,7 +147,11 @@ async def test_live_authoritative_retrieval_and_redis_outage():
         result = await embedding.embed_texts(["login verification evidence"], use_cache=False)
         vector, version = result.vectors[0], result.embedding_version
         assert version and len(vector) == result.stored_dimension
-        index = await redis.create_index(entity="memory", embedding_version=version, dimension=len(vector))
+        # Keep ownership across a lost create ACK and the intentional drop/rebuild.
+        target = redis.index_name("memory", version)
+        assert target.encode() not in await redis._client.execute_command("FT._LIST")
+        index = target
+        assert await redis.create_index(entity="memory", embedding_version=version, dimension=len(vector)) == index
         await redis.activate_index(
             entity="memory", embedding_version=version, dimension=len(vector),
         )
@@ -117,9 +180,10 @@ async def test_live_authoritative_retrieval_and_redis_outage():
         await redis._client.hset(redis.prefix("memory", version) + "stale", mapping={"status": "active"})
         await redis._client.hset(redis.prefix("memory", version) + "foreign", mapping={"project_id": "project-a"})
         # Old embeddings and mixed dimensions exist only in PostgreSQL.
+        wrong_dimension = [1., 0., 0.] if len(vector) == 2 else [1., 0.]
         for identifier, alternate_vector, alternate_version in (
             ("old-model", vector, "old-version"),
-            ("wrong-dimension", [1., 0.], version),
+            ("wrong-dimension", wrong_dimension, version),
         ):
             await store.write(MemoryWriteRequest(
                 content="login verification evidence", session_id="session-a",
@@ -177,7 +241,6 @@ async def test_live_authoritative_retrieval_and_redis_outage():
         assert not wrong_environment.hits
         redis.search = actual_search
         await redis._client.execute_command("FT.DROPINDEX", index, "DD")
-        index = None
         missing_index = await service._search_memory(request)
         assert len(missing_index) == 2 and all(hit.id.startswith("valid-") for hit in missing_index)
 
@@ -190,14 +253,13 @@ async def test_live_authoritative_retrieval_and_redis_outage():
                 cur.execute(f"DELETE FROM {table} WHERE id = %s", ("wrong-dimension",))
         preview = await recovery.rebuild(version)
         assert preview.source_count == 18 and preview.dimension == len(vector)
-        index = redis.index_name("memory", version)
         restored = await recovery.rebuild(version, execute=True, activate=True)
         assert restored.replicated == 18 and restored.status == "activated"
         assert (await recovery.rebuild(version, execute=True)).replicated == 18
         with pytest.raises(ValueError, match="contract"):
             await redis.create_index(entity="memory", embedding_version=version, dimension=len(vector) + 1)
         with pytest.raises(ValueError, match="contract"):
-            await redis.upsert(entity="memory", embedding_version=version, point_id="reject", vector=[1., 0.])
+            await redis.upsert(entity="memory", embedding_version=version, point_id="reject", vector=wrong_dimension)
         assert not await redis._client.exists(redis.prefix("memory", version) + "reject")
         store.search.reset_mock()
         rebuilt_hits = await service._search_memory(request)
@@ -207,11 +269,18 @@ async def test_live_authoritative_retrieval_and_redis_outage():
               f"hydration=passed outage=passed missing_index=passed restored={restored.replicated} "
               "retry=passed dimension_mismatch=blocked")
     finally:
-        await redis.deactivate_index(entity="memory")
-        if index is not None and index.encode() in await redis._client.execute_command("FT._LIST"):
-            await redis._client.execute_command("FT.DROPINDEX", index, "DD")
+        if index is not None:
+            await redis.deactivate_index(entity="memory")
+            if index.encode() in await redis._client.execute_command("FT._LIST"):
+                await redis._client.execute_command("FT.DROPINDEX", index, "DD")
+            assert index.encode() not in await redis._client.execute_command("FT._LIST")
+            assert not [key async for key in redis._client.scan_iter(match=f"qa:test:{suffix}:*")]
         await redis.close()
-        # Exact table is generated above solely for this test; no CASCADE or business data.
+        # Remove only the source and its per-source write journal, never shared tables.
+        journal = derived_postgres_table(table, "vec_replicas")
         with postgres_connect(settings) as conn:
             with conn.cursor() as cur:
+                cur.execute(f"DROP TABLE IF EXISTS {journal}")
                 cur.execute(f"DROP TABLE IF EXISTS {table}")
+                cur.execute("SELECT to_regclass(%s) AS remaining", (store._vector_replica_operations.table,))
+                assert cur.fetchone()["remaining"] is None

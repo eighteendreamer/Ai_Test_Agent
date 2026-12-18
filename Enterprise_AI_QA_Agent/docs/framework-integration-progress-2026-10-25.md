@@ -44485,3 +44485,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/B §4、§10.2 | §1376 | memory_runtime_service、test_memory_vector_retrieval、test_live_memory_vector_retrieval | 两单元及一真实故障红转绿，扩大 63 过 | 检索全链与新候选复验，§1375 外部门均保留 | 本节同提交，见 git log |
+
+## 1377. v4 A3/B §4、§10.2、§13、§17.3，独立本机检索、重建与失败清理（2026-12-18）
+
+承接 §1376 e1169d89f。test_embedding_sdk_attempts.embedding_endpoint 提供本机固定 OpenAI 协议响应，解决外部调用依赖。新增独立 E2 用例，和原 E3 供应商入口共用一套检索断言。真实 SDK、临时 PG19、现有 Redis DB0 Search，模型选择和 embedding 缓存使用替身，Redis 断连用原注入，另实际移除自有索引。验证两次本机 HTTP 请求、跨项目及会话过滤、缺索引回退、18 个向量重建、重做及重新激活。
+
+- f1377red 1 败，旧负例固定二维与实际二维向量相同，未报维度冲突。改用与原维度不同的测试向量。f1377cleanupred 1 败，发现源表已清理但派生 vec_replicas 表仍在。使用原 derived_postgres_table 和自有随机表名配对回收。f1377wide 56 过。
+- 退出后只读复核发现首轮意外重建索引后 index 仍为 None，留下 19 个测试文档。逐项核验随机索引定义、19 个固定样本名、项目、向量和源时间 18:51:11–13，落在 f1377red 窗口。WATCH 后仅回收该临时索引及 19 个匹配键，DB0 回到 41 键。f1377ackred 另注入真实创建成功后丢应答，1 败，空索引在负例内回收。改为创建前核实不存在并保留目标身份，贯穿主动移除和重建，退出验证无索引及自有键残留。
+- 沿 §1376 开关运行 `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_live_memory_vector_retrieval.py tests/test_memory_vector_retrieval.py tests/test_embedding_sdk_attempts.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_live_redis_vector_activation.py tests/test_quality_gate_reporting.py::test_memory_retrieval_requires_separate_provider_authorization -q -rs --tb=short --junitxml=.codex-logs/f1377final.xml`。57 过，1 真实供应商 skip，0 deselect，32.15s。SHA256 5c056c6c8c2e6f42fda547579a118fb12733a44310ec9850f584bc4c70b94c47。临时 PG 已停止，DB0 复验 41 键、0 测试键、0 索引。py_compile 和 diff --check 通过。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/B §4、§10、§13 | §1377 | test_live_memory_vector_retrieval、test-quality-gates | 3 次独立红测，最终 57 过 1 skip | 真实 embedding 402、§1078、DB1 性能遗留、九条旧回执、E3/F | 本节同提交，见 git log |

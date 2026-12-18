@@ -1360,6 +1360,8 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 
 `test_live_memory_vector_retrieval.py::test_live_authoritative_retrieval_and_redis_outage` 会调用真实 embedding 模型。先按 v4 §17.3 确认端点和费用，仅在获授权的 pytest 进程显式设置 `RUN_LIVE_MEMORY_EMBEDDING_PROVIDER=1`，并同时开启 `RUN_LIVE_POSTGRES_TESTS=1` 和 `RUN_LIVE_REDIS_VECTOR_TESTS=1`。单独配置数据库或在 .env 写入供应商开关均不能授权。现有质量门各组均将此开关置零，跳过项不计入供应商通过数。
 
+本机 E2 可在上述两个存储开关下单独运行同文件的 `test_loopback_sdk_authoritative_retrieval_and_redis_outage` 和 `test_inactive_replica_propagates_one_real_missing_table_error`。前者由固定 SDK 请求 loopback HTTP，模型响应和 embedding 缓存受控，检索与重建使用独立 PG 和 Redis DB0 随机前缀。后者验证 PG 缺表只查询一次。两项都不读取供应商配置，不能抵扣 E3。
+
 §550接入`security_bugs`组件，原PostgresSecurityBugStore唯一initialize声明十一列、bug_id唯一键和fingerprint immediate conflict键；维护继续原DDL，运行核验不能重建漏洞或合并历史。`tests/test_security_bug_schema_lifecycle.py`复用原响应／验证记录样本，经原SecurityBugService形成漏洞与人工fixed状态，真实受限LOGIN初始化后应保持原OID／结构／全行和完整JSON；重复和并发来源仍按原事务合并、保留first_seen／既有证据与retest、同一复现不增加次数，新campaign只增一次，未提供新复测证据不能人工closed。缺表／record／occurrence_count／verification_level／两种键及deferred fingerprint键必须只读拒绝不修复。
 
 沿PG／Redis门和DB2运行`python -u -m pytest tests/test_security_bug_schema_lifecycle.py -q -rs --tb=short`；扩大原`test_security_bug_reproduction_package_api.py`及`test_security_continuous_pentest_upgrade.py`、共享核验／日志／权限／lifespan消费。原API复测只针对其fixture自建loopback HTTP，业务规划／执行器及扫描结果多为原受控替身，不对外扫描，不代表正式安全Runner／外部目标或完整main／Worker通过。Starlette／AnyIO既有弃用警告如出现须如实报告，不过滤或升级依赖换绿；最小列／键核验不等于完整类型／历史记录审计。
