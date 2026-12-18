@@ -44577,3 +44577,12 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | C/D/E/F §14–§17 | §1383 | controlled_case_execution_cli、PostgreSQL/MySQL backup fixture | API 七场分别通过 | 完整八模式稳定重复、性能稳定性、D §1078、E3/F 发布门 | f00f2c554 |
+
+
+## 1384. v4 A3/E/F §10.1，现场 Redis DB0 只读归属核对（2026-12-18）
+
+承接 §1383。最终只读核对发现 bigdata-major Redis DB0 当前 121 个键，较早记录的 41 个业务键增加。逐项分类显示主要是 `nexora-token:*`、`satoken-user:*` 登录会话与令牌，另有 `hefresh:ai:engine:permits` 和 `qa:tasks:cleanup`。这些键与本轮 DB8 隔离测试 namespace 不同，不能删除或归入本项目测试残留。DB1 8 个、DB5 5 个、DB6 6 个历史键仍保留，DB8 为 0。各逻辑库只读客户端采样均无项目测试写入身份可归属证据。本轮未执行 FLUSHDB、DEL、共享服务重启或配置恢复。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3/E/F §10.1、§17.2.4 | §1384 | Redis 逻辑库归属只读核对 | DB0 121 键分类完成；DB8 0 键 | DB1/5/6 历史治理、性能稳定性、D §1078、E3/F 发布门 | 77bf6a9c8 |
