@@ -44439,3 +44439,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F §15、§17.2.4 | §1372 | typed-response live、Docker cleanup receipt | 独立 JMX 重放通过；完整 typed-response 仍 1 失败 | 清理窗口/宿主资源稳定性、完整性能矩阵与 JMeter 现场、E3/D/F 发布门 | 本节同提交，见 git log |
+
+## 1373. v4 P0、C §11、§15、§17，审批暂停恢复与系统发布清单当前源码复验（2026-12-18）
+
+承接 §1372。本节选择一个不依赖新镜像、供应商调用或共享 PostgreSQL 写入的独立子步，复核 P0 审批恢复原生消息契约、暂停/恢复材料链和当前发布门状态。运行前未修改代码，保留 §1371–§1372 的性能现场失败。
+
+- 执行 `$env:PYTHONPATH='Agent_Server'; E:/MiniConda3/envs/Agent/python.exe -m pytest Agent_Server/tests/test_system_acceptance_inventory.py Agent_Server/tests/test_framework_approval_pause_lifecycle.py Agent_Server/tests/test_framework_graph_input_asset.py -q -rs --tb=short --junitxml=Agent_Server/.codex-logs/f1373-p0-pause-inventory.xml`，结果 `75 passed, 117 skipped`，耗时 15.25 秒。117 项 skip 均由测试明确报告 `requires real PostgreSQL and Redis`，没有把 skip 计入通过，也没有修改断言。
+- 执行系统清单 CLI，产物为 `Agent_Server/.codex-logs/f1373-system-acceptance-inventory.json`。当前源码快照为 `d637d6d61e5bed5832430331c95195bfc8cab7bd`，登记 37 个 router、352 个路由定义、16 个 Web 路径、14 个模式、55 个技能；`release_ready` 仍为 `false`。清单继续列出供应商、部署配置、完整矩阵、跨机和生产发布等条件风险，未把历史 JUnit 当作当前源码绿色结果。
+- 本次复验确认 P0 原生 `messages`/Delta、审批暂停恢复的离线契约和失败保留路径仍可通过当前源码测试；真实存储相关用例仍未运行，不能据此关闭 P0 的全部部署验收。§1078 供应商门、E3 真实业务目标、安全现场、typed-response 清理窗口、F 跨机/生产发布仍保持未完成。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0、C §11、§15、§17 | §1373 | `test_system_acceptance_inventory.py`、`test_framework_approval_pause_lifecycle.py`、`test_framework_graph_input_asset.py`；系统清单 CLI | 75 过、117 明确 skip；清单 `release_ready=false`，37 routers/352 routes/14 modes | 真实 PG/Redis 恢复矩阵、§1078 供应商、E3/安全/性能稳定性、F 跨机与生产发布 | 本节提交，见 git log |
