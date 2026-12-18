@@ -44356,3 +44356,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A3/F §10.1、§14.3、§17.2.5 | §1365 | cleanup worker/query/result、browser cleanup 测试 | 222 过，0 skip/deselect | 历史 9 条缺回执，D/E/F 外部、跨机与发布门 | 本节同提交，见 git log |
+
+## 1366. v4 P0 §2、§8.2、§10–11、H07/H12，原生 messages/Delta/审批恢复当前源码复验（2026-12-18）
+
+承接 §1358、§1364–1365。按 P0 依赖顺序，用当前源码和独立临时 PostgreSQL 19、现有 Redis DB0 复验原生终态严格消息比较、Delta 祖先分页读取及 §53 审批强杀恢复代表样本。没有用摘要或历史 JUnit 替代当前执行，也没有放宽 `messages` 比较。
+
+- `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --basetemp=C:/f1366p0 --junitxml=.codex-logs/f1366p0.xml`，42 过、0 失败、0 skip/deselect，130.99 秒。
+- 结果覆盖原生 `messages` 身份、顺序、内容块与 metadata 严格核验，Delta 父链新鲜读取和分页边界，以及 denied-after-applied 强杀后只读核对、兄弟任务收尾和不可重发。中继断连提示未形成测试失败，临时 PG 已正常 fast shutdown。
+- 本节证明当前 P0 代表性出口继续通过，不能外推为所有自然租约/跨机恢复已完成。A3 历史 9 条缺回执、D 供应商门、E 真实目标/安全与 F 跨机生产灰度仍开放，`release_ready=false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §2、§8.2、§10–11、H07/H12 | §1366 | native terminal、Delta replay、approval recovery | 42 过，0 skip/deselect | 自然租约全矩阵、A3 历史 9 条、D/E/F 外部与发布门 | 本节同提交，见 git log |
