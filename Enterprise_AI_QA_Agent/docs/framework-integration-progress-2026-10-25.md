@@ -44538,3 +44538,12 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F §15、§17.2.4 | §1380 | typed-response live、现有 JMeter/k6 与清理回执 | 1 过、1 失败，均为真实现场，失败证据保留 | 宿主 Docker 稳定性、完整性能矩阵、DB1/5/6 历史残留、D §1078、E3/F 发布门 | 9d80c2f61 |
+
+
+## 1381. v4 D/E/F §13、§17，系统验收清单与质量门当前复核（2026-12-18）
+
+承接 §1380。当前源码运行 `$py -X utf8 -m pytest tests/test_system_acceptance_inventory.py tests/test_quality_gate_reporting.py -q -rs --tb=short --junitxml=.codex-logs/f1382inventory.xml`，结果 **17 passed、0 failed、0 skip，48.39s**。清单和报告契约继续把 `release_ready` 固定为 false，成功断言不被当作上线批准。另尝试启动 `v4-local` 质量门时，环境守卫先后拒绝缺少显式 loopback 隔离 PostgreSQL 数据库和专用端口，未回退到共享开发库，故该完整八模式门本轮未运行，不能沿用历史结果。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D/E/F §13、§17 | §1381 | system_acceptance_inventory、quality_gate_reporting、v4-local 环境守卫 | 17 过；v4-local 被隔离环境守卫拒绝，未运行 | 八模式现场、D §1078、E3/F 发布门 | 461b04a35 |
