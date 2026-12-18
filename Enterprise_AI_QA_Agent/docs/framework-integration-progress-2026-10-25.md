@@ -44404,3 +44404,15 @@ Agent_Server 下 RUN_LIVE_REPLAY=1，`$py -X utf8 -m pytest tests/test_replay_li
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12.1、§16、§17.2.3 | §1369 | compatibility browser controlled case | 首次 15 过/1 败；同 nodeid 复跑 1 过 | 矩阵稳定性、真实目标、供应商与 F 跨机/发布门 | 本节同提交，见 git log |
+
+## 1370. v4 E/C §12.1、§16、H07，浏览器租约专门回归与兼容性失败归因收敛（2026-12-18）
+
+承接 §1369。为区分浏览器租约实现缺陷与兼容性首次冷启动抖动，先只读核对现有 Redis DB0：41 个既有业务键、0 个租约/浏览器键、0 个索引。随后沿同一独立 PG19、现有 Redis DB0、真实 Chromium 和 RustFS 运行浏览器租约专门回归。
+
+- `$py -X utf8 .codex-logs/f1362_existing_redis_pg.py tests/test_live_browser_leases.py::test_persistent_browser_keeps_redis_capacity_between_commands tests/test_live_browser_leases.py::test_idle_browser_renews_lease_and_remote_api_can_close tests/test_live_browser_leases.py::test_active_command_stops_when_ownership_or_lifetime_ends -q -rs --tb=short --basetemp=C:/f1374browser --junitxml=.codex-logs/f1374browser.xml`，4 过、0 失败、0 skip/deselect，15.10 秒。
+- §1369 首次兼容性失败的精确 nodeid 此后已连续两次单独复跑通过（§1369 的 103.62 秒与本轮 103.91 秒），浏览器租约专门回归也通过。当前没有足够证据修改租约算法；失败保留为共享宿主冷启动时序样本，矩阵仍需独立资源下稳定性重复验收。
+- 本节关闭浏览器租约本地 E2 专门回归出口，不能关闭 E3 真实目标、供应商、跨机和生产发布门，`release_ready=false`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/C §12.1、§16、H07 | §1370 | browser resource lease tests、compatibility exact nodeid | 租约专门 4 过；失败 nodeid 连续两次复跑过 | 兼容矩阵稳定性、真实目标、D/E/F 外部与发布门 | 本节同提交，见 git log |
