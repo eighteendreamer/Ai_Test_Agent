@@ -206,37 +206,44 @@ class CodeGovernanceRuntime:
             }
         git_root = git_root_result["stdout"].strip()
         commit_range = str(arguments.get("commit_range") or project_source.commit_range or "").strip()
+        if commit_range.startswith("-"):
+            return {"collection_error": "commit range cannot be a Git option"}
         diff_mode = str(arguments.get("diff_mode") or ("range" if commit_range else "working_tree")).strip()
         paths = [str(item).strip() for item in arguments.get("paths") or arguments.get("targets") or [] if str(item).strip()]
+        if any(path.startswith(":") or Path(path).is_absolute() or ".." in Path(path).parts for path in paths):
+            return {"collection_error": "review paths must be relative to the project"}
         ignored_names = ignored_names_from_arguments(arguments)
-        status_args = ["-C", git_root, "-c", "core.quotePath=false", "status", "--short"]
-        status_pathspecs = git_pathspecs_for_scope([], ignored_names)
-        if status_pathspecs:
-            status_args.extend(["--", *status_pathspecs])
-        status_result = await self._run("git", status_args)
+        # Run from the project so Git applies the same scope and path prefix to
+        # patch headers, statistics and status, even inside a larger checkout.
+        status_result = None
+        if not commit_range and diff_mode == "working_tree":
+            status_args = ["-C", str(root), "-c", "core.quotePath=false", "-c", "status.relativePaths=true",
+                "status", "--short", "--", *git_pathspecs_for_scope(paths, ignored_names)]
+            status_result = await self._run("git", status_args)
         diff_args = self._build_git_diff_args(
-            git_root, commit_range, diff_mode, paths, stat_only=False, ignored_names=ignored_names
+            str(root), commit_range, diff_mode, paths, stat_only=False, ignored_names=ignored_names
         )
         stat_args = self._build_git_diff_args(
-            git_root, commit_range, diff_mode, paths, stat_only=True, ignored_names=ignored_names
+            str(root), commit_range, diff_mode, paths, stat_only=True, ignored_names=ignored_names
         )
         numstat_args = self._build_git_diff_args(
-            git_root, commit_range, diff_mode, paths, numstat=True, ignored_names=ignored_names
+            str(root), commit_range, diff_mode, paths, numstat=True, ignored_names=ignored_names
         )
         name_status_args = self._build_git_diff_args(
-            git_root, commit_range, diff_mode, paths, name_status=True, ignored_names=ignored_names
+            str(root), commit_range, diff_mode, paths, name_status=True, ignored_names=ignored_names
         )
         diff_result = await self._run("git", diff_args)
         stat_result = await self._run("git", stat_args)
         numstat_result = await self._run("git", numstat_args)
         name_status_result = await self._run("git", name_status_args)
         command_results = {
-            "git status": status_result,
             "git diff": diff_result,
             "git diff --stat": stat_result,
             "git diff --numstat": numstat_result,
             "git diff --name-status": name_status_result,
         }
+        if status_result is not None:
+            command_results["git status"] = status_result
         failed_commands = [
             f"{name} (exit={result.get('exit_code')}, stderr={str(result.get('stderr') or '')[:300]})"
             for name, result in command_results.items()
@@ -244,6 +251,7 @@ class CodeGovernanceRuntime:
         ]
         if failed_commands:
             return {"collection_error": "; ".join(failed_commands)}
+        status_output = status_result["stdout"] if status_result is not None else ""
         inline_diff = str(arguments.get("diff_text") or "").strip()
         diff_text = inline_diff or diff_result["stdout"]
         max_chars = int(arguments.get("max_chars") or 80000)
@@ -254,7 +262,7 @@ class CodeGovernanceRuntime:
             "git_root": git_root,
             "diff_mode": diff_mode,
             "commit_range": commit_range,
-            "status_lines": [line for line in status_result["stdout"].splitlines() if line.strip()],
+            "status_lines": [line for line in status_output.splitlines() if line.strip()],
             "diff_stat": stat_result["stdout"].strip(),
             "diff_text": diff_text,
             "numstat_lines": [line for line in numstat_result["stdout"].splitlines() if line.strip()],
@@ -264,7 +272,7 @@ class CodeGovernanceRuntime:
 
     def _build_git_diff_args(
         self,
-        git_root: str,
+        project_root: str,
         commit_range: str,
         diff_mode: str,
         paths: list[str],
@@ -274,7 +282,7 @@ class CodeGovernanceRuntime:
         name_status: bool = False,
         ignored_names: set[str] | None = None,
     ) -> list[str]:
-        args = ["-C", git_root, "-c", "core.quotePath=false", "diff"]
+        args = ["-C", project_root, "-c", "core.quotePath=false", "diff", "--relative"]
         if stat_only:
             args.append("--stat")
         elif numstat:
@@ -392,7 +400,7 @@ class CodeGovernanceRuntime:
                     recommendation="Move the value to a secret manager or environment variable and rotate the exposed credential.",
                     deterministic=True,
                     confidence=0.88,
-                    evidence=[{"line": stripped[:240]}],
+                    evidence=[{"line": "<redacted>"}],
                 )
             )
         if "shell=true" in lowered or re.search(r"\bos\.system\s*\(", stripped) or re.search(r"\bsubprocess\.", stripped) and "shell=True" in stripped:

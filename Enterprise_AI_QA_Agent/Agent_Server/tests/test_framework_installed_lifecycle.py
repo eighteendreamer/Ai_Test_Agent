@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 
 import pytest
 from redis.asyncio import Redis
@@ -20,11 +21,19 @@ pytestmark = pytest.mark.skipif(any(os.getenv(name) != '1' for name in (
     reason='requires explicit installation evidence, two independent Python prefixes and authorized services')
 
 
+def committed_lock_bytes() -> bytes:
+    return subprocess.check_output(
+        ['git', 'cat-file', 'blob', 'HEAD:Enterprise_AI_QA_Agent/requirements.lock'],
+        cwd=ROOT, timeout=30,
+    )
+
+
 @pytest.fixture(scope='module')
 def installed_releases():
     evidence = Path(os.environ['QA_RELEASE_INSTALL_EVIDENCE']).resolve(strict=True)
     material = json.loads((evidence / 'independent-install-result.json').read_text(encoding='utf-8'))
-    assert material['requirements_sha256'] == hashlib.sha256((ROOT / 'requirements.lock').read_bytes()).hexdigest()
+    committed_lock = committed_lock_bytes()
+    assert material['requirements_sha256'] == hashlib.sha256(committed_lock).hexdigest()
     assert len(material['references']) == len(material['observations']) == 2
     assert material['references'][0]['archive_sha256'] != material['references'][1]['archive_sha256']
     pythons = [Path(os.environ['QA_RELEASE_' + name + '_PYTHON']).resolve(strict=True)
@@ -46,7 +55,7 @@ async def test_evidenced_independent_release_runs_original_online_entry(
     reference = material['references'][number]
     source, store = evidence / ('installed-' + str(number)), evidence / 'releases'
     assert source.is_dir() and store.is_dir()
-    assert (source / 'requirements.lock').read_bytes() == (ROOT / 'requirements.lock').read_bytes()
+    assert (source / 'requirements.lock').read_bytes() == committed_lock_bytes()
     async with isolated_runtime(tmp_path) as (settings, processes, queue, objects, owned):
         configure_live_rustfs(settings)
         stream = settings.orchestration.agent_task_stream + ':installed-v2'

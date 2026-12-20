@@ -11,13 +11,15 @@ from tests import test_restricted_controlled_case_restore_cli as restored
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission"])
-async def test_formal_case_accepts_owned_runtime_without_replacing_api_or_workers(tmp_path, boundary):
+async def test_formal_case_accepts_owned_runtime_without_replacing_api_or_workers(tmp_path, boundary, monkeypatch):
+    monkeypatch.setenv("QA_ISOLATED_RUNTIME_REDIS_URL", "redis://127.0.0.1:1/4")
+
     class RuntimeReached(Exception):
         pass
 
     @asynccontextmanager
     async def runtime(directory, *, redis_url):
-        assert directory == tmp_path and redis_url
+        assert directory == tmp_path and redis_url == "redis://127.0.0.1:1/4"
         raise RuntimeReached
         yield
 
@@ -44,13 +46,15 @@ def test_restricted_formal_case_includes_stop_before_settlement_admission():
 @pytest.mark.parametrize("boundary", [
     "database_restore", "completed_database_restore", "redis_database_restore", "mysql_redis_database_restore",
 ])
-async def test_formal_restore_accepts_runtime_scope_after_original_backup(tmp_path, boundary):
+async def test_formal_restore_accepts_runtime_scope_after_original_backup(tmp_path, boundary, monkeypatch):
+    monkeypatch.setenv("QA_ISOLATED_RUNTIME_REDIS_URL", "redis://127.0.0.1:1/4")
+
     class RuntimeReached(Exception):
         pass
 
     @asynccontextmanager
     async def runtime(directory, *, redis_url):
-        assert directory == tmp_path and redis_url
+        assert directory == tmp_path and redis_url == "redis://127.0.0.1:1/4"
         raise RuntimeReached
         yield
 

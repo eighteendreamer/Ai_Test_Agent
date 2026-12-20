@@ -5,8 +5,6 @@ scope coverage, review, deployment applicability or a successful test result.
 """
 from __future__ import annotations
 
-from src.schemas.model_request_options import ModelOutputFormat
-
 import asyncio
 import hashlib
 import importlib.metadata
@@ -161,7 +159,7 @@ class DocumentImpactCallService:
                 payload["fixed_case_evidence"] = case_evidence_catalog(fixed_impact_case_evidence(manifest, [*prior, payload]))
         messages.append({"role": "user", "content": _json(payload)})
         request = ModelInvocationRequest(system_prompt=seed.analysis_context.prompt.system_prompt, messages=messages, tools=[],
-            output_format=ModelOutputFormat(kind="json_object", required=False))
+            output_format=seed.analysis_context.model.impact_output_format())
         return request
 
     async def read_fixed_scope(self, claim):

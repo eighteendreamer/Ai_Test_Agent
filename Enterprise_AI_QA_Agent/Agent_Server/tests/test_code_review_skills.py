@@ -443,6 +443,43 @@ def test_governance_report_excludes_paths_from_status_and_diff_stat(tmp_path):
     assert "SECRET_EXCLUDED_GOVERNANCE_MARKER" not in repr(result)
 
 
+def test_commit_range_review_is_scoped_to_nested_project_and_excludes_worktree(tmp_path):
+    repository = tmp_path / "parent-repository"
+    project = repository / "nested-project"
+    sibling = repository / "sibling-project"
+    project.mkdir(parents=True)
+    sibling.mkdir()
+    (project / "visible.py").write_text("before\n", encoding="utf-8")
+    (sibling / "outside.py").write_text("before\n", encoding="utf-8")
+    _run_git_for_review_test(repository, "init", "--quiet")
+    _run_git_for_review_test(repository, "config", "user.name", "Code Review Test")
+    _run_git_for_review_test(repository, "config", "user.email", "code-review-test@example.invalid")
+    _run_git_for_review_test(repository, "add", ".")
+    _run_git_for_review_test(repository, "commit", "--quiet", "-m", "baseline")
+
+    (project / "visible.py").write_text("committed change\n", encoding="utf-8")
+    _run_git_for_review_test(repository, "add", "nested-project/visible.py")
+    _run_git_for_review_test(repository, "commit", "--quiet", "-m", "project change")
+    (sibling / "outside.py").write_text("uncommitted outside change\n", encoding="utf-8")
+    (project / "working-tree.py").write_text("uncommitted project change\n", encoding="utf-8")
+
+    result = asyncio.run(
+        CodeGovernanceRuntime().handle(
+            {
+                "root_path": str(project),
+                "commit_range": "HEAD~1..HEAD",
+            },
+            None,
+        )
+    )
+
+    assert result["status"] == "completed"
+    assert {item["path"] for item in result["changed_files"]} == {"visible.py"}
+    assert result["report_json"]["diff"]["status_lines"] == []
+    assert "outside.py" not in {item["path"] for item in result["changed_files"]}
+    assert "working-tree.py" not in {item["path"] for item in result["changed_files"]}
+
+
 def test_failed_requested_scanner_blocks_governance_approval(tmp_path, monkeypatch):
     async def scenario():
         runtime = CodeGovernanceRuntime()

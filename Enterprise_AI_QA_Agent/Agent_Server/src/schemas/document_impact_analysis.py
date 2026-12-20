@@ -6,7 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.schemas.model_config import ModelAuthType, ModelCapabilities, ModelTransport
+from src.schemas.model_config import ModelInvocationParameters
+from src.schemas.model_request_options import ModelOutputFormat
 from src.schemas.skill_snapshot import SkillPromptSnapshot
 
 
@@ -28,20 +29,19 @@ class DocumentImpactAnalysisSettings(ImpactAnalysisModel):
     payload: DocumentImpactAnalysisPolicy
 
 
-class DocumentImpactModelSnapshot(ImpactAnalysisModel):
-    key: str
-    provider: str
-    transport: ModelTransport
-    model_id: str
-    temperature: float | None
+class DocumentImpactModelSnapshot(ModelInvocationParameters):
+    # Keep the impact snapshot's existing budget bounds and mutability while
+    # sharing the invocation profile, mapping version and hash validation.
+    model_config = ConfigDict(frozen=False)
     max_tokens: int = Field(ge=1)
     max_output_tokens: int = Field(ge=1)
     context_window: int = Field(ge=1)
-    capabilities: ModelCapabilities
-    auth_type: ModelAuthType
-    oauth_provider: str | None
-    api_base_url_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    extra_headers_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def impact_output_format(self) -> ModelOutputFormat | None:
+        # Requests saved before profile mapping omitted this option entirely.
+        if self.request_mapping_version is None:
+            return None
+        return ModelOutputFormat(kind="json_object", required=False)
 
 
 class DocumentImpactProjectSnapshot(ImpactAnalysisModel):

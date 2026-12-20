@@ -64,6 +64,29 @@ def test_actual_v2_requests_replay_unchanged_and_v3_provides_required_citation_h
             DocumentImpactBatches.validate_case_citation(new_seed, envelope, manifest, wrong)
 
 
+def test_frozen_profile_preserves_json_request_and_rejects_profile_drift():
+    from src.schemas.document_impact_analysis import DocumentImpactModelSnapshot
+    from src.schemas.model_config import model_invocation_parameters
+    from test_model_request_profile import runtime_config
+
+    directory = EVIDENCE / "p4-default-model-first"
+    seed = DocumentImpactSourceSeed.model_validate_json((directory / "seed.json").read_bytes())
+    manifest = DocumentImpactBatchManifest.model_validate_json((directory / "manifest.json").read_bytes())
+    envelope = DocumentImpactInputEnvelope.model_validate_json(saved_object(directory, "input.json"))
+    original = DocumentImpactCallInput.model_validate_json(saved_object(directory, "request.json"))
+    assert "output_format" not in original.request.model_dump(mode="json")
+    config, _ = runtime_config("http://127.0.0.1:1", "native_completion")
+    parameters = model_invocation_parameters(config)
+    snapshot = DocumentImpactModelSnapshot.model_validate(parameters)
+    assert snapshot.model_dump(mode="json") == parameters
+    seed.analysis_context.model = snapshot
+    request = DocumentImpactCallService.build_request(seed, envelope, manifest, original.selection)
+    assert request.output_format.kind == "json_object" and request.output_format.required is False
+    assert request.messages == original.request.messages
+    with pytest.raises(ValueError, match="hash evidence"):
+        DocumentImpactModelSnapshot.model_validate({**parameters, "request_profile_hash": "0" * 64})
+
+
 def test_actual_sdk_retry_preserves_complete_fixed_messages_and_output_budget():
     directory = EVIDENCE / "p4-default-model-transport"
     fixed = DocumentImpactCallInput.model_validate_json(saved_object(directory, "request.json"))
