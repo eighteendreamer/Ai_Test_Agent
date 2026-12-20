@@ -56,7 +56,14 @@ def run_independent_installs(tmp_path, environments):
     }.items()})
     environment['DATA_DIR'] = str(empty / 'data')
     lock = ROOT / 'requirements.lock'
-    lock_hash = hashlib.sha256(lock.read_bytes()).hexdigest()
+    # Release archives preserve the exact committed blob. On Windows a
+    # checkout with core.autocrlf=true exposes CRLF bytes in the worktree,
+    # which must not change the lock identity used by an immutable release.
+    lock_bytes = subprocess.check_output(
+        ['git', 'cat-file', 'blob', 'HEAD:Enterprise_AI_QA_Agent/requirements.lock'],
+        cwd=ROOT, timeout=30,
+    )
+    lock_hash = hashlib.sha256(lock_bytes).hexdigest()
     # Documentation-only commits do not constitute two runtime implementations.
     revisions = subprocess.run(['git', 'log', '-2', '--format=%H', '--', 'Agent_Server/src'],
         cwd=ROOT, capture_output=True, check=True, text=True, timeout=30).stdout.splitlines()
@@ -134,7 +141,7 @@ print(json.dumps({'source_revision': manifest.source_revision, 'application_titl
         destination = tmp_path / ('installed-' + str(number))
         run_logged(tmp_path, f'consumer-restore-{number}', [str(pythons[1]), '-I', '-B', '-c', restore,
             str(ROOT), str(store), str(destination), json.dumps(reference)], cwd=empty, environment=environment)
-        assert (destination / 'requirements.lock').read_bytes() == lock.read_bytes()
+        assert (destination / 'requirements.lock').read_bytes() == lock_bytes
         observed = json.loads(run_logged(tmp_path, f'consumer-inspect-{number}',
             [str(pythons[1]), '-I', '-B', '-c', inspect, str(destination), str(store), json.dumps(reference)],
             cwd=empty, environment=environment))
@@ -143,7 +150,7 @@ print(json.dumps({'source_revision': manifest.source_revision, 'application_titl
         observations.append(observed)
     assert references[0]['archive_sha256'] != references[1]['archive_sha256']
     assert observations[0]['dependencies'] == observations[1]['dependencies']
-    assert hashlib.sha256(lock.read_bytes()).hexdigest() == lock_hash
+    assert hashlib.sha256(lock_bytes).hexdigest() == lock_hash
     (tmp_path / 'independent-install-result.json').write_text(json.dumps({'references': references,
         'observations': observations, 'requirements_sha256': lock_hash,
         'scope': 'fresh dependency installs and source-only import/native graph; no services, provider, domain Runner or full E4'},
