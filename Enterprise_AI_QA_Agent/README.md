@@ -186,7 +186,9 @@ Vue 3、Vite 6、Naive UI、Pinia、Vue Router、TypeScript、Electron 31、Vite
 
 ### 0. 准备环境
 
-复制 `Agent_Server/.env.example` 为 `Agent_Server/.env`，按需配置 MySQL / PostgreSQL / Memgraph / Redis / RustFS 连接信息。基础设施容器也可通过设置页的 Docker 管理面板一键拉起。
+复制 `Agent_Server/.env.example` 为 `Agent_Server/.env`，按需配置 MySQL / PostgreSQL / Memgraph / Redis / RustFS 连接信息。后端配置使用 `GROUP__FIELD` 形式的嵌套环境变量，例如 `DATABASE__POSTGRES_HOST` 和 `FRONTEND__CORS_ORIGINS`。基础设施容器也可通过设置页的 Docker 管理面板一键拉起。
+
+连接已有服务时，按实际库名填写 `DATABASE__POSTGRES_DATABASE`。示例默认值是 `QA-Agent`，已有库若为 `QA_Agent`，需保留下划线。只在本机配置凭据。运行 `v4-local` 前需另选专用 PostgreSQL 端口和空的非零 Redis 库，详见 [质量门说明](./Agent_Server/docs/test-quality-gates.md)。
 
 API 默认提供共享 Bearer 密钥：本地开发既未设置 `API_AUTH_TOKEN`、也未配置个人凭据时仅接受环回来源；非环回请求返回 503。生产部署必须将 `APP_ENV` 设为 `production` 并配置至少 32 个非空白随机字符的 `API_AUTH_TOKEN`。使用 Vite / Electron 前端代理时，代理进程也需要取得同一个环境变量；代理会在服务端转发时添加认证头，密钥不会编入浏览器资源。自动化客户端直接请求 API 时使用 `Authorization: Bearer <API_AUTH_TOKEN>`。不要把密钥命名为 `VITE_*` 或放入前端源码。OAuth 授权回调和只返回存活状态的 `/api/v1/health/live` 保持公开；详细健康状态、指标、文档及其他 API 均受保护。邮件 Webhook 当前也要求 Bearer 密钥；默认邮件适配器尚无处理器，对应端点返回 501，不要配置为外部生产回调。接入前须确定并实现供应商签名验证、事件持久化与幂等契约。
 

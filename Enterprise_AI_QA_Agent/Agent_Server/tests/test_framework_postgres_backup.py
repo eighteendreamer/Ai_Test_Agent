@@ -65,6 +65,8 @@ def backup_cli_options(command: Literal["postgres", "inventory", "restore"]) -> 
 
 @pytest.fixture
 def postgres_commands():
+    if not LivePostgresTestConfig().run_live_postgres_tests:
+        pytest.skip("requires real PostgreSQL and Redis")
     container, container_port = postgres_container_target()
     if container:
         from src.cli.framework_postgres_backup import native_postgres_command
@@ -77,8 +79,6 @@ def postgres_commands():
 
 @pytest.fixture(autouse=True)
 def backup_databases(monkeypatch, postgres_commands):
-    if not LivePostgresTestConfig().run_live_postgres_tests:
-        pytest.skip("requires real PostgreSQL and Redis")
     from tests import test_agent_task_dispatch as dispatch
 
     base = get_settings().model_copy(deep=True)

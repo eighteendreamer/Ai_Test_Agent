@@ -14,6 +14,11 @@ from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
 
 
+@pytest.fixture(autouse=True)
+def monitor_log_level(caplog):
+    caplog.set_level(logging.INFO, logger="src.application.orchestration.agent_task_dispatcher")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation,error_type,event", [
     ("resource_rejected", ContinuationLeaseLostError, "agent_task_resource_renew_failed"),
@@ -112,7 +117,6 @@ async def test_monitor_failure_classifies_resource_renewal_exception(caplog):
 
 @pytest.mark.asyncio
 async def test_monitor_success_keeps_renewing_but_applies_an_interrupt_once(caplog):
-    caplog.set_level("INFO", logger="src.application.orchestration.agent_task_dispatcher")
     stop = asyncio.Event()
     renewed, polls, interrupts = [], [], []
 
@@ -135,7 +139,10 @@ async def test_monitor_success_keeps_renewing_but_applies_an_interrupt_once(capl
     await dispatcher._monitor(task, SimpleNamespace(resource_id="slot"), stop)
     assert renewed == [3, 3, 3] and polls == [task.id]
     assert interrupts == [(task.session_id, "User requested task interruption")]
-    assert [record.getMessage() for record in caplog.records] == ["agent_task_interrupt_applied"]
+    started, applied = caplog.records
+    assert started.message == "agent_task_resource_monitor_started"
+    assert (started.task_id, started.worker_id, started.resource_id) == (task.id, task.worker_id, "slot")
+    assert applied.message == "agent_task_interrupt_applied"
 
 
 @pytest.mark.asyncio
@@ -169,7 +176,8 @@ async def test_monitor_cancellation_remains_cancellation_without_a_failure_log(c
         resource_default_lease_seconds=3, agent_task_control_poll_seconds=.001))
     dispatcher = AgentTaskDispatcher(settings, SimpleNamespace(interrupt_requested=interrupt_requested), None,
         SimpleNamespace(renew=renew))
-    monitor = asyncio.create_task(dispatcher._monitor(SimpleNamespace(id="task"), None, asyncio.Event()))
+    task = SimpleNamespace(id="task", worker_id="worker", attempt_id="attempt")
+    monitor = asyncio.create_task(dispatcher._monitor(task, SimpleNamespace(resource_id="slot"), asyncio.Event()))
     try:
         await asyncio.wait_for(entered.wait(), 5)
         monitor.cancel()
@@ -178,7 +186,7 @@ async def test_monitor_cancellation_remains_cancellation_without_a_failure_log(c
     finally:
         monitor.cancel()
         await asyncio.gather(monitor, return_exceptions=True)
-    assert not caplog.records
+    assert caplog.messages == ["agent_task_resource_monitor_started"]
 
 
 def test_configured_log_handler_renders_monitor_diagnostics_but_not_arbitrary_extra(monkeypatch):
@@ -230,7 +238,8 @@ async def test_monitor_failure_reports_previous_success_and_poll_duration(monkey
     task = SimpleNamespace(id="task", attempt_id="attempt", worker_id="worker")
     with pytest.raises(ContinuationLeaseLostError):
         await dispatcher._monitor(task, SimpleNamespace(resource_id="slot"), asyncio.Event())
-    record, = caplog.records
+    started, record = caplog.records
+    assert started.message == "agent_task_resource_monitor_started"
     assert record.monitor_operation == "resource_renew" and record.operation_seconds == .25
     assert record.resource_lease_seconds == 3
     assert record.last_interrupt_poll_seconds == 4
@@ -262,7 +271,8 @@ async def test_monitor_failure_records_delay_before_resource_renew(monkeypatch, 
     with pytest.raises(ContinuationLeaseLostError):
         await dispatcher._monitor(task, SimpleNamespace(resource_id="slot"), asyncio.Event())
 
-    record, = caplog.records
+    started, record = caplog.records
+    assert started.message == "agent_task_resource_monitor_started"
     assert record.getMessage() == "agent_task_resource_renew_failed"
     assert record.resource_renew_wait_seconds == wait_seconds
     assert record.resource_renew_interval_seconds == .1
@@ -416,9 +426,10 @@ async def test_blocked_database_control_cannot_starve_independent_resource_heart
         turn_execution_lease_seconds=120, agent_task_control_poll_seconds=.001))
     dispatcher = AgentTaskDispatcher(settings, SimpleNamespace(interrupt_requested=blocked_control), None,
         SimpleNamespace(renew=renew_resource))
-    task = SimpleNamespace(id="blocked-database-control", operation="case_settle")
+    task = SimpleNamespace(id="blocked-database-control", operation="case_settle",
+        worker_id="worker", attempt_id="attempt")
     stop = asyncio.Event()
-    monitor = asyncio.create_task(dispatcher._monitor(task, None, stop,
+    monitor = asyncio.create_task(dispatcher._monitor(task, SimpleNamespace(resource_id="slot"), stop,
         **({"renew_owner": blocked_control} if operation == "owner_refresh" else {})))
     try:
         await asyncio.wait_for(entered.wait(), 5)
@@ -448,8 +459,9 @@ async def test_independent_monitor_cancellation_waits_for_both_local_coroutines(
     settings = SimpleNamespace(orchestration=SimpleNamespace(resource_default_lease_seconds=2,
         turn_execution_lease_seconds=120, agent_task_control_poll_seconds=.001))
     dispatcher = AgentTaskDispatcher(settings, None, None, SimpleNamespace(renew=renew_resource))
-    monitor = asyncio.create_task(dispatcher._monitor(SimpleNamespace(id="scoped-cancellation", operation="case_settle"),
-        None, asyncio.Event(), renew_owner=block))
+    task = SimpleNamespace(id="scoped-cancellation", operation="case_settle", worker_id="worker", attempt_id="attempt")
+    monitor = asyncio.create_task(dispatcher._monitor(task, SimpleNamespace(resource_id="slot"),
+        asyncio.Event(), renew_owner=block))
     try:
         await asyncio.wait_for(entered.wait(), 5)
         monitor.cancel()
@@ -459,7 +471,7 @@ async def test_independent_monitor_cancellation_waits_for_both_local_coroutines(
     finally:
         monitor.cancel()
         await asyncio.gather(monitor, return_exceptions=True)
-    assert not caplog.records
+    assert caplog.messages == ["agent_task_resource_monitor_started"]
 
 
 @pytest.mark.asyncio
@@ -479,7 +491,8 @@ async def test_owner_refresh_noncontention_error_is_not_swallowed_or_retried(cap
     with pytest.raises(RuntimeError) as raised:
         await dispatcher._monitor(task, SimpleNamespace(resource_id="slot"), asyncio.Event(), renew_owner=fail)
     assert raised.value is original and calls == [True]
-    record, = caplog.records
+    started, record = caplog.records
+    assert started.message == "agent_task_resource_monitor_started"
     assert record.message == "agent_case_settlement_renew_failed" and record.monitor_operation == "settlement_renew"
     assert private not in repr(record.__dict__)
 
@@ -526,7 +539,6 @@ async def test_initial_owner_refresh_runs_immediately_after_admission_resource_r
     (RuntimeError, "agent_task_monitor_wait_failed", logging.ERROR),
 ])
 async def test_original_admission_outcome_keeps_its_semantics_in_monitor(caplog, error_type, event, level):
-    caplog.set_level(logging.INFO, logger="src.application.orchestration.agent_task_dispatcher")
     # Captured H03: A's owner claim defers while sibling B is still running.
     # The same admission future is awaited by dispatch and its control monitor.
     failure = error_type("Formal approval continuation already owned or requires reconciliation")
@@ -546,7 +558,8 @@ async def test_original_admission_outcome_keeps_its_semantics_in_monitor(caplog,
         await dispatcher._monitor(task, SimpleNamespace(resource_id="original-A-slot"), asyncio.Event(),
             renew_owner=unexpected, owner_task=admission)
     assert raised.value is failure and admission.exception() is failure and calls == []
-    record, = caplog.records
+    started, record = caplog.records
+    assert started.message == "agent_task_resource_monitor_started"
     assert record.message == event and record.levelno == level
     assert record.task_id == task.id and record.error_type == error_type.__name__
     assert record.monitor_operation == "wait"

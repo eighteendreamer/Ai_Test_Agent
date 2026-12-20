@@ -44724,3 +44724,21 @@ typed-response 的 40 次 create/start/rm/ps 均退出 0，282 次响应都写�
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E §12–13 | §1397 | performance_live_fixture、host_discovery_live、docker_measurement、test-quality-gates | 2 红后 35 过 | 历史残留、外部容量、D §1078、F 制品与跨机验收 | 本节同提交，见 git log |
+
+## 1398. v4 环境恢复与回归入口校正（2026-12-20）
+
+承接 §1397 的 94bc1690b。使用 E:/Miniconda/envs/Agent/python.exe（3.11.18），按 requirements.lock 带哈希安装，pip check 无冲突。五个已有服务均可连接。PostgreSQL 实际库名使用下划线，README 提示库名差异。示例原有平级变量导致 Settings 缺少 Redis、Docker、Mail、Frontend 配置，改为声明的双下划线分组，清空示例凭据并对齐 Vite 5175。环境模板两项回归先失败后通过。本地 .env 不入库。
+
+- 前端 npm ci 成功，npm test 为 85 文件 708 过，npm run typecheck、npm run build、npm run desktop:build 退出 0。Vite 本机首页 200，含主入口。桌面构建只覆盖渲染层与文档，未制作安装包。
+- 补回录制图谱与静态响应头证据所缺的两组测试夹具。原监控单测在 INFO 启动事件增加后对日志条数和任务字段的假设失效。补全任务及租约替身，明确验证启动、取消和失败事件，不改生产日志。测试关闭真实 PG 时先检查开关再查备份工具。项目作用域的内存测试默认使用 tmp_path，保留显式输出目录。原生图分歧测试补齐执行归属绑定，使其能到达中断一致性检查。
+- 后端 pytest --collect-only 收集 15,555 项。环境、监控、项目作用域、图谱、两组 schema 与 Docker 清理等定向验证 105 过、33 跳过。独立 PG19、DB9 及自有配置表另跑安全缺陷存储去重、测试库编码和项目隔离 6 过，未对外扫描。性能相关非现场文件、受控图适配和浏览器导航复验 204 过、38 跳过。此前全量运行在 41% 时手工中止，无完整报告，重跑单独记录。
+- 工作流位于 Git 根下的 Enterprise_AI_QA_Agent/.github/workflows，缺少其引用的 scripts/run_code_governance_gate.py。现有 code_review_quality_gate.py 读取冻结样本及独立裁决，不能接收原工作流的提交范围和扫描参数。本次仅核对，未替换工作流或运行外部扫描。
+- Redis DB1、DB8 当前为空。DB5 的 5 个测试键含 8 条清理消息，无消费组。DB6 的 6 个测试键含 5 条清理消息，pending 0、lag 1，另有一条空浏览器流。命名空间、数量与 §1351 一致，未重投、确认或删除，历史未取得的 9 份回执仍待核对。DB1、DB8 为空不能证明历史交付成功。
+
+本轮沿用 §1391 的安装验收分组。其余 23 项由安装制品应用盘点 2、审批 1、当前版本审批回滚 8、恢复清单 6、其余协议清单 6 组成。现场质量门结果另记，release_ready=false。
+
+补充现场结果：确认并拉取 grafana/k6:2.2.0（镜像 ID sha256:9bd01d6941fca969cb61bb57d2da5ee9b385fe2aa8881df3798c196564d6ace6）、alpine/jmeter:5.6.3（镜像 ID sha256:0751d31423a8c9e88371a3da477bd11931b3ccf7d33b9f9aca6881ed82fc0fa7）和 hashicorp/http-echo:1.0.0。k6 私网目标单项 1 过，随后同一隔离 PG/Redis 现场组 33 过、0 失败，包含真实 image-version.json、39 样本报告和 7 份清理回执，DB3 归零。JMeter string-null 原始结果 10 条 JTL 样本、状态 200、timed_out=false、19 份清理回执均 completed，现场未重写历史超时结论。
+
+从 PyPI 下载 packaging==26.3 并按 requirements.lock 哈希校验，锁定 wheelhouse 115 个包，pip --dry-run --require-hashes 通过，pip check 通过。完整双制品安装随后因测试要求恢复制品内的 requirements.lock 必须与当前工作区字节一致而失败，证据为 test_framework_independent_install.py:137，不记为安装通过。该差异需后续固定制品或更新锁文件后重跑。
+
+v4-local 已真实收集 23 项，启动后默认对话和代码审查共 4 项通过，随后因本轮手动停止未形成完整 23 项结论。完整 pytest 重跑在 41% 处出现 test_controlled_case_execution_cli[complete] 失败后被停止，不能据此宣称全量通过。release_ready=false 保持不变。

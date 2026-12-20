@@ -40,7 +40,7 @@ async def stores(tmp_path, live):
 async def test_uploaded_same_name_projects_and_restored_scope(tmp_path, live):
     if live and os.getenv('RUN_LIVE_API_PROJECT_SCOPE') != '1':
         pytest.skip('owned isolated real PG/RustFS project catalogs')
-    output = Path(os.environ['QA_API_PROJECT_SCOPE_DIR']) / ('postgres' if live else 'memory')
+    output = Path(os.environ.get('QA_API_PROJECT_SCOPE_DIR', tmp_path)) / ('postgres' if live else 'memory')
     output.mkdir(parents=True, exist_ok=False)
     async with stores(tmp_path, live) as (settings, project_store, catalog, objects):
         projects = ProjectService(store=project_store)
