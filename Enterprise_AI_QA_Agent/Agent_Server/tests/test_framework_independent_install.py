@@ -13,6 +13,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def committed_lock_bytes(name='requirements.lock') -> bytes:
+    result = subprocess.run(['git', 'cat-file', 'blob', f'HEAD:./{name}'],
+        cwd=ROOT, capture_output=True, timeout=30)
+    assert result.returncode == 0, (name, result.stdout, result.stderr)
+    return result.stdout
+
+
 def run_logged(directory, name, args, *, cwd, environment, timeout=300):
     result = subprocess.run(args, cwd=cwd, env=environment, capture_output=True, timeout=timeout)
     (directory / (name + '.stdout')).write_bytes(result.stdout)
@@ -56,13 +63,8 @@ def run_independent_installs(tmp_path, environments):
     }.items()})
     environment['DATA_DIR'] = str(empty / 'data')
     lock = ROOT / 'requirements.lock'
-    # Release archives preserve the exact committed blob. On Windows a
-    # checkout with core.autocrlf=true exposes CRLF bytes in the worktree,
-    # which must not change the lock identity used by an immutable release.
-    lock_bytes = subprocess.check_output(
-        ['git', 'cat-file', 'blob', 'HEAD:Enterprise_AI_QA_Agent/requirements.lock'],
-        cwd=ROOT, timeout=30,
-    )
+    lock_bytes = committed_lock_bytes()
+    assert lock.read_bytes() == lock_bytes
     lock_hash = hashlib.sha256(lock_bytes).hexdigest()
     # Documentation-only commits do not constitute two runtime implementations.
     revisions = subprocess.run(['git', 'log', '-2', '--format=%H', '--', 'Agent_Server/src'],
@@ -150,7 +152,7 @@ print(json.dumps({'source_revision': manifest.source_revision, 'application_titl
         observations.append(observed)
     assert references[0]['archive_sha256'] != references[1]['archive_sha256']
     assert observations[0]['dependencies'] == observations[1]['dependencies']
-    assert hashlib.sha256(lock_bytes).hexdigest() == lock_hash
+    assert lock.read_bytes() == lock_bytes
     (tmp_path / 'independent-install-result.json').write_text(json.dumps({'references': references,
         'observations': observations, 'requirements_sha256': lock_hash,
         'scope': 'fresh dependency installs and source-only import/native graph; no services, provider, domain Runner or full E4'},

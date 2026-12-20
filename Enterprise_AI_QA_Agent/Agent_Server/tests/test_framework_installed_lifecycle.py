@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 
 import pytest
 from redis.asyncio import Redis
@@ -12,20 +11,13 @@ from redis.asyncio import Redis
 from src.core.config import DeepAgentsConfig
 from src.infrastructure.postgres_runtime import postgres_connect
 from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, isolated_runtime
-from tests.test_framework_independent_install import ROOT, run_logged
+from tests.test_framework_independent_install import committed_lock_bytes, run_logged
 from tests.test_framework_independent_lifecycle import PORTS, PROBE
 
 
 pytestmark = pytest.mark.skipif(any(os.getenv(name) != '1' for name in (
     'RUN_INSTALLED_RELEASE_LIFECYCLE', 'RUN_LIVE_EXECUTION_CLI_TESTS')),
     reason='requires explicit installation evidence, two independent Python prefixes and authorized services')
-
-
-def committed_lock_bytes() -> bytes:
-    return subprocess.check_output(
-        ['git', 'cat-file', 'blob', 'HEAD:Enterprise_AI_QA_Agent/requirements.lock'],
-        cwd=ROOT, timeout=30,
-    )
 
 
 @pytest.fixture(scope='module')

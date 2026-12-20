@@ -12,11 +12,17 @@ import tomllib
 
 import pytest
 
+from tests.test_framework_independent_install import committed_lock_bytes
 from tests.test_framework_release_archive import rewrite_release
 from tests.test_framework_release_binding import current_source_release
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize("name", ["requirements.lock", "uv.lock"])
+def test_checked_out_lock_matches_committed_release_bytes(name):
+    assert (ROOT / name).read_bytes() == committed_lock_bytes(name)
 
 
 def test_pip_lock_preserves_all_original_registry_versions_and_hashes():
@@ -121,7 +127,11 @@ $env:Path = "$env:TEST_DEAD;$env:TEST_LIVE;$env:TEST_ORDINARY;$env:Path"
 & $args[0] -ProcessOnly | Out-Null
 [pscustomobject]@{uv=@([Environment]::GetEnvironmentVariables('Process').Keys | Where-Object {$_ -like 'UV_*'}); keep=$env:KEEP_TEST; paths=@($env:Path -split ';')} | ConvertTo-Json -Compress
 """
-    result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", "& {" + code + "}", str(script)],
+    command = [shell, "-NoProfile", "-NonInteractive"]
+    if shell_name.lower() == "powershell":
+        command.extend(["-ExecutionPolicy", "RemoteSigned"])
+    command.extend(["-Command", "& {" + code + "}", str(script)])
+    result = subprocess.run(command,
         env=environment, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
     assert not result.stderr, result.stderr
