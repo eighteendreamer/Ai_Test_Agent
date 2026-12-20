@@ -3,7 +3,7 @@
 <div align="center">
   <img src="Enterprise_AI_QA_Agent/agent_web/public/logo.svg" alt="御策天检 Logo" width="140"/>
 
-  ![License](https://img.shields.io/badge/License-MIT-blue.svg)
+  [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](LICENSE)
   ![Python](https://img.shields.io/badge/Python-3.11%2B-green.svg)
   ![Node.js](https://img.shields.io/badge/Node.js-18%2B-green.svg)
   ![FastAPI](https://img.shields.io/badge/FastAPI-0.115.0-009688.svg)
@@ -490,7 +490,9 @@ npm install && npm run dev          # http://localhost:5175，/api 代理到 htt
 
 ## 许可证
 
-MIT License
+本项目采用 [MIT + NO CLAUDE 许可证（MITNC-1.0）](LICENSE)。除第 2 条列明的 Anthropic、其关联方及其他排除对象外，使用者可按协议使用、修改、分发和商用本项目。再分发时须保留版权声明、许可声明和第 2 条的限制。
+
+独立用户仍可自行选择工具处理本项目，前提是用途与 Anthropic 无关。第三方组件和资料仍适用各自的许可证。
 
 ---
 
