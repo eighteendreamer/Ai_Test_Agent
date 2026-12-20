@@ -57,22 +57,67 @@ async def run(arguments: argparse.Namespace) -> dict:
     return await CodeGovernanceRuntime(workspace_root=root).handle(payload, None)
 
 
+def ci_report(result: dict) -> dict:
+    """Only publish aggregate facts. Scanner output and source excerpts stay local."""
+    runs = []
+    for item in result.get("scanner_runs") or []:
+        scanner = item.get("scanner")
+        status = item.get("status")
+        runs.append({
+            "scanner": scanner if scanner in ("semgrep", "gitleaks", "bandit", "pip-audit", "npm-audit") else "unknown",
+            "status": status if status in ("completed", "failed", "skipped") else "failed",
+        })
+    decision = result.get("approval_decision")
+    if decision not in ("pass", "warning", "blocked"):
+        decision = "blocked"
+    status = "completed" if result.get("status") == "completed" else "failed"
+    score = result.get("risk_score") or {}
+    level = score.get("level")
+    value = score.get("score")
+    metrics = result.get("metrics") or {}
+    counts = {
+        key: metrics[key] for key in (
+            "changed_file_count", "finding_count", "blocking_candidate_count",
+            "scanner_run_count", "scanner_completed_count", "scanner_skipped_count", "scanner_failed_count",
+        ) if type(metrics.get(key)) is int and metrics[key] >= 0
+    }
+    return {
+        "status": status,
+        "ok": (status == "completed" and result.get("ok") is True and decision != "blocked"
+               and all(item["status"] == "completed" for item in runs)),
+        "approval_decision": decision,
+        "risk_score": {
+            "score": value if type(value) is int else None,
+            "level": level if level in ("LOW", "MEDIUM", "HIGH", "CRITICAL") else None,
+        },
+        "metrics": counts,
+        "scanner_runs": runs,
+    }
+
+
 def main() -> int:
     arguments = parse_arguments()
     try:
         result = asyncio.run(run(arguments))
     except Exception as exc:
+        print(f"Code governance runner failed: {type(exc).__name__}", file=sys.stderr)
         result = {
             "status": "failed",
             "ok": False,
-            "summary": f"Code governance runner failed: {type(exc).__name__}",
             "approval_decision": "blocked",
         }
 
-    report = result.get("report_json")
-    if not isinstance(report, dict):
-        report = result
-    markdown = str(result.get("report_markdown") or result.get("summary") or "")
+    report = ci_report(result)
+    markdown = "\n".join([
+        "# Code governance",
+        "",
+        f"Gate {'passed' if report['ok'] else 'failed'}",
+        f"- Policy decision: {report['approval_decision']}",
+        f"- Score: {report['risk_score']['score']}",
+        *(f"- {key}: {value}" for key, value in report["metrics"].items()),
+        *(f"- {item['scanner']}: {item['status']}" for item in report["scanner_runs"]),
+        "",
+    ])
     arguments.report_json.parent.mkdir(parents=True, exist_ok=True)
     arguments.report_markdown.parent.mkdir(parents=True, exist_ok=True)
     arguments.report_json.write_text(
@@ -80,18 +125,12 @@ def main() -> int:
         encoding="utf-8",
     )
     arguments.report_markdown.write_text(markdown, encoding="utf-8")
-    scanner_runs = result.get("scanner_runs") or []
-    complete = bool(result.get("ok")) and all(
-        item.get("status") == "completed" for item in scanner_runs
-    )
     print(json.dumps({
-        "status": result.get("status"),
-        "ok": complete,
-        "approval_decision": result.get("approval_decision"),
-        "report_json": str(arguments.report_json),
-        "report_markdown": str(arguments.report_markdown),
+        "status": report["status"],
+        "ok": report["ok"],
+        "approval_decision": report["approval_decision"],
     }, ensure_ascii=False))
-    return 0 if complete else 1
+    return 0 if report["ok"] else 1
 
 
 if __name__ == "__main__":

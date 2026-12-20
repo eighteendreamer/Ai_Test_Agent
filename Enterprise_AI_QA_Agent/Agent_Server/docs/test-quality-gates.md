@@ -961,6 +961,8 @@ uv run --no-sync python scripts/run_test_quality_gate.py --profile targeted --ta
 
 CI 可上传整个单次结果目录，并检查对应分组的 `gate_exit_code` 和 `status`。当前没有新增或宣称已运行 GitHub CI：本项目是父 Git 仓库中的子目录，其 `.github/workflows/code-governance.yml` 不位于 Git 根目录，且内容仅做治理扫描；实际托管 CI 的入口、运行器和完整发布矩阵仍待接入。
 
+`scripts/run_code_governance_gate.py` 对接现有治理运行时。工作流上传的 `governance-report.json` 和 `governance-report.md` 只保留门禁结论、策略决策、风险分数、汇总计数和扫描器状态，不发布本机路径、命令、标准错误、源码或发现证据。策略阻断、运行出错或已选择执行的扫描器返回 skipped / failed 时，CLI 退出 1。仅在本地核对提交范围时，不传 `--run-external-scanners`，此时扫描器计数为 0，不能据此确认托管 CI 或外部扫描已通过。
+
 存储时间验证沿用 `storage_utils.ensure_utc_datetime` 的既有约定：无时区时间表示 UTC，带时区时间转换为对应的 UTC 时刻。应用 PostgreSQL 池通过 libpq `options=-c timezone=UTC` 固定连接时区，避免服务器/角色默认时区改变无时区 UTC 的含义；不修改数据库全局配置。内存排序和时间筛选采用同一比较规则，保留已有返回字段格式。此前在非 UTC 连接中写入的历史记录不会被自动纠正，需要结合原始事件来源核查，不能一律平移 8 小时。依据：[PostgreSQL 时区解释](https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-TIMEZONES) 与 [libpq options](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNECT-OPTIONS)。
 
 依据：项目内 `项目借鉴/llm-testing-course/评测工程化与CICD.html` 的数据/标准/基线版本化与结果归档要求；pytest 官方 [公开 hooks/API](https://docs.pytest.org/en/stable/reference/reference.html) 和 [JUnit XML 输出](https://docs.pytest.org/en/stable/how-to/output.html#creating-junitxml-format-files)。不新增报告插件依赖。
