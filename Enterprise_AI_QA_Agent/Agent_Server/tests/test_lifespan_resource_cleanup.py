@@ -79,7 +79,8 @@ async def test_startup_failure_closes_all_created_redis_resources(
     def resource_type(name: str):
         class Resource:
             def __init__(self, *args, **kwargs) -> None:
-                pass
+                if name == "lease":
+                    assert kwargs["key_prefix"] == "test:startup-cleanup"
 
             async def connect(self) -> None:
                 attempts.append(f"connect:{name}")
@@ -113,6 +114,7 @@ async def test_startup_failure_closes_all_created_redis_resources(
             redis_vector_enabled=True,
             redis_vector_socket_timeout_seconds=1,
             cleanup_task_stream="cleanup",
+            resource_lease_namespace="test:startup-cleanup",
             resource_global_limit=10,
         ),
     )

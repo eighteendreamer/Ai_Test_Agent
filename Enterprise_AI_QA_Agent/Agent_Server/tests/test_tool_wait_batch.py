@@ -231,13 +231,15 @@ def batch_services(store, jobs, model, business, children):
 async def test_actual_batch_approval_restore_and_real_http(tmp_path, business_http, live, second_decision):
     if live and os.getenv('RUN_LIVE_TOOL_WAIT_BATCH') != '1':
         pytest.skip('Actual isolated PG mixed wait and approval batch')
-    output = Path(os.environ['QA_TOOL_WAIT_BATCH_DIR']) / ('postgres' if live else 'memory') / second_decision
+    output = Path(os.environ.get('QA_TOOL_WAIT_BATCH_DIR', tmp_path)) / ('postgres' if live else 'memory') / second_decision
     output.mkdir(parents=True, exist_ok=False)
     async with batch_stores(tmp_path, live) as (settings, store, jobs, project_id):
         now = datetime.now(UTC)
         parent = SessionRecord(id=str(uuid4()), title='Wait and approvals', status=SessionStatus.idle,
             session_mode=SessionMode.normal, runtime_mode=RuntimeMode.interactive, mode_key='api_testing',
-            created_at=now, updated_at=now, project_id=project_id)
+            created_at=now, updated_at=now, project_id=project_id,
+            metadata={'environment': 'testing', 'resource_scope': {
+                'project_id': project_id, 'project_url': business_http[0]}})
         await store.save_session(parent)
         children = {identity: str(uuid4()) for identity in ('one', 'two')}
         for identity in children.values():
@@ -356,7 +358,7 @@ async def test_actual_batch_approval_restore_and_real_http(tmp_path, business_ht
 async def test_child_notification_cannot_overwrite_a_new_parent_wait(tmp_path, live):
     if live and os.getenv('RUN_LIVE_TOOL_WAIT_BATCH') != '1':
         pytest.skip('Actual PG stale notification read')
-    output = Path(os.environ['QA_TOOL_WAIT_BATCH_DIR']) / 'notification-race' / ('postgres' if live else 'memory')
+    output = Path(os.environ.get('QA_TOOL_WAIT_BATCH_DIR', tmp_path)) / 'notification-race' / ('postgres' if live else 'memory')
     output.mkdir(parents=True, exist_ok=False)
     async with batch_stores(tmp_path, live) as (settings, store, _, project_id):
         now = datetime.now(UTC)
